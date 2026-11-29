@@ -181,6 +181,18 @@ bool isPackageFile(const QString& path)
         || path.endsWith(QStringLiteral(".utoc"), Qt::CaseInsensitive);
 }
 
+// Steamless replaces a SteamStub-wrapped executable and keeps the shipped file next to it.
+// Sprout names the backup ".steamstub.bak"; the Steamidra plugin uses ".steamstub-bak".
+bool hasSteamStubBackup(const QString& path, qint64 expected)
+{
+    for (const QString& suffix : {QStringLiteral(".steamstub.bak"), QStringLiteral(".steamstub-bak")}) {
+        const QFileInfo backup(path + suffix);
+        if (backup.isFile() && !backup.isSymLink() && backup.size() == expected)
+            return true;
+    }
+    return false;
+}
+
 void addIssue(QVariantList& issues, const QString& code, bool verify = true,
               int count = 0, bool minimum = false)
 {
@@ -276,7 +288,8 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
             if (!wrongSize && expected >= 0 && sizesLeft > 0) {
                 --sizesLeft;
                 const QFileInfo actual(root.filePath(path));
-                wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected;
+                wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected
+                    && !hasSteamStubBackup(actual.filePath(), expected);
             }
             if (pakDirs.isEmpty() && (wrongSize || sizesLeft == 0))
                 break;

@@ -160,6 +160,27 @@ private slots:
         QVERIFY(hasIssue(afterSync, code));
     }
 
+    void steamStubBackupIsNotWrongSize()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const LibraryHealthInput input{root.path(), {}, {}, {}, {}};
+        const QString code = QStringLiteral("wrong-size");
+        QVERIFY(writeFile(root.filePath(QStringLiteral(".arachnel-steamidra-files")),
+                          R"({"version":1,"depots":[{"files":[{"path":"Game.exe","size":5,"dir":false}]}]})"));
+        const QString exe = root.filePath(QStringLiteral("Game.exe"));
+        QVERIFY(writeFile(exe, "abc"));
+        QVERIFY(hasIssue(checkLibraryHealth(input), code));
+        // A backup with another size doesn't explain the change.
+        QVERIFY(writeFile(exe + QStringLiteral(".steamstub-bak"), "abcd"));
+        QVERIFY(hasIssue(checkLibraryHealth(input), code));
+        QVERIFY(writeFile(exe + QStringLiteral(".steamstub-bak"), "abcde"));
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+        QVERIFY(QFile::remove(exe + QStringLiteral(".steamstub-bak")));
+        QVERIFY(writeFile(exe + QStringLiteral(".steamstub.bak"), "abcde"));
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+    }
+
     void stalePaks()
     {
         QTemporaryDir root;

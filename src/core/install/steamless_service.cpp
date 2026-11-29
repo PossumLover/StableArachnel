@@ -653,7 +653,9 @@ QVariantMap SteamlessService::installInfo(const QString& installPath)
     for (const QString& exe : candidates) {
         if (hasSteamStub(exe))
             stubPresent = true;
-        if (QFileInfo::exists(exe + QStringLiteral(".steamstub.bak")))
+        // The Steamidra plugin strips during download and names its backup ".steamstub-bak".
+        if (QFileInfo::exists(exe + QStringLiteral(".steamstub.bak"))
+            || QFileInfo::exists(exe + QStringLiteral(".steamstub-bak")))
             applied = true;
     }
     info.insert(QStringLiteral("steamlessStubPresent"), stubPresent);
