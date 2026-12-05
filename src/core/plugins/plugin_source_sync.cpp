@@ -17,6 +17,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -242,6 +244,23 @@ PluginSourceSyncResult syncPluginCatalogSource(const PluginHost& host, const QSt
                                                const QByteArray& knownKey, bool force,
                                                const PluginSourcePreview& onPreview)
 {
+    // One sync per source at a time. The first load and a background revalidation can
+    // overlap; on Windows the one still mapping <source>.src blocked the other from
+    // replacing it, and both downloaded into the same .tmp: 58 "cannot store downloaded
+    // catalog" fallbacks in a week of run.log. The second caller now waits, then finds
+    // the feed fresh and returns from the cache.
+    static QMutex registryMutex;
+    static QHash<QString, QMutex*> sourceMutexes; // one per source id, never freed
+    QMutex* sourceMutex = nullptr;
+    {
+        QMutexLocker registryLock(&registryMutex);
+        QMutex*& slot = sourceMutexes[sourceId];
+        if (!slot)
+            slot = new QMutex;
+        sourceMutex = slot;
+    }
+    QMutexLocker sourceLock(sourceMutex);
+
     PluginSourceSyncResult result;
     if (!pluginCatalogSourceEnabled() || !host.pluginHasCatalogSource(sourceId)) {
         result.error = QStringLiteral("catalog source not available");

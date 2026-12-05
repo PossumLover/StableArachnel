@@ -628,7 +628,8 @@ Item {
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            visible: page.installed && detailsRoot.healthIssues.length > 0
+                            visible: page.installed && !page.downloadJob.inProgress
+                                     && detailsRoot.healthIssues.length > 0
                             spacing: MD.Token.spacing.small
 
                             Repeater {

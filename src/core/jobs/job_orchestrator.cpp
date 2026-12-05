@@ -92,6 +92,11 @@ void JobOrchestrator::restoreJobs()
                                        Qt::CaseInsensitive);
             if (isJobTerminal(job.status) && !falseTorrentFail)
                 continue;
+            m_jobKinds.insert(job.id, job.kind);
+            // Paused stays paused across a restart: no worker runs until the user resumes it
+            // (CoreController::toggleJobPause starts one then).
+            if (isJobPaused(job.status))
+                continue;
             // Keep plugin jobs out of torrent/HTTP restore; Core resumes them after plugins load.
             job.status = QStringLiteral("starting");
             job.detail = QStringLiteral("Resuming…");
@@ -375,9 +380,22 @@ JobEntry JobOrchestrator::jobFromModelRow(int row) const
             job.expectedSteamAppId = stored->expectedSteamAppId;
             job.torboxDownload = stored->torboxDownload;
             job.torboxTorrentId = stored->torboxTorrentId;
+            job.addonIds = stored->addonIds;
+            job.addonIdsRecorded = stored->addonIdsRecorded;
         }
     }
     return job;
+}
+
+void JobOrchestrator::setJobAddonIds(const QString& jobId, const QStringList& addonIds)
+{
+    const JobEntry* stored = m_jobStore ? m_jobStore->jobById(jobId) : nullptr;
+    if (!stored)
+        return;
+    JobEntry job = *stored;
+    job.addonIds = addonIds;
+    job.addonIdsRecorded = true;
+    persistJob(job);
 }
 
 void JobOrchestrator::updateJobInModel(const JobEntry& job)

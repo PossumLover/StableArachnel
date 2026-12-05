@@ -120,7 +120,7 @@ Item {
             hoverScaleEnabled: false
             onLoadFailed: {
                 if ((root.heroLocalUrl || "").startsWith("file:"))
-                    Core.invalidateCatalogCover(root.featuredEntryId)
+                    { const coverId = root.featuredEntryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
             }
         }
 

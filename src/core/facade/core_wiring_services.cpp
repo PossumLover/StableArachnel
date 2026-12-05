@@ -171,6 +171,9 @@ void CoreController::initializeServices()
     m_jobOrchestrator->restoreJobs();
     resumePluginOwnedDownloads();
     connect(&m_jobs, &JobModel::jobsChanged, this, &CoreController::syncInstallKindProbeSuspension);
+    // Queued: some paths update the model before the store, and the check reads the store.
+    connect(&m_jobs, &JobModel::jobsChanged, this, &CoreController::resumeDeferredLibraryHealth,
+            Qt::QueuedConnection);
     connect(&m_settings, &SettingsStore::debridChanged, this, &CoreController::syncInstallKindProbeSuspension);
     syncInstallKindProbeSuspension();
     m_protonManager = new ProtonManager(this);
@@ -794,7 +797,29 @@ void CoreController::initializeServices()
                 const QString installPath =
                     existing && !existing->installPath.isEmpty() ? existing->installPath
                                                                  : QString();
-                if (!installPath.isEmpty()) {
+                // Only a download that landed in the game folder is already applied. One in
+                // the downloads folder that no installer took was never copied in: committing
+                // it recorded the new version over the old files and then deleted the payload.
+                // Treat it like a fresh install with no installer - offer a manual install.
+                const auto landedInGame = [](const QString& artifact, const QString& root) {
+                    if (artifact.isEmpty() || root.isEmpty())
+                        return false;
+                    const auto resolved = [](const QString& path) {
+                        const QFileInfo info(path);
+                        const QString canonical = info.canonicalFilePath();
+                        return QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath()
+                                                                   : canonical);
+                    };
+#ifdef Q_OS_WIN
+                    constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+                    constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+                    const QString a = resolved(artifact);
+                    const QString r = resolved(root);
+                    return a.compare(r, cs) == 0 || a.startsWith(r + QLatin1Char('/'), cs);
+                };
+                if (!installPath.isEmpty() && landedInGame(artifactPath, installPath)) {
                     commitInstalledCatalogGame(*entry, sourceId, artifactPath, libraryId, installPath,
                                                entry->installKind);
                     return;

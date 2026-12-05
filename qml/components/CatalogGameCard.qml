@@ -97,7 +97,7 @@ Item {
         if (!root.visible || !root.enabled || root.width < 2 || root.height < 2)
             return
         invalidateArmed = false
-        Core.invalidateCatalogCover(entryId)
+        { const coverId = entryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
     }
 
     Timer {

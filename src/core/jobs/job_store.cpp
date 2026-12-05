@@ -5,6 +5,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonParseError>
+#include <QDebug>
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -50,6 +53,11 @@ JobEntry jobFromJson(const QJsonObject& obj)
     job.expectedVersion = obj.value(QStringLiteral("expectedVersion")).toString();
     job.expectedUploadDate = obj.value(QStringLiteral("expectedUploadDate")).toString();
     job.expectedSteamAppId = obj.value(QStringLiteral("expectedSteamAppId")).toString();
+    if (obj.contains(QStringLiteral("addonIds"))) {
+        job.addonIdsRecorded = true;
+        for (const QJsonValue& id : obj.value(QStringLiteral("addonIds")).toArray())
+            job.addonIds.append(id.toString());
+    }
     job.createdAt = obj.value(QStringLiteral("createdAt")).toString();
     job.completedAt = obj.value(QStringLiteral("completedAt")).toString();
     return job;
@@ -85,6 +93,8 @@ QJsonObject jobToJson(const JobEntry& job)
         obj.insert(QStringLiteral("expectedUploadDate"), job.expectedUploadDate);
     if (!job.expectedSteamAppId.isEmpty())
         obj.insert(QStringLiteral("expectedSteamAppId"), job.expectedSteamAppId);
+    if (job.addonIdsRecorded)
+        obj.insert(QStringLiteral("addonIds"), QJsonArray::fromStringList(job.addonIds));
     obj.insert(QStringLiteral("createdAt"), job.createdAt);
     obj.insert(QStringLiteral("completedAt"), job.completedAt);
     return obj;
@@ -155,7 +165,24 @@ void JobStore::load()
     if (!file.open(QIODevice::ReadOnly))
         return;
 
-    const QJsonArray array = QJsonDocument::fromJson(file.readAll()).array();
+    const QByteArray bytes = file.readAll();
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+    if (!bytes.trimmed().isEmpty() && (parseError.error != QJsonParseError::NoError || !doc.isArray())) {
+        // The next save writes the (empty) job list over this file. Keep the unreadable
+        // copy beside it so a crash mid-write does not silently cost every download row.
+        file.close();
+        const QString keep = jobsFilePath() + QStringLiteral(".corrupt-")
+            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        if (QFile::copy(jobsFilePath(), keep)) {
+            qWarning().noquote() << "[jobs] unreadable" << jobsFilePath() << "-"
+                                 << parseError.errorString() << "- kept a copy at" << keep;
+        } else {
+            qWarning().noquote() << "[jobs] unreadable" << jobsFilePath() << "-"
+                                 << parseError.errorString() << "- could not copy it to" << keep;
+        }
+    }
+    const QJsonArray array = doc.array();
     QVector<JobEntry> jobs;
     jobs.reserve(array.size());
     for (const QJsonValue& value : array)

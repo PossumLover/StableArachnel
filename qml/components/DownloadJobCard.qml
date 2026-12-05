@@ -412,7 +412,7 @@ Item {
                     }
                     onLoadFailed: {
                         if (root.displayCoverUrl.startsWith("file:") && root.detailsEntryId.length)
-                            Core.invalidateCatalogCover(root.detailsEntryId)
+                            { const coverId = root.detailsEntryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
                     }
                 }
             }

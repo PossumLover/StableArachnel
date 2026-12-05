@@ -144,6 +144,8 @@ private:
     QHash<QString, QString> m_heroLocal;         // entryId → file:
     QHash<QString, QString> m_remoteBySteamAppId;
     QSet<QString> m_failedEntries;
+    /** When a still-present local cover was last re-sent to QML after a load error. */
+    QHash<QString, qint64> m_coverReloadNudges;
     QHash<QString, qint64> m_requestAtMs;
 
     qint64 m_requests = 0;

@@ -147,7 +147,7 @@ Item {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.margins: MD.Token.spacing.small
-                visible: root.hasInstallFolder && root.healthIssues.length > 0
+                visible: root.hasInstallFolder && !root.activeJob.inProgress && root.healthIssues.length > 0
                 text: qsTr("Warning")
                 elevated: true
                 mdState.backgroundColor: MD.Token.color.error_container

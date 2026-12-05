@@ -1,5 +1,6 @@
 #include "core_controller_impl.h"
 
+#include <QTimer>
 #include <QRegularExpression>
 
 namespace arachnel::core {
@@ -576,6 +577,20 @@ void CoreController::toggleJobPause(const QString& jobId)
         if (isJobTerminal(job->status))
             return;
         const bool pause = job->status != QStringLiteral("paused");
+        // A job paused before a restart has no worker: resuming must start one, or the
+        // row shows "downloading" while nothing downloads.
+        if (!pause && m_pluginHost && !m_pluginHost->ownedDownloadRunning(jobId)) {
+            // A worker that just ended has already queued its completion; let it land
+            // first, then start a new worker only if the row is still waiting for one.
+            QTimer::singleShot(0, this, [this, jobId]() {
+                const JobEntry* current = m_jobStore.jobById(jobId);
+                if (!current || isJobTerminal(current->status)
+                    || m_pluginHost->ownedDownloadRunning(jobId))
+                    return;
+                restartPluginOwnedDownload(jobId);
+            });
+            return;
+        }
         if (m_pluginHost)
             m_pluginHost->setOwnedDownloadPaused(job->sourceId, jobId, pause);
         m_jobOrchestrator->setPluginDownloadPaused(jobId, pause);

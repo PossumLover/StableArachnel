@@ -1,6 +1,7 @@
 #include "core_controller_impl.h"
 #include "content_rating_store.h"
 
+#include "file_utils.h"
 #include "install_heuristics.h"
 #include "online_fix_package.h"
 
@@ -153,16 +154,24 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
     if (!jobPtr || !jobPtr->pluginDownload || !m_pluginHost || !m_jobOrchestrator)
         return false;
 
+    // A job that cannot restart must not stay "starting": with no worker behind it the
+    // game counts as busy forever (no health checks, no updates, no new download).
+    // Fail it instead, so Retry is offered once the plugin or catalog is back.
     ISourcePlugin* plugin = m_pluginHost->plugin(jobPtr->sourceId);
     if (!plugin) {
-        showNotice(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(jobPtr->sourceId));
+        const QString why =
+            QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(jobPtr->sourceId);
+        showNotice(why);
+        m_jobOrchestrator->failPluginDownload(jobId, why);
         return false;
     }
 
     const auto entryOpt = resolveCatalogEntry(jobPtr->entryId, jobPtr->sourceId, jobPtr);
     if (!entryOpt) {
-        showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1")
-                       .arg(jobPtr->entryId));
+        const QString why = QCoreApplication::translate("Core", "Catalog entry not found: %1")
+                                .arg(jobPtr->entryId);
+        showNotice(why);
+        m_jobOrchestrator->failPluginDownload(jobId, why);
         return false;
     }
     const CatalogEntry& entry = *entryOpt;
@@ -209,9 +218,22 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
     ctx.installMode = isUpdate || isVerify ? QStringLiteral("update") : QString();
     if (isVerify) {
         prepareGameFilesVerify(jobId, *existing, ctx);
-    } else if (existing) {
-        for (const InstalledComponent& c : existing->components)
-            ctx.selectedAddonIds.append(c.id);
+    } else if (job.addonIdsRecorded) {
+        // The set the job started with. Rebuilding it here is unreliable: the catalog may
+        // not be loaded yet at startup, and placeholders get rebuilt before resume.
+        ctx.selectedAddonIds = job.addonIds;
+    } else {
+        // Jobs from before addonIds were recorded.
+        // The placeholder of an unfinished first install lists the DLC the user picked
+        // with installed = false: carry those too, not only the installed ones.
+        QStringList requested;
+        if (existing) {
+            for (const InstalledComponent& c : existing->components) {
+                if (!requested.contains(c.id))
+                    requested.append(c.id);
+            }
+        }
+        ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, requested, isUpdate);
     }
 
     m_pluginHost->runOwnedDownloadAsync(
@@ -220,9 +242,12 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
             m_jobOrchestrator->reportPluginProgress(jobId, progress);
         },
         [this, jobId](const InstallResult& result) {
-            if (result.success)
+            if (result.success) {
+                // Same as a fresh download: split literal "Dir\file" names into folders.
+                if (!result.installPath.isEmpty())
+                    healWindowsInstallLayout(result.installPath);
                 m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
-            else
+            } else
                 m_jobOrchestrator->failPluginDownload(
                     jobId, result.error.isEmpty()
                                ? QCoreApplication::translate("Core", "Install failed")

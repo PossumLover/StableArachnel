@@ -131,7 +131,7 @@ bool CoreController::canRetryJobInstall(const QString& jobId) const
         return !resolveAddonArtifactPath(job->parentEntryId, job->entryId).isEmpty();
     }
 
-    if (gameNeedsInstall(job->entryId))
+    if (gameNeedsInstall(job->entryId) || job->kind == JobKind::Update)
         return !job->savePath.isEmpty() && QDir(job->savePath).exists();
 
     const CatalogEntry* parent = findCatalogEntry(job->entryId);
@@ -153,7 +153,9 @@ bool CoreController::canManualInstallJob(const QString& jobId) const
         return false;
     if (!job->parentEntryId.isEmpty())
         return false;
-    if (!gameNeedsInstall(job->entryId))
+    // An update no installer took is left in the downloads folder for the user to apply;
+    // the game itself is installed, so gameNeedsInstall() alone would hide the way out.
+    if (!gameNeedsInstall(job->entryId) && job->kind != JobKind::Update)
         return false;
     return !job->savePath.isEmpty() && QDir(job->savePath).exists();
 }

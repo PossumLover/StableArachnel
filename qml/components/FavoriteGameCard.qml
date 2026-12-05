@@ -91,7 +91,7 @@ Item {
                 onClicked: root.openDetails(root.gameId)
                 onLoadFailed: {
                     if (root.displayCoverUrl.startsWith("file:"))
-                        Core.invalidateCatalogCover(root.gameId)
+                        { const coverId = root.gameId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
                 }
             }
         }

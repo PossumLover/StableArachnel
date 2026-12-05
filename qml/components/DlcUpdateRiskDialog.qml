@@ -27,7 +27,7 @@ MD.Dialog {
 
         MD.Label {
             Layout.fillWidth: true
-            text: qsTr("This update may break the game - DLC for the new build is not on the source yet.")
+            text: qsTr("The source lists some of your installed DLC as unavailable.")
             wrapMode: Text.WordWrap
             typescale: MD.Token.typescale.body_medium
         }

@@ -209,6 +209,18 @@ void PluginHost::runOwnedDownloadAsync(ISourcePlugin* plugin, const InstallConte
     trackPluginWorker(workerPluginId, std::move(future), ctx.jobId);
 }
 
+bool PluginHost::ownedDownloadRunning(const QString& jobId) const
+{
+    if (jobId.isEmpty())
+        return false;
+    QMutexLocker lock(&m_pluginWorkerMutex);
+    for (const auto& worker : m_pluginWorkerFutures) {
+        if (worker.jobId == jobId && !worker.future.isFinished())
+            return true;
+    }
+    return false;
+}
+
 void PluginHost::requestOwnedDownloadStop()
 {
     if (m_stopping->exchange(true)) return;

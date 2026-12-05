@@ -17,6 +17,8 @@
     void syncLibraryHealth();
     void queueLibraryHealthRefresh(const QString& gameId);
     void startLibraryHealthCheck();
+    /** Run the health checks held back while their game had a job in progress. */
+    void resumeDeferredLibraryHealth();
     void repairLibraryTitles();
     void syncProtonCatalog();
     void applyCatalogFilter(const QString&);
@@ -67,8 +69,11 @@
     void offerManualInstallForJob(const JobEntry&);
     /** Second half of updateCatalogEntry() for owns_download sources, once DLC are known. */
     void startOwnedUpdate(const QString& entryId, const QString& libraryId);
-    /** Report content an update left at the old build, before the game fails on it. */
-    void warnAboutStaleContentAfterUpdate(const QString& entryId);
+    /** DLC the install carries (library row plus the steamidra marker). */
+    static QStringList installedAddonIds(const LibraryGame& game);
+    /** DLC an owns_download install, update or resumed update should carry. */
+    static QStringList ownedDownloadAddonIds(const CatalogEntry& entry, const LibraryGame* existing,
+                                             const QStringList& requested, bool isUpdate);
     /** Installed DLC and the Online Fix state, for a verify job. */
     void prepareGameFilesVerify(const QString& jobId, const LibraryGame& game, InstallContext& ctx);
     void beginGameFilesVerifyCommit(const QString& jobId, const QString& entryId,
@@ -98,6 +103,8 @@
     LibraryModel m_library;
     QHash<QString, LibraryHealthResult> m_libraryHealth;
     QHash<QString, LibraryHealthCheckMode> m_pendingLibraryHealth;
+    /** Checks for games with a job in progress: their files are mid-write until it ends. */
+    QHash<QString, LibraryHealthCheckMode> m_deferredLibraryHealth;
     bool m_libraryHealthScheduled = false;
     bool m_libraryHealthRunning = false;
     LibraryViewModel m_libraryView{&m_library, nullptr, true};

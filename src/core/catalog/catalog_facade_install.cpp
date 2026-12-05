@@ -1,7 +1,8 @@
 #include "core_controller_impl.h"
 
-#include <QDirIterator>
 #include <QDeadlineTimer>
+
+#include <memory>
 
 #include "file_utils.h"
 
@@ -235,6 +236,16 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
         const bool isUpdate =
             installMode.compare(QStringLiteral("update"), Qt::CaseInsensitive) == 0;
         const JobKind kind = isUpdate ? JobKind::Update : JobKind::Download;
+        // startPluginOwnedDownload() hands back the running job for this game instead of
+        // a new one. Going on from here would start a second plugin worker writing into
+        // the same folder (an auto-update and a click, or a double click).
+        for (const JobEntry& job : m_jobStore.jobs()) {
+            if (job.entryId == entry.id && isJobInProgress(job.status)) {
+                showNotice(QCoreApplication::translate("Core", "%1 is already downloading")
+                               .arg(entry.title));
+                return;
+            }
+        }
         const QString jobId = m_jobOrchestrator->startPluginOwnedDownload(entry, kind, libId);
         if (jobId.isEmpty()) {
             showNotice(isUpdate
@@ -289,29 +300,8 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
         ctx.steamAppId = entry.steamAppId;
         ctx.installKind = entry.installKind;
         ctx.installMode = isUpdate ? QStringLiteral("update") : installMode;
-        ctx.selectedAddonIds = addonIds;
-        if (ctx.selectedAddonIds.isEmpty() && existing) {
-            for (const InstalledComponent& c : existing->components) {
-                if (c.installed)
-                    ctx.selectedAddonIds.append(c.id);
-            }
-        }
-        // An update that carries no DLC leaves any the repack bundled at their old build
-        // while the base game moves on, and the game then fails its own integrity check:
-        // Cities: Skylines II quit with "Data is corrupted in UrbanPromenades database"
-        // because that folder was still four weeks older than everything around it.
-        // Arachnel only knows about DLC it installed itself, and a repack's DLC never
-        // went through it - components and the marker's selectedDlc are both empty - so
-        // on an update fall back to every DLC the catalog knows for this game.
-        if (isUpdate && ctx.selectedAddonIds.isEmpty()) {
-            for (const auto& addon : entry.addons)
-                ctx.selectedAddonIds.append(addon.id);
-            if (!ctx.selectedAddonIds.isEmpty()) {
-                qInfo().noquote() << "[owns-download]" << entry.id << "update carrying"
-                                  << ctx.selectedAddonIds.size()
-                                  << "catalog DLC the install does not track";
-            }
-        }
+        ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, addonIds, isUpdate);
+        m_jobOrchestrator->setJobAddonIds(jobId, ctx.selectedAddonIds);
         qInfo().noquote() << "[owns-download]" << entry.id
                           << "mode" << ctx.installMode
                           << "forceUpdate" << isUpdate
@@ -325,7 +315,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
             [this, jobId](const OwnedDownloadProgress& progress) {
                 m_jobOrchestrator->reportPluginProgress(jobId, progress);
             },
-            [this, jobId, isUpdate, entryId = entry.id](const InstallResult& result) {
+            [this, jobId](const InstallResult& result) {
                 if (result.success) {
                     // Depot downloads land Windows manifest paths as literal file names
                     // ("Cities2_Data\\foo"). Split them into real directories now, while
@@ -333,8 +323,6 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
                     if (!result.installPath.isEmpty())
                         healWindowsInstallLayout(result.installPath);
                     m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
-                    if (isUpdate)
-                        warnAboutStaleContentAfterUpdate(entryId);
                 }
                 else
                     m_jobOrchestrator->failPluginDownload(
@@ -409,13 +397,28 @@ void CoreController::updateCatalogEntry(const QString& entryId)
         // the plugin fetches it on demand. Ask for it before updating, so the fallback
         // has something to work with rather than silently updating the base game alone.
         if (!ensureCatalogAddons(entryId)) {
-            connect(this, &CoreController::catalogAddonsReady, this,
-                    [this, entryId, libId](const QString& readyId) {
-                        if (readyId != entryId)
-                            return;
-                        disconnect(this, &CoreController::catalogAddonsReady, this, nullptr);
-                        startOwnedUpdate(entryId, libId);
-                    });
+            // Disconnect only this update's handler: disconnecting every handler on the
+            // signal dropped other games' updates that were waiting for their DLC lists.
+            auto connection = std::make_shared<QMetaObject::Connection>();
+            *connection = connect(this, &CoreController::catalogAddonsReady, this,
+                                  [this, entryId, libId, connection](const QString& readyId) {
+                                      if (readyId != entryId)
+                                          return;
+                                      disconnect(*connection);
+                                      // The DLC warning was decided before this list existed.
+                                      // If it now finds unavailable DLC, stop: pressing Update
+                                      // again shows the warning, and auto-update skips it.
+                                      if (catalogUpdateHasDlcRisk(entryId)) {
+                                          const LibraryGame* g = m_libraryStore.gameById(entryId);
+                                          showNotice(QCoreApplication::translate(
+                                                         "Core",
+                                                         "Update for %1 paused: some of its DLC is "
+                                                         "not available from the source yet")
+                                                         .arg(g ? g->title : entryId));
+                                          return;
+                                      }
+                                      startOwnedUpdate(entryId, libId);
+                                  });
             return;
         }
         startOwnedUpdate(entryId, libId);
@@ -430,88 +433,43 @@ void CoreController::updateCatalogEntry(const QString& entryId)
 }
 
 /**
- * After an update, report content the update did not touch.
+ * DLC an owns_download job carries: the ones asked for, else the ones installed.
  *
- * A game whose DLC were installed from a repack keeps them in their own directories, and
- * an update that carries only the base depot leaves them at the old build. Nothing fails
- * at update time - the game fails its own integrity check on next launch, with a message
- * about corrupt data that sends you looking for a damaged download instead of a partial
- * update. Cities: Skylines II spent a day looking like a Proton problem for this reason.
+ * An update that carries no DLC leaves any the repack bundled at their old build
+ * while the base game moves on, and the game then fails its own integrity check:
+ * Cities: Skylines II quit with "Data is corrupted in UrbanPromenades database"
+ * because that folder was still four weeks older than everything around it.
+ * Arachnel only knows about DLC it installed itself, and a repack's DLC never
+ * went through it - components and the marker's selectedDlc are both empty - so
+ * on an update fall back to every DLC the catalog knows for this game.
  *
- * So compare: if the update rewrote files, and whole content directories beside them were
- * left older than everything the update wrote, say so while the cause is still obvious.
+ * A resumed update goes through here too, so a restart mid-update does not finish
+ * the base depot alone and leave the DLC depots at the old build.
  */
-void CoreController::warnAboutStaleContentAfterUpdate(const QString& entryId)
+QStringList CoreController::ownedDownloadAddonIds(const CatalogEntry& entry,
+                                                  const LibraryGame* existing,
+                                                  const QStringList& requested, bool isUpdate)
 {
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
-    if (!game || game->installPath.isEmpty())
-        return;
-
-    // Directories that hold a game's content packs, one level under the install or under
-    // a Unity-style <Game>_Data/Content.
-    QStringList contentRoots{game->installPath};
-    QDirIterator dataIt(game->installPath, {QStringLiteral("*_Data")}, QDir::Dirs,
-                        QDirIterator::NoIteratorFlags);
-    while (dataIt.hasNext()) {
-        const QString content = dataIt.next() + QStringLiteral("/Content");
-        if (QFileInfo::exists(content))
-            contentRoots.append(content);
-    }
-
-    QDateTime newest;  // when the update last wrote anything
-    for (const QString& root : contentRoots) {
-        QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            it.next();
-            const QDateTime t = it.fileInfo().lastModified();
-            if (t > newest)
-                newest = t;
+    QStringList ids = requested;
+    if (ids.isEmpty() && existing)
+        ids = installedAddonIds(*existing);
+    if (isUpdate && ids.isEmpty()) {
+        for (const auto& addon : entry.addons)
+            ids.append(addon.id);
+        if (!ids.isEmpty()) {
+            qInfo().noquote() << "[owns-download]" << entry.id << "update carrying"
+                              << ids.size() << "catalog DLC the install does not track";
         }
     }
-    if (!newest.isValid())
-        return;
-
-    // A directory every one of whose files predates the update by more than a day was
-    // plainly not part of it.
-    const QDateTime cutoff = newest.addDays(-1);
-    QStringList stale;
-    for (const QString& root : contentRoots) {
-        const QFileInfoList dirs =
-            QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const QFileInfo& dir : dirs) {
-            QDateTime dirNewest;
-            QDirIterator it(dir.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
-            while (it.hasNext()) {
-                it.next();
-                const QDateTime t = it.fileInfo().lastModified();
-                if (t > dirNewest)
-                    dirNewest = t;
-            }
-            if (dirNewest.isValid() && dirNewest < cutoff)
-                stale.append(dir.fileName());
-        }
-    }
-    if (stale.size() < 2)  // one stale folder is normal; a row of them is the symptom
-        return;
-
-    qInfo().noquote() << "[update]" << entryId << "left" << stale.size()
-                      << "content folder(s) at the old build:" << stale.join(QLatin1Char(','));
-    showNotice(QCoreApplication::translate(
-                   "Core",
-                   "%1 updated, but %2 content packs were left at the old version. The game "
-                   "may report corrupted data - reinstalling is the reliable fix.")
-                   .arg(game->title)
-                   .arg(stale.size()));
+    return ids;
 }
 
 void CoreController::startOwnedUpdate(const QString& entryId, const QString& libraryId)
 {
     QVariantList addonIds;
     if (const LibraryGame* game = m_libraryStore.gameById(entryId)) {
-        for (const InstalledComponent& c : game->components) {
-            if (c.installed)
-                addonIds.append(c.id);
-        }
+        for (const QString& id : installedAddonIds(*game))
+            addonIds.append(id);
     }
     installCatalogEntry(entryId, libraryId, addonIds, QStringLiteral("update"));
 }
@@ -705,18 +663,14 @@ bool CoreController::catalogUpdateHasDlcRisk(const QString& entryId) const
     if (!game || !game->hasUpdate)
         return false;
 
-    for (const InstalledComponent& c : game->components) {
-        if (c.installed)
-            return true;
-    }
+    const CatalogEntry* entry = findCatalogEntry(entryId);
+    if (!entry || entry->sourceId != game->sourceId || entry->addons.isEmpty())
+        return false;
 
-    if (!game->installPath.isEmpty()) {
-        QFile marker(game->installPath + QStringLiteral("/.arachnel-steamidra"));
-        if (marker.open(QIODevice::ReadOnly)) {
-            const QJsonObject root = QJsonDocument::fromJson(marker.readAll()).object();
-            if (!root.value(QStringLiteral("selectedDlc")).toArray().isEmpty())
-                return true;
-        }
+    for (const QString& id : installedAddonIds(*game)) {
+        const CatalogComponent* addon = findCatalogAddon(*entry, id);
+        if (addon && !addon->contentAvailable)
+            return true;
     }
     return false;
 }

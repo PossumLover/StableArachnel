@@ -3,6 +3,7 @@
 #include "http_download_session.h"
 #include "presence_service.h"
 #include "runtime_installer_wait.h"
+#include "version_compare.h"
 #include <QtConcurrent>
 
 #include <QTemporaryDir>
@@ -60,6 +61,24 @@ QString serve(QTcpServer& server, const QByteArray& body, bool truncate = false)
 class ReliabilityTests : public QObject {
     Q_OBJECT
 private slots:
+    void versionMarkersCompareByNumber()
+    {
+        using arachnel::core::compareVersionMarkers;
+        // Steam build ids that grow a digit: plain string order had these backwards.
+        QVERIFY(compareVersionMarkers(QStringLiteral("1000"), QStringLiteral("999")) > 0);
+        QVERIFY(compareVersionMarkers(QStringLiteral("99999999"), QStringLiteral("100000000")) < 0);
+        QVERIFY(compareVersionMarkers(QStringLiteral("25988036"), QStringLiteral("23966345")) > 0);
+        // Dotted versions.
+        QVERIFY(compareVersionMarkers(QStringLiteral("1.10"), QStringLiteral("1.9")) > 0);
+        QVERIFY(compareVersionMarkers(QStringLiteral("v2.0.10b"), QStringLiteral("v2.0.9b")) > 0);
+        QVERIFY(compareVersionMarkers(QStringLiteral("1.2"), QStringLiteral("1.2.1")) < 0);
+        // Leading zeros are the same number; equal strings are equal.
+        QCOMPARE(compareVersionMarkers(QStringLiteral("007"), QStringLiteral("7")), 0);
+        QCOMPARE(compareVersionMarkers(QStringLiteral("1.0"), QStringLiteral("1.0")), 0);
+        // Text parts still order as text.
+        QVERIFY(compareVersionMarkers(QStringLiteral("beta"), QStringLiteral("alpha")) > 0);
+    }
+
     void slowInstallerCanBeCancelled()
     {
         struct State { std::atomic_bool started{false}, cancelled{false}; };
