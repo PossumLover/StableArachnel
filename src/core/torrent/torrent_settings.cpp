@@ -119,9 +119,9 @@ void prepareDownloadParams(lt::add_torrent_params& params, bool fromResume)
     params.max_uploads = -1;
     params.upload_limit = 0;
     params.download_limit = 0;
-    params.flags |= lt::torrent_flags::stop_when_ready;
-    params.flags &= ~lt::torrent_flags::paused;
-    params.flags &= ~lt::torrent_flags::auto_managed;
+    // Resume files from older versions may still carry stop_when_ready.
+    params.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed
+                      | lt::torrent_flags::stop_when_ready);
 }
 
 void tuneActiveDownloadHandle(lt::torrent_handle handle)
@@ -129,9 +129,7 @@ void tuneActiveDownloadHandle(lt::torrent_handle handle)
     if (!handle.is_valid())
         return;
 
-    // stop_when_ready (set when adding) survives resume(): resuming while files are still
-    // being checked would see libtorrent pause the torrent again once checking ends.
-    handle.unset_flags(lt::torrent_flags::auto_managed | lt::torrent_flags::stop_when_ready);
+    handle.unset_flags(lt::torrent_flags::auto_managed);
     handle.set_max_connections(kMaxConnectionsPerTorrent);
     handle.set_max_uploads(-1);
     handle.set_upload_limit(-1);

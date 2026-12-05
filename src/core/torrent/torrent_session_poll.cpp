@@ -107,14 +107,6 @@ void TorrentSession::pollAlerts()
         if (paused)
             continue;
 
-        // The user did not pause this job, but libtorrent did (stop_when_ready after a
-        // file check): it would sit at "downloading" with no transfer forever.
-        if ((status.flags & lt::torrent_flags::paused)
-            && (status.state == lt::torrent_status::downloading
-                || status.state == lt::torrent_status::downloading_metadata)) {
-            torrent_settings::tuneActiveDownloadHandle(handle);
-        }
-
         kickStalledMetadata(jobId, handle, status, m_impl->metadataStallSinceMs);
 
         if (status.state == lt::torrent_status::downloading_metadata) {
