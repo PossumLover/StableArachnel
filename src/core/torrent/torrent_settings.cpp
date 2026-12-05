@@ -129,7 +129,9 @@ void tuneActiveDownloadHandle(lt::torrent_handle handle)
     if (!handle.is_valid())
         return;
 
-    handle.unset_flags(lt::torrent_flags::auto_managed);
+    // stop_when_ready (set when adding) survives resume(): resuming while files are still
+    // being checked would see libtorrent pause the torrent again once checking ends.
+    handle.unset_flags(lt::torrent_flags::auto_managed | lt::torrent_flags::stop_when_ready);
     handle.set_max_connections(kMaxConnectionsPerTorrent);
     handle.set_max_uploads(-1);
     handle.set_upload_limit(-1);

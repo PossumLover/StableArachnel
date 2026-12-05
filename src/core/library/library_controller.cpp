@@ -632,6 +632,70 @@ void LibraryController::healInstalledAddons(const QString& entryId)
     }
 }
 
+namespace {
+
+QString comparablePath(const QString& path)
+{
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath()));
+#if defined(Q_OS_WIN)
+    clean = clean.toCaseFolded();
+#endif
+    return clean;
+}
+
+// True when `inner` is `outer` or lies somewhere below it.
+bool pathWithin(const QString& outer, const QString& inner)
+{
+    if (outer.isEmpty() || inner.isEmpty())
+        return false;
+    if (inner == outer)
+        return true;
+    const QString prefix = outer.endsWith(QLatin1Char('/')) ? outer : outer + QLatin1Char('/');
+    return inner.startsWith(prefix);
+}
+
+} // namespace
+
+QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
+                                                     const QStringList& paths) const
+{
+    QStringList keep;
+    if (m_settings) {
+        for (const StorageLibrary& library : m_settings->storageLibraries()->libraries()) {
+            keep.append(m_settings->storageLibraries()->libraryPath(library.id));
+            keep.append(m_settings->storageLibraries()->downloadsPath(library.id));
+        }
+        keep.append(m_settings->resolvedLibraryRoot());
+        keep.append(m_settings->resolvedDownloadsRoot());
+    }
+    keep.append(QDir::homePath());
+    QStringList others;
+    for (const LibraryGame& other : m_store->games()) {
+        if (other.id == gameId)
+            continue;
+        others.append(other.installPath);
+        others.append(other.downloadPath);
+    }
+
+    QStringList unsafe;
+    for (const QString& path : paths) {
+        const QString target = comparablePath(path);
+        bool holds = QDir(path).isRoot();
+        for (const QString& root : keep) {
+            // A library or downloads root itself, or anything above it.
+            if (!holds && !root.isEmpty() && pathWithin(target, comparablePath(root)))
+                holds = true;
+        }
+        for (const QString& other : others) {
+            if (!holds && !other.isEmpty() && pathWithin(target, comparablePath(other)))
+                holds = true;
+        }
+        if (holds)
+            unsafe.append(path);
+    }
+    return unsafe;
+}
+
 void LibraryController::removeGame(const QString& gameId, bool deleteFiles)
 {
     const LibraryGame* game = m_store->gameById(gameId);
@@ -656,6 +720,18 @@ void LibraryController::removeGame(const QString& gameId, bool deleteFiles)
         appendUnique(gameDir);
         appendUnique(removed.installPath);
         appendUnique(removed.downloadPath);
+
+        // A manual install records whatever folder the user picked, which can be a
+        // shared games folder. Never wipe a folder that also holds a library root or
+        // another game.
+        const QStringList unsafe = pathsHoldingOtherData(gameId, pathsToDelete);
+        for (const QString& path : unsafe)
+            pathsToDelete.removeAll(path);
+        if (!unsafe.isEmpty() && m_hooks.notice) {
+            m_hooks.notice(QCoreApplication::translate(
+                               "Core", "Left %1 in place: it also holds other games or a library folder.")
+                               .arg(QDir::toNativeSeparators(unsafe.join(QStringLiteral(", ")))));
+        }
     }
 
     m_store->removeGame(gameId);

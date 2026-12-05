@@ -102,6 +102,8 @@ public:
 
 private:
     void sync() const;
+    /** Of `paths`, those an uninstall of `gameId` must not wipe (shared or library folders). */
+    QStringList pathsHoldingOtherData(const QString& gameId, const QStringList& paths) const;
 
     /** Cached results of the expensive per-install disk probes (see entryDetails). */
     struct FsProbe {

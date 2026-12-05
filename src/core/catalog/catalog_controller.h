@@ -152,6 +152,8 @@ private:
     QStringList m_catalogPrefetchQueue;
     QStringList m_activeSourceIds;
     QStringList m_catalogLoadQueue;
+    /** HTTP revalidations held back while another source's feed request was running. */
+    QHash<QString, QByteArray> m_deferredRevalidations;
     QSet<QString> m_loadingSourceIds;
     QString m_activeQuery;
     QString m_catalogStatus;

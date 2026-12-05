@@ -491,8 +491,15 @@ void CoreController::removeJobsForEntry(const QString& entryId)
 {
     QVector<QString> jobIds;
     for (const JobEntry& job : m_jobStore.jobs()) {
-        if (job.entryId == entryId)
-            jobIds.append(job.id);
+        if (job.entryId != entryId)
+            continue;
+        jobIds.append(job.id);
+        // removeJob() only drops the row: a plugin worker (download, update or verify)
+        // would keep writing into the folder that is about to be deleted.
+        if (job.pluginDownload && m_pluginHost && m_pluginHost->ownedDownloadRunning(job.id)) {
+            m_pluginHost->cancelOwnedDownload(job.sourceId, job.id);
+            m_stoppingOwnedJobs.insert(job.id);
+        }
     }
     for (const QString& jobId : jobIds)
         m_jobOrchestrator->removeJob(jobId);

@@ -104,6 +104,18 @@ void JobOrchestrator::restoreJobs()
             m_jobKinds.insert(job.id, job.kind);
             continue;
         }
+        if (job.httpDownload && job.status == QStringLiteral("installing")
+            && !job.artifactPath.isEmpty() && QFileInfo(job.artifactPath).isFile()) {
+            // The file finished downloading before the restart; only its installer was
+            // cut short. Fetching it again wastes the transfer, or fails once the link
+            // expires. Leave it as a finished download that Retry Install picks up.
+            job.status = QStringLiteral("completed");
+            job.progress = 100;
+            job.detail = QStringLiteral("Download complete");
+            // Without a completion time pruneFinishedJobs() treats the row as long expired.
+            job.completedAt = isoNow();
+            continue;
+        }
         if (isJobTerminal(job.status))
             continue;
         if (!job.httpDownload && m_settings->torboxEnabled())

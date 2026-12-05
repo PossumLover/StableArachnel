@@ -39,7 +39,9 @@ void CoreController::retryInstall(const QString& jobId)
         return;
     }
 
-    if (!gameNeedsInstall(job->entryId)) {
+    // A downloaded update is for a game that is already installed and playable: the
+    // checks below would find nothing to do and return without applying it.
+    if (!gameNeedsInstall(job->entryId) && job->kind != JobKind::Update) {
         for (const JobEntry& addonJob : m_jobStore.jobs()) {
             if (addonJob.parentEntryId != job->entryId)
                 continue;
@@ -112,7 +114,7 @@ bool CoreController::canRetryJobInstall(const QString& jobId) const
                 return false;
             return !resolveAddonArtifactPath(job->parentEntryId, job->entryId).isEmpty();
         }
-        if (gameNeedsInstall(job->entryId))
+        if (gameNeedsInstall(job->entryId) || job->kind == JobKind::Update)
             return !job->savePath.isEmpty() && QDir(job->savePath).exists();
         for (const JobEntry& addonJob : m_jobStore.jobs()) {
             if (addonJob.parentEntryId != job->entryId)

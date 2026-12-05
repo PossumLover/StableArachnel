@@ -331,13 +331,21 @@ Item {
 
         MD.Label {
             id: detailLabel
-            width: Math.max(shell.width, implicitWidth)
+            // Measured apart from the label: a Text's implicitWidth is re-laid-out
+            // when its width changes, so binding width to it loops.
+            width: Math.max(shell.width, Math.ceil(detailMetrics.advanceWidth))
             visible: root.embedDetail && root.transferDetailVisible
             text: root.transferLine
             color: MD.Token.color.primary
             typescale: MD.Token.typescale.label_large
             elide: Text.ElideRight
             maximumLineCount: 1
+        }
+
+        TextMetrics {
+            id: detailMetrics
+            font: detailLabel.font
+            text: detailLabel.text
         }
     }
 }

@@ -173,11 +173,23 @@ MD.BottomSheet {
         close()
     }
 
+    // Without a confirmed choice, closing is a cancel. Stop waiting as soon as the sheet
+    // starts hiding: a DLC result arriving during the exit animation would otherwise
+    // see a closed sheet and start the install.
+    onAboutToHide: {
+        if (!_pendingConfirm)
+            root.waitingAddons = false
+    }
+
     onClosed: {
         const pending = _pendingConfirm
         _pendingConfirm = null
-        if (!pending)
+        if (!pending) {
+            // Closed without a choice (Cancel, or dismissed while DLC was still loading):
+            // a DLC lookup that answers later must not start the install anyway.
+            root.waitingAddons = false
             return
+        }
         root.confirmed(pending.entryId, pending.entryTitle, pending.ids)
     }
 

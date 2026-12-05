@@ -252,26 +252,7 @@ void CoreController::initializeServices()
         // Jobs were already cancelled on the UI thread; give torrent/HTTP a beat to drop
         // file handles before the wipe worker hits the same folders (Windows locks).
         QTimer::singleShot(400, this, [this, paths, title]() {
-            auto* watcher = new QFutureWatcher<QString>(this);
-            QObject::connect(watcher, &QFutureWatcher<QString>::finished, this,
-                             [this, watcher, title]() {
-                                 const QString error = watcher->result();
-                                 watcher->deleteLater();
-                                 if (!error.isEmpty()) {
-                                     showNotice(error);
-                                     return;
-                                 }
-                                 showNotice(QCoreApplication::translate("Core", "Game removed: %1")
-                                                .arg(title));
-                             });
-            watcher->setFuture(QtConcurrent::run([paths]() -> QString {
-                QString error;
-                for (const QString& path : paths) {
-                    if (!removePathRecursive(path, &error))
-                        return error;
-                }
-                return {};
-            }));
+            wipeGameFilesWhenStopped(paths, title, 0);
         });
     };
     libraryHooks.moveGameAsync = [this](const LibraryController::MoveGameWork& work) {
@@ -839,6 +820,53 @@ void CoreController::initializeServices()
                     queueLibraryHealthRefresh(job->entryId);
                 showNotice(QCoreApplication::translate("Core", "Download error: %1").arg(error));
             });
+}
+
+void CoreController::wipeGameFilesWhenStopped(const QStringList& paths, const QString& title,
+                                              int attempt)
+{
+    // A cancelled plugin worker stops at its next cancel check. Wiping the folder
+    // while it still writes leaves part of the game behind, or fails on locked files.
+    for (auto it = m_stoppingOwnedJobs.begin(); it != m_stoppingOwnedJobs.end();) {
+        if (m_pluginHost && m_pluginHost->ownedDownloadRunning(*it))
+            ++it;
+        else
+            it = m_stoppingOwnedJobs.erase(it);
+    }
+    // Steamless alone may take 3 minutes, and a worker past its cleanup step no longer
+    // takes cancels: wait up to 10 minutes, and never wipe under a running worker.
+    constexpr int kMaxAttempts = 1200; // 10 minutes at 500 ms
+    if (!m_stoppingOwnedJobs.isEmpty()) {
+        if (attempt < kMaxAttempts) {
+            QTimer::singleShot(500, this, [this, paths, title, attempt]() {
+                wipeGameFilesWhenStopped(paths, title, attempt + 1);
+            });
+            return;
+        }
+        showNotice(QCoreApplication::translate(
+                       "Core", "%1 was removed, but its files were still in use. Delete %2 by hand.")
+                       .arg(title, QDir::toNativeSeparators(paths.join(QStringLiteral(", ")))));
+        return;
+    }
+
+    auto* watcher = new QFutureWatcher<QString>(this);
+    QObject::connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, title]() {
+        const QString error = watcher->result();
+        watcher->deleteLater();
+        if (!error.isEmpty()) {
+            showNotice(error);
+            return;
+        }
+        showNotice(QCoreApplication::translate("Core", "Game removed: %1").arg(title));
+    });
+    watcher->setFuture(QtConcurrent::run([paths]() -> QString {
+        QString error;
+        for (const QString& path : paths) {
+            if (!removePathRecursive(path, &error))
+                return error;
+        }
+        return {};
+    }));
 }
 
 } // namespace arachnel::core

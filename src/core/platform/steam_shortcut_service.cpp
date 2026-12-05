@@ -531,9 +531,15 @@ SteamShortcutResult addOrUpdateSteamShortcut(const SteamShortcutRequest& request
         result.error = QStringLiteral("Could not write shortcuts.vdf");
         return result;
     }
-    out.write(serializeShortcutsVdf(entries));
-    out.flush();
+    const QByteArray bytes = serializeShortcutsVdf(entries);
+    const bool written = out.write(bytes) == bytes.size() && out.flush();
     out.close();
+    if (!written || out.error() != QFileDevice::NoError) {
+        // A short write (full disk) would otherwise be renamed over Steam's database.
+        QFile::remove(tmpPath);
+        result.error = QStringLiteral("Could not write shortcuts.vdf");
+        return result;
+    }
 
     QFile::remove(vdfPath);
     if (!QFile::rename(tmpPath, vdfPath)) {

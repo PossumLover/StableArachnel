@@ -50,6 +50,8 @@
     bool restartPluginOwnedDownload(const QString& jobId);
     void reconcileJobInstallState();
     void removeJobsForEntry(const QString&);
+    /** Delete a removed game's folders once the plugin workers it cancelled have exited. */
+    void wipeGameFilesWhenStopped(const QStringList& paths, const QString& title, int attempt);
     void pruneUnselectedAddonJobs(const QString&, const QStringList&);
     void pruneCancelledAddonJobs();
     void touchLastPlayed(const QString&);
@@ -168,6 +170,8 @@
     QSet<QString> m_catalogAddonEnrichInFlight;
     /** Verify jobs started on a game whose Online Fix the user had turned off. */
     QSet<QString> m_verifyKeepsOnlineFixOff;
+    /** Plugin jobs cancelled by a game removal; its folder is wiped once they exit. */
+    QSet<QString> m_stoppingOwnedJobs;
     QList<QFuture<void>> m_catalogAddonEnrichFutures;
     bool m_catalogAddonEnrichCallbackActive = false;
     bool m_pluginCallsBlocked = false;

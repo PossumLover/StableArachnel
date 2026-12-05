@@ -990,8 +990,10 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
     if (!gameCopy.installPath.isEmpty()) {
         QString protonPrefix;
 #if defined(Q_OS_LINUX)
+        // Proton keeps the Wine prefix (system.reg) in compatdata/<id>/pfx, not in the
+        // compatdata folder itself.
         if (m_protons)
-            protonPrefix = m_protons->compatDataPathForGame(gameCopy.id);
+            protonPrefix = m_protons->compatDataPathForGame(gameCopy.id) + QStringLiteral("/pfx");
 #endif
         applyInstallScriptForGame(gameCopy.installPath, protonPrefix);
     }

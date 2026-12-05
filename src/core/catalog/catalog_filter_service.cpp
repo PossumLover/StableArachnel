@@ -13,6 +13,8 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QWriteLocker>
+
+#include <optional>
 #include <QtConcurrent>
 #include <QThread>
 
@@ -247,15 +249,16 @@ FilterSoA buildFilterSoA(const QVector<CatalogEntry>* cachePtr, const QSet<quint
 void CatalogFilterService::rebuildFilterTable()
 {
     FilterSoA built;
-    if (m_cacheLock) {
-        QWriteLocker locker(m_cacheLock);
-        built = buildFilterSoA(m_cache, adultSnapshot());
-    } else {
-        built = buildFilterSoA(m_cache, adultSnapshot());
-    }
+    // Filter workers read m_rows / m_searchEntries under the read lock, so they are
+    // replaced under the write lock too.
+    std::optional<QWriteLocker> locker;
+    if (m_cacheLock)
+        locker.emplace(m_cacheLock);
+    built = buildFilterSoA(m_cache, adultSnapshot());
     m_rows = std::move(built.rows);
     m_searchEntries = std::move(built.searchEntries);
     m_sourceIdsBySlot = std::move(built.sourceIdsBySlot);
+    locker.reset();
     ++m_facetRevision;
     m_builtEpoch = m_tableEpoch;
 }
@@ -662,6 +665,11 @@ void CatalogFilterService::applyFilter(const QString& query)
                         || tableEpoch != m_tableEpoch || cacheSize != m_cache->size())
                         return;
                     if (commitSoA) {
+                        // An older filter worker may still be scanning these tables
+                        // under the read lock.
+                        std::optional<QWriteLocker> locker;
+                        if (m_cacheLock)
+                            locker.emplace(m_cacheLock);
                         m_rows = std::move(rebuilt.rows);
                         m_searchEntries = std::move(rebuilt.searchEntries);
                         m_sourceIdsBySlot = std::move(rebuilt.sourceIdsBySlot);

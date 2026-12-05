@@ -216,9 +216,9 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
             }
             if (addonJobActive)
                 return;
-            // Stalled addon (no file, no job) - skip so the parent job can finish.
-            m_hooks.markAddonInstalled(entryId, addonId, addon ? addon->uploadDate : QString());
-            ++installedCount;
+            // Stalled addon (no file, no job): its download failed or was cancelled.
+            // Skip it so the parent job can finish, but leave it uninstalled - its
+            // installer never ran, and the add-on stays offered for install.
             continue;
         }
         startPluginAddonInstall(*parent, *addon, it->sourceId, artifactPath, it->gameJobId,

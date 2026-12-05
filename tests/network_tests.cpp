@@ -1364,6 +1364,66 @@ private slots:
         QVERIFY(loaded.jobs().isEmpty());
         QCOMPARE(dir.entryList({QStringLiteral("jobs.json.corrupt-*")}).size(), 1);
     }
+    void unreadableLibraryFileIsKept()
+    {
+        const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                                 .filePath(QStringLiteral("library.json"));
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[{\"id\": \"steam-1203620\", \"title\": \"Ensh");
+        file.close();
+        const QDir dir = QFileInfo(path).dir();
+        for (const QString& old : dir.entryList({QStringLiteral("library.json.corrupt-*")}))
+            QFile::remove(dir.filePath(old));
+        LibraryStore loaded;
+        loaded.load();
+        QVERIFY(loaded.games().isEmpty());
+        // The next save replaces library.json with an empty list; the original survives.
+        QCOMPARE(dir.entryList({QStringLiteral("library.json.corrupt-*")}).size(), 1);
+        for (const QString& old : dir.entryList({QStringLiteral("library.json.corrupt-*")}))
+            QFile::remove(dir.filePath(old));
+        QFile::remove(path);
+    }
+    void downloadedAddonIsNotFetchedAgainAfterRestart()
+    {
+        transport_test::reset();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString artifact = dir.filePath(QStringLiteral("fix-installer.exe"));
+        QFile installer(artifact);
+        QVERIFY(installer.open(QIODevice::WriteOnly));
+        installer.write("MZ");
+        installer.close();
+
+        SettingsStore settings;
+        JobStore store;
+        JobEntry installing;
+        installing.id = QStringLiteral("addon-installing");
+        installing.entryId = QStringLiteral("addon-1");
+        installing.parentEntryId = QStringLiteral("game-1");
+        installing.httpDownload = true;
+        installing.magnetUri = QStringLiteral("https://example.invalid/fix.exe");
+        installing.status = QStringLiteral("installing");
+        installing.artifactPath = artifact;
+        JobEntry gone = installing;
+        gone.id = QStringLiteral("addon-file-gone");
+        gone.entryId = QStringLiteral("addon-2");
+        gone.artifactPath = dir.filePath(QStringLiteral("missing.exe"));
+        store.setJobs({installing, gone});
+        JobModel jobs;
+        TorrentSession torrent;
+        HttpDownloadSession http;
+        JobOrchestrator orchestrator(&settings, &store, &torrent, &http, &jobs);
+        orchestrator.restoreJobs();
+        // The installer was already on disk: Retry Install uses it, nothing is downloaded.
+        QVERIFY(store.jobById(installing.id));
+        QCOMPARE(store.jobById(installing.id)->status, QStringLiteral("completed"));
+        // Without the file, the download has to run again.
+        QVERIFY(store.jobById(gone.id));
+        QCOMPARE(store.jobById(gone.id)->status, QStringLiteral("starting"));
+        QCOMPARE(transport_test::httpStarts.size(), 1);
+    }
     void torboxKeepsTransportAndRemoteId()
     {
         JobStore store;

@@ -37,8 +37,17 @@ QString quoteWindowsArg(const QString& text)
 {
     if (text.isEmpty())
         return QStringLiteral("\"\"");
-    if (!text.contains(QLatin1Char(' ')) && !text.contains(QLatin1Char('\t'))
-        && !text.contains(QLatin1Char('"')))
+    // Besides whitespace and quotes, cmd's own operators need the quotes: the launch goes
+    // through `cmd /c start`, which would split an unquoted "D:\Games\R&D\Game.exe".
+    static const QString kNeedsQuotes = QStringLiteral(" \t\"&|<>^()");
+    bool needsQuotes = false;
+    for (const QChar ch : text) {
+        if (kNeedsQuotes.contains(ch)) {
+            needsQuotes = true;
+            break;
+        }
+    }
+    if (!needsQuotes)
         return text;
 
     QString escaped;

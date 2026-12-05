@@ -3,6 +3,8 @@
 #include "catalog_types.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include "../util/atomic_json.h"
 #include <QFile>
@@ -194,9 +196,26 @@ void LibraryStore::load()
     if (!file.exists() || !file.open(QIODevice::ReadOnly))
         return;
 
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isArray())
+    const QByteArray bytes = file.readAll();
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+    if (!doc.isArray()) {
+        // The next save writes the (empty) library over this file, and with it every
+        // game's playtime, launch options and settings. Keep the unreadable copy.
+        if (!bytes.trimmed().isEmpty()) {
+            file.close();
+            const QString keep = libraryFilePath() + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+            if (QFile::copy(libraryFilePath(), keep)) {
+                qWarning().noquote() << "[library] unreadable" << libraryFilePath() << "-"
+                                     << parseError.errorString() << "- kept a copy at" << keep;
+            } else {
+                qWarning().noquote() << "[library] unreadable" << libraryFilePath() << "-"
+                                     << parseError.errorString() << "- could not copy it to" << keep;
+            }
+        }
         return;
+    }
 
     QVector<LibraryGame> games;
     const QJsonArray array = doc.array();

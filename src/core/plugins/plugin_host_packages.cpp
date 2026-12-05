@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
@@ -173,7 +174,12 @@ bool PluginHost::installFromArach(const QString& archivePath)
     const QJsonObject manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
     const QString id = manifest.value(QStringLiteral("id")).toString();
     const QString libraryBase = manifest.value(QStringLiteral("library")).toString();
-    if (id.isEmpty() || libraryBase.isEmpty()) {
+    // The id becomes a folder name under the plugins directory, and that folder (plus
+    // its .staging/.bak siblings) is deleted and replaced below: "../x" would reach
+    // outside it.
+    static const QRegularExpression kPluginId(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
+    if (id.isEmpty() || libraryBase.isEmpty() || !kPluginId.match(id).hasMatch()
+        || id.contains(QStringLiteral(".."))) {
         m_lastError = QCoreApplication::translate("Core", "Invalid plugin.json");
         return false;
     }
@@ -306,8 +312,6 @@ bool PluginHost::installFromArach(const QString& archivePath)
         removePathRecursive(stagingRoot);
     }
 
-    removePathRecursive(backupRoot);
-
     // Only reload this plugin - full scan() would unloadAll() and tear down every other
     // source (FreeTP CatalogEntry dtor / UAF; issues #25-27, #29).
     if (!loadPluginDir(targetRoot)) {
@@ -319,10 +323,24 @@ bool PluginHost::installFromArach(const QString& archivePath)
                                 "Update Sprout, or rebuild the plugin for this app version.");
         if (!g_lastPluginLoadError.isEmpty() && !m_lastError.contains(g_lastPluginLoadError))
             m_lastError += QStringLiteral(" (") + g_lastPluginLoadError + QLatin1Char(')');
+        // The rejected build (too new for this Sprout, wrong ABI...) must not cost the
+        // user the version that worked: put the backup back and load it again.
+        if (QDir(backupRoot).exists()) {
+            unloadPlugin(id);
+            if (removePathRecursive(targetRoot) && QDir().rename(backupRoot, targetRoot)) {
+                if (loadPluginById(id))
+                    m_lastError += QLatin1Char(' ')
+                        + QCoreApplication::translate("Core", "The previous version was kept.");
+                else
+                    logDiagnostic(QStringLiteral("Plugin restore after rejected install: %1 not loaded")
+                                      .arg(id));
+            }
+        }
         emit pluginsChanged();
         return false;
     }
 
+    removePathRecursive(backupRoot);
     emit pluginsChanged();
     return true;
 }

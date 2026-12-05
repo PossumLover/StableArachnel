@@ -788,6 +788,13 @@ void CatalogController::processCatalogLoadQueue()
         loadCatalogSourceNow(sourceId);
         return;
     }
+    if (!m_catalogHttpLoadActive && !m_deferredRevalidations.isEmpty()) {
+        const auto next = m_deferredRevalidations.begin();
+        const QString sourceId = next.key();
+        const QByteArray etag = next.value();
+        m_deferredRevalidations.erase(next);
+        revalidateCatalogSource(sourceId, etag);
+    }
     updateCatalogLoadingState();
 }
 
@@ -1050,6 +1057,13 @@ void CatalogController::revalidateCatalogSource(const QString& sourceId, const Q
     const QString url = m_sources->catalogUrlFor(sourceId);
     if (url.isEmpty())
         return;
+    // One feed loader serves every HTTP source, and loadFeed() cancels the request in
+    // flight without reporting it: another source's cold load would stay "loading"
+    // forever. Wait for it to finish.
+    if (m_catalogHttpLoadActive) {
+        m_deferredRevalidations.insert(sourceId, etag);
+        return;
+    }
     // Keep chrome idle when we already showed disk cache; only block UI on cold load.
     if (!m_catalogBySource.contains(sourceId)) {
         m_catalogHttpLoadActive = true;
