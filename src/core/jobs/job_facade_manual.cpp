@@ -1,5 +1,7 @@
 #include "core_controller_impl.h"
 
+#include <algorithm>
+
 namespace arachnel::core {
 
 namespace {
@@ -108,44 +110,29 @@ bool CoreController::canRetryJobInstall(const QString& jobId) const
     if (!job || !jobHasInstallableFiles(*job))
         return false;
 
-    if (isJobInstallFailed(job->detail)) {
-        if (!job->parentEntryId.isEmpty()) {
-            if (isCatalogAddonInstalled(job->parentEntryId, job->entryId))
-                return false;
-            return !resolveAddonArtifactPath(job->parentEntryId, job->entryId).isEmpty();
-        }
-        if (gameNeedsInstall(job->entryId) || job->kind == JobKind::Update)
-            return !job->savePath.isEmpty() && QDir(job->savePath).exists();
-        for (const JobEntry& addonJob : m_jobStore.jobs()) {
-            if (addonJob.parentEntryId != job->entryId)
-                continue;
-            if (isCatalogAddonInstalled(job->entryId, addonJob.entryId))
-                continue;
-            if (!resolveAddonArtifactPath(job->entryId, addonJob.entryId).isEmpty())
-                return true;
-        }
-        return false;
-    }
-
-    if (!job->parentEntryId.isEmpty()) {
-        if (isCatalogAddonInstalled(job->parentEntryId, job->entryId))
-            return false;
-        return !resolveAddonArtifactPath(job->parentEntryId, job->entryId).isEmpty();
-    }
-
+    const auto addonReady = [this](const QString& gameId, const QString& addonId) {
+        return !isCatalogAddonInstalled(gameId, addonId)
+               && !resolveAddonArtifactPath(gameId, addonId).isEmpty();
+    };
+    if (!job->parentEntryId.isEmpty())
+        return addonReady(job->parentEntryId, job->entryId);
     if (gameNeedsInstall(job->entryId) || job->kind == JobKind::Update)
         return !job->savePath.isEmpty() && QDir(job->savePath).exists();
 
-    const CatalogEntry* parent = findCatalogEntry(job->entryId);
-    if (!parent)
-        return false;
-    for (const auto& addon : parent->addons) {
-        if (isCatalogAddonInstalled(job->entryId, addon.id))
-            continue;
-        if (!resolveAddonArtifactPath(job->entryId, addon.id).isEmpty())
-            return true;
+    // The game itself is installed: retry only if an add-on is downloaded but not applied.
+    if (isJobInstallFailed(job->detail)) {
+        const QVector<JobEntry>& jobs = m_jobStore.jobs();
+        return std::any_of(jobs.cbegin(), jobs.cend(), [&](const JobEntry& addonJob) {
+            return addonJob.parentEntryId == job->entryId
+                   && addonReady(job->entryId, addonJob.entryId);
+        });
     }
-    return false;
+    const CatalogEntry* parent = findCatalogEntry(job->entryId);
+    return parent
+           && std::any_of(parent->addons.cbegin(), parent->addons.cend(),
+                          [&](const CatalogComponent& addon) {
+                              return addonReady(job->entryId, addon.id);
+                          });
 }
 
 bool CoreController::canManualInstallJob(const QString& jobId) const

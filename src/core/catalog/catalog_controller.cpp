@@ -1017,7 +1017,6 @@ void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)
 
 void CatalogController::revalidateCatalogSource(const QString& sourceId, const QByteArray& etag)
 {
-    Q_UNUSED(etag);
     if (m_pluginHost && m_pluginHost->hasPlugin(sourceId)) {
         auto* watcher = new QFutureWatcher<PluginCatalogLoad>(this);
         m_inFlightPluginCatalogWatchers.append(watcher);
