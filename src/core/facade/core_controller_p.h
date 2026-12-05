@@ -76,6 +76,8 @@
     /** DLC an owns_download install, update or resumed update should carry. */
     static QStringList ownedDownloadAddonIds(const CatalogEntry& entry, const LibraryGame* existing,
                                              const QStringList& requested, bool isUpdate);
+    /** Runs an owns_download plugin job and reports its progress and result on the job. */
+    void runOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx, const QString& failText);
     /** Installed DLC and the Online Fix state, for a verify job. */
     void prepareGameFilesVerify(const QString& jobId, const LibraryGame& game, InstallContext& ctx);
     void beginGameFilesVerifyCommit(const QString& jobId, const QString& entryId,

@@ -236,23 +236,9 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
         ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, requested, isUpdate);
     }
 
-    m_pluginHost->runOwnedDownloadAsync(
-        plugin, ctx,
-        [this, jobId](const OwnedDownloadProgress& progress) {
-            m_jobOrchestrator->reportPluginProgress(jobId, progress);
-        },
-        [this, jobId](const InstallResult& result) {
-            if (result.success) {
-                // Same as a fresh download: split literal "Dir\file" names into folders.
-                if (!result.installPath.isEmpty())
-                    healWindowsInstallLayout(result.installPath);
-                m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
-            } else
-                m_jobOrchestrator->failPluginDownload(
-                    jobId, result.error.isEmpty()
-                               ? QCoreApplication::translate("Core", "Install failed")
-                               : result.error);
-        });
+    runOwnedDownload(plugin, ctx,
+                     isVerify ? QCoreApplication::translate("Core", "Could not verify game files")
+                              : QCoreApplication::translate("Core", "Install failed"));
     return true;
 }
 

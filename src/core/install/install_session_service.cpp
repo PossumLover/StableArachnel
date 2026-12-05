@@ -184,21 +184,11 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
         if (m_hooks.isAddonInstalled(entryId, addonId))
             continue;
         const CatalogComponent* addon = m_hooks.findCatalogAddon(*parent, addonId);
-        const bool hasHttp =
-            addon
-            && ((!addon->downloadUrl.isEmpty()
-                 && addon->downloadUrl.startsWith(QStringLiteral("http"), Qt::CaseInsensitive))
-                || (!addon->magnetUris.isEmpty()
-                    && addon->magnetUris.first().startsWith(QStringLiteral("http"),
-                                                           Qt::CaseInsensitive)));
-        const bool hasMagnet =
-            addon && !addon->magnetUris.isEmpty()
-            && addon->magnetUris.first().startsWith(QStringLiteral("magnet:"), Qt::CaseInsensitive);
         it->installStep = installedCount + 1;
         const QString stepTitle =
             (addon && !addon->title.isEmpty()) ? addon->title : addonId;
         syncInstallSessionPhase(entryId, stepTitle);
-        if (!addon || (!hasHttp && !hasMagnet)) {
+        if (!addon || !addonHasOwnDownload(*addon)) {
             // Owns_download / Steam DLC (or catalog row missing): already on disk with the game.
             m_hooks.markAddonInstalled(entryId, addonId, addon ? addon->uploadDate : QString());
             ++installedCount;

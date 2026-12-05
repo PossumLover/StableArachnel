@@ -305,14 +305,7 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
         // An add-on with its own download (HTTP or magnet) is not in the base payload: its
         // installer marks it when it runs. Marking it here made the install session skip
         // it, and the library listed DLC whose files were never applied.
-        const bool ownDownload =
-            (!addon.downloadUrl.isEmpty()
-             && addon.downloadUrl.startsWith(QStringLiteral("http"), Qt::CaseInsensitive))
-            || (!addon.magnetUris.isEmpty()
-                && (addon.magnetUris.first().startsWith(QStringLiteral("http"), Qt::CaseInsensitive)
-                    || addon.magnetUris.first().startsWith(QStringLiteral("magnet:"),
-                                                           Qt::CaseInsensitive)));
-        if (selected && !ownDownload) {
+        if (selected && !addonHasOwnDownload(addon)) {
             component.installed = true;
             // Fresh selection defaults on; keep prior toggle if re-installing same id.
             if (prev == previousComponents.cend())

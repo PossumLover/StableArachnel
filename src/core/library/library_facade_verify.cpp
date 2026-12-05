@@ -162,21 +162,32 @@ void CoreController::verifyGameFiles(const QString& entryId)
                               : ctx.selectedAddonIds.join(QLatin1Char(',')))
                       << "target" << ctx.targetPath;
 
+    runOwnedDownload(plugin, ctx,
+                     QCoreApplication::translate("Core", "Could not verify game files"));
+}
+
+void CoreController::runOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx,
+                                      const QString& failText)
+{
+    const QString jobId = ctx.jobId;
+    const QString entryId = ctx.entryId;
     m_pluginHost->runOwnedDownloadAsync(
         plugin, ctx,
         [this, jobId](const OwnedDownloadProgress& progress) {
             m_jobOrchestrator->reportPluginProgress(jobId, progress);
         },
-        [this, jobId, entryId = game.id](const InstallResult& result) {
+        [this, jobId, entryId, failText](const InstallResult& result) {
             if (result.success) {
+                // Depot downloads land Windows manifest paths as literal file names
+                // ("Cities2_Data\foo"). Split them into real folders while they are fresh.
+                if (!result.installPath.isEmpty())
+                    healWindowsInstallLayout(result.installPath);
                 m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
                 return;
             }
             restoreOnlineFixAfterVerify(jobId, entryId);
-            m_jobOrchestrator->failPluginDownload(
-                jobId, result.error.isEmpty()
-                           ? QCoreApplication::translate("Core", "Could not verify game files")
-                           : result.error);
+            m_jobOrchestrator->failPluginDownload(jobId,
+                                                  result.error.isEmpty() ? failText : result.error);
         });
 }
 

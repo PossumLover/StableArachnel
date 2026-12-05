@@ -265,17 +265,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
             const CatalogComponent* addon = findCatalogAddon(entry, addonId);
             if (!addon)
                 continue;
-            const bool hasHttp =
-                (!addon->downloadUrl.isEmpty()
-                 && addon->downloadUrl.startsWith(QStringLiteral("http"), Qt::CaseInsensitive))
-                || (!addon->magnetUris.isEmpty()
-                    && addon->magnetUris.first().startsWith(QStringLiteral("http"),
-                                                           Qt::CaseInsensitive));
-            const bool hasMagnet =
-                !addon->magnetUris.isEmpty()
-                && addon->magnetUris.first().startsWith(QStringLiteral("magnet:"),
-                                                       Qt::CaseInsensitive);
-            if (!hasHttp && !hasMagnet)
+            if (!addonHasOwnDownload(*addon))
                 continue; // Steam DLC rides inside owns_download
             m_jobOrchestrator->startAddonDownload(entry, *addon);
         }
@@ -310,26 +300,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
                                               : ctx.selectedAddonIds.join(QLatin1Char(',')))
                           << "target" << ctx.targetPath;
 
-        m_pluginHost->runOwnedDownloadAsync(
-            plugin, ctx,
-            [this, jobId](const OwnedDownloadProgress& progress) {
-                m_jobOrchestrator->reportPluginProgress(jobId, progress);
-            },
-            [this, jobId](const InstallResult& result) {
-                if (result.success) {
-                    // Depot downloads land Windows manifest paths as literal file names
-                    // ("Cities2_Data\\foo"). Split them into real directories now, while
-                    // the download is fresh, instead of waiting for the next launch.
-                    if (!result.installPath.isEmpty())
-                        healWindowsInstallLayout(result.installPath);
-                    m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
-                }
-                else
-                    m_jobOrchestrator->failPluginDownload(
-                        jobId, result.error.isEmpty()
-                                   ? QCoreApplication::translate("Core", "Install failed")
-                                   : result.error);
-            });
+        runOwnedDownload(plugin, ctx, QCoreApplication::translate("Core", "Install failed"));
         return;
     }
 

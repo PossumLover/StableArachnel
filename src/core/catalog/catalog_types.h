@@ -42,6 +42,20 @@ struct CatalogComponent {
     bool contentAvailable = true;
 };
 
+/**
+ * True when the add-on downloads on its own (an http(s) file or a magnet link). Steam DLC
+ * without one comes inside the game's own download.
+ */
+inline bool addonHasOwnDownload(const CatalogComponent& addon)
+{
+    const auto isHttp = [](const QString& url) {
+        return url.startsWith(QLatin1String("http"), Qt::CaseInsensitive);
+    };
+    const QString firstLink = addon.magnetUris.value(0);
+    return isHttp(addon.downloadUrl) || isHttp(firstLink)
+           || firstLink.startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
+}
+
 /** True for Store DLC ids only: `steam-{digits}`. Rejects `steam-227300-fix-….zip` junk. */
 inline bool isSteamStoreDlcId(const QString& id)
 {
