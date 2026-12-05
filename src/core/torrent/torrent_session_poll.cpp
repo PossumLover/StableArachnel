@@ -81,7 +81,7 @@ void TorrentSession::pollAlerts()
         if (!handle.is_valid())
             continue;
 
-        // One status() per handle per tick (it used to be called three times).
+        // status() is not cheap: call it once per handle per tick.
         const lt::torrent_status status = handle.status();
         const bool paused = m_impl->pausedJobs.contains(jobId);
         const qint64 total = status.total_wanted;

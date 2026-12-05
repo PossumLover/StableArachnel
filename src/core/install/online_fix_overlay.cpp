@@ -701,10 +701,9 @@ bool tryStartSteamClient()
 
 FixLayoutScan scanFixLayout(const QString& installPath, int entryLimit)
 {
-    // One walk of the install feeds every check that used to walk it on its own
-    // (overlay dirs, Valve steam_api backups, steam_settings). Same limits as before:
-    // overlay discovery stops counting at 4000 entries; the legacy name searches keep
-    // their own budgets and only matter while no overlay dir has been found.
+    // One walk of the install feeds every check (overlay dirs, Valve steam_api backups,
+    // steam_settings). Overlay discovery stops counting at 4000 entries; the legacy name
+    // searches keep their own budgets and only matter while no overlay dir has been found.
     FixLayoutScan scan;
     scan.install.path = installPath;
     if (installPath.isEmpty() || !QFileInfo::exists(installPath))

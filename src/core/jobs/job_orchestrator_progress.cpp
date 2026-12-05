@@ -132,7 +132,7 @@ QString JobOrchestrator::formatBytes(qint64 bytes) const
 
 QString JobOrchestrator::formatSpeed(int bytesPerSec) const
 {
-    // Match plugin: hide crumb rates (EMA decay used to show "1 B/s").
+    // Like the plugin, hide the trickle an averaged rate decays through ("1 B/s").
     if (bytesPerSec < 8 * 1024)
         return QStringLiteral("-");
     return QStringLiteral("%1/s").arg(formatBytes(bytesPerSec));

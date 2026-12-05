@@ -105,8 +105,8 @@ int GameUpdateService::recalculateLibraryUpdates(bool notify)
 {
     if (!m_catalog || m_catalog->isEmpty())
         return 0;
-    // Look up only the library's own ids. This used to copy all ~125k catalog rows into a
-    // QHash on every call (after each catalog load and install): ~100 ms and a 75 MB spike.
+    // Look up only the library's own ids. Indexing all ~125k catalog rows here costs
+    // ~100 ms and 75 MB, and this runs after each catalog load and install.
     auto findRemote = [this](const QString& id) -> const CatalogEntry* {
         if (m_hooks.findCachedEntry)
             return m_hooks.findCachedEntry(id);

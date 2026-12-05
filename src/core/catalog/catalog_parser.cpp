@@ -324,8 +324,8 @@ void disambiguateDuplicateIds(QVector<CatalogEntry>& entries)
 
 void deduplicateCatalogEntriesImpl(QVector<CatalogEntry>& entries)
 {
-    // Compact in place: a second vector of ~125k CatalogEntry (68 MB) used to coexist with the
-    // first one at the peak of every catalog load.
+    // Compact in place: a second vector of ~125k CatalogEntry would add 68 MB at the peak of
+    // every catalog load.
     QHash<QString, int> keyToIndex;
     keyToIndex.reserve(entries.size());
     int write = 0;

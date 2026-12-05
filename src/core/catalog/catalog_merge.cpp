@@ -34,9 +34,8 @@ CatalogMergeResult mergeCatalogSources(const QHash<QString, QVector<CatalogEntry
     CatalogMergeResult out;
 
     // Rows are borrowed from bySource and copied once, into the merged row (and into
-    // installOffers for the few multi-source groups). This used to copy every row into a
-    // per-group QVector first: a second full catalog plus one small vector per game, all
-    // freed again a moment later, which the Windows heap then kept committed.
+    // installOffers for the few multi-source groups). Copying them into per-group vectors
+    // first would build a second full catalog that the Windows heap keeps committed.
     QVector<const CatalogEntry*> rows;
     for (const QString& sourceId : activeSourceIds) {
         if (!enabledIds.contains(sourceId))
