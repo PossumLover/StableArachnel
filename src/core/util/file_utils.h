@@ -26,8 +26,8 @@ int healWindowsInstallLayout(const QString& installPath);
 int healUnityScriptingAssemblies(const QString& installPath);
 
 /**
- * Quotes one argument for a Windows command line (CommandLineToArgvW rules). Also quotes
- * text holding cmd operators, so the result is safe after `cmd /c start` as well.
+ * Quotes one argument for a Windows command line (CommandLineToArgvW rules). Text holding
+ * cmd operators (& | < > ^ parentheses) is quoted too, for launches through `cmd /c start`.
  */
 QString quoteWindowsArg(const QString& text);
 

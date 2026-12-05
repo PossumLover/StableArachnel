@@ -43,9 +43,9 @@ inline std::optional<QJsonArray> readJsonArrayFile(const QString& path, const ch
         return doc.array();
     const QString keep = path + QStringLiteral(".corrupt-")
         + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const bool kept = QFile::copy(path, keep);
     qWarning().noquote() << logTag << "unreadable" << path << "-" << parseError.errorString()
-                         << (QFile::copy(path, keep) ? "- kept a copy at" : "- could not copy it to")
-                         << keep;
+                         << (kept ? "- kept a copy at" : "- could not copy it to") << keep;
     return std::nullopt;
 }
 }
