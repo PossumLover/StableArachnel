@@ -10,6 +10,19 @@ permissions:
   contents: read
 
 jobs:
+  complexity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check function complexity
+        run: |
+          pip install lizard==1.26.1
+          python scripts/ci/complexity_guard.py
+
   build-and-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -47,8 +60,9 @@ jobs:
           cmake -S . -B build-linux -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DARACHNEL_FAST_BUILD=OFF
-          cmake --build build-linux --target arachnel_app torrent_shutdown_tests --parallel 2
+          cmake --build build-linux --target arachnel_app torrent_shutdown_tests core_flow_tests --parallel 2
           ./build-linux/torrent_shutdown_tests -o -,txt
+          ./build-linux/core_flow_tests -o -,txt
 
       - name: Test settings, search, and achievement interactions
         run: |
