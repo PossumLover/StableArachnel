@@ -1,4 +1,5 @@
 #include "invite_service.h"
+#include "../util/time_utils.h"
 #include "social_http.h"
 
 #include <QDateTime>
@@ -132,7 +133,7 @@ void InviteService::suggestGame(const QString& friendId, const QString& gameId, 
         {QStringLiteral("gameId"), gameId},
         {QStringLiteral("title"), title},
         {QStringLiteral("coverUrl"), cover},
-        {QStringLiteral("sentAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+        {QStringLiteral("sentAt"), isoNow()},
     };
     QNetworkReply* reply = m_network->post(makeRelayRequest(QUrl(endpoint), true),
                                            QJsonDocument(payload).toJson(QJsonDocument::Compact));
@@ -155,7 +156,7 @@ void InviteService::handleCreateFinished(QNetworkReply* reply)
     invite.inviteId = root.value(QStringLiteral("inviteId")).toString();
     invite.code = root.value(QStringLiteral("code")).toString();
     invite.expiresAt = root.value(QStringLiteral("expiresAt")).toString();
-    invite.createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    invite.createdAt = isoNow();
     invite.outgoing = true;
     emit inviteCodeReady(invite);
 }

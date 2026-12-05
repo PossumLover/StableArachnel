@@ -1,4 +1,5 @@
 #include "social_store.h"
+#include "../util/time_utils.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -60,11 +61,6 @@ QString normalizeRelayBaseUrl(const QString& url)
     if (out.endsWith(QLatin1Char('/')))
         out.chop(1);
     return out;
-}
-
-QString isoNow()
-{
-    return QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
 }
 
 QString randomSecretHex()

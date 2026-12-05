@@ -1,4 +1,5 @@
 #include "job_orchestrator.h"
+#include "../util/time_utils.h"
 
 #include "http_download_session.h"
 #include "i18n.h"
@@ -13,15 +14,6 @@
 #include <QUuid>
 
 namespace arachnel::core {
-
-namespace {
-
-QString isoNow()
-{
-    return QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-}
-
-} // namespace
 
 JobOrchestrator::JobOrchestrator(SettingsStore* settings, JobStore* jobStore,
                                  TorrentSession* torrent, HttpDownloadSession* http, JobModel* jobs,

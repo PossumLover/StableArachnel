@@ -1,4 +1,5 @@
 #include "core_controller_impl.h"
+#include "../util/time_utils.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -268,7 +269,7 @@ void CoreController::initializeServices()
         job.coverUrl = work.coverUrl;
         job.libraryId = work.targetLibraryId;
         job.savePath = work.toPath;
-        job.createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        job.createdAt = isoNow();
         m_jobs.addJob(job);
         m_jobStore.upsertJob(job);
 
@@ -295,7 +296,7 @@ void CoreController::initializeServices()
                                      QCoreApplication::translate("Core", "Moving %1").arg(work.title);
                              }
                              done.completedAt =
-                                 QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+                                 isoNow();
 
                              if (!result.error.isEmpty()) {
                                  done.status = QStringLiteral("failed");

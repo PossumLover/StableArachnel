@@ -1,4 +1,5 @@
 #include "job_orchestrator.h"
+#include "../util/time_utils.h"
 
 #include "http_download_session.h"
 #include "job_status.h"
@@ -12,10 +13,6 @@
 #include <QDateTime>
 
 namespace arachnel::core {
-namespace {
-QString isoNow() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
-} // namespace
-
 void JobOrchestrator::completePluginDownload(const QString& jobId, const QString& installPath)
 {
     const int row = m_jobs->indexOfJob(jobId);

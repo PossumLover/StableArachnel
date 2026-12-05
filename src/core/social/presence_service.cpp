@@ -1,4 +1,5 @@
 #include "presence_service.h"
+#include "../util/time_utils.h"
 #include "social_http.h"
 
 #include <QDateTime>
@@ -91,7 +92,7 @@ void PresenceService::publish()
         {QStringLiteral("currentGameId"), m_localPresence.currentGameId},
         {QStringLiteral("currentGameTitle"), m_localPresence.currentGameTitle},
         {QStringLiteral("currentGameCoverUrl"), cover},
-        {QStringLiteral("sentAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+        {QStringLiteral("sentAt"), isoNow()},
     };
 
     QNetworkReply* reply = m_network->post(makeRelayRequest(QUrl(endpoint), true),

@@ -1,4 +1,5 @@
 #include "social_controller.h"
+#include "../util/time_utils.h"
 
 #include <QDateTime>
 #include <QTimer>
@@ -61,7 +62,7 @@ SocialController::SocialController(QObject* parent)
         if (entry.friendId.isEmpty())
             entry.friendId = entry.publicKey.left(16);
         if (entry.addedAt.isEmpty())
-            entry.addedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            entry.addedAt = isoNow();
         if (entry.nickname.isEmpty())
             entry.nickname = tr("New friend");
         if (const FriendEntry* existing = findFriend(entry.friendId))
@@ -306,7 +307,7 @@ void SocialController::applyRemotePresence(const QVector<FriendEntry>& remoteFri
         if (entry.addedAt.isEmpty())
             entry.addedAt = local && !local->addedAt.isEmpty()
                                 ? local->addedAt
-                                : QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+                                : isoNow();
 
         if (!remote.suggestedGameId.isEmpty()) {
             const bool arrived = (!local || local->suggestedAt != remote.suggestedAt)

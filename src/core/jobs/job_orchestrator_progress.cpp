@@ -6,10 +6,6 @@
 #include <QDateTime>
 
 namespace arachnel::core {
-namespace {
-QString isoNow() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
-} // namespace
-
 void JobOrchestrator::reportPluginProgress(const QString& jobId,
                                            const OwnedDownloadProgress& progress)
 {

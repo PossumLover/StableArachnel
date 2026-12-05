@@ -1,4 +1,5 @@
 #include "library_snapshot.h"
+#include "../util/time_utils.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -44,7 +45,7 @@ bool writeLibrarySnapshot(const QUrl& fileUrl, const QVector<LibraryGame>& libra
             games.insert(game.steamAppId, QJsonObject{{"entryId", game.id}, {"build", build}});
     }
     const QJsonObject snapshot{{"format", "sprout-library-v1"}, {"games", games},
-        {"createdAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+        {"createdAt", isoNow()}};
     const QByteArray bytes = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
     QSaveFile file(fileUrl.toLocalFile());
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
