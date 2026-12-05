@@ -10,10 +10,14 @@
 #include <QStringList>
 #include <QTimer>
 #include <functional>
+#include <optional>
 
 namespace arachnel::core {
 
 struct ResolvedLaunch;
+struct LaunchInfo;
+struct FixLayoutScan;
+struct OnlineFixOverlayState;
 
 class PluginHost;
 class ProtonManager;
@@ -64,6 +68,20 @@ signals:
 
 private:
     void launchAfterRuntime(const LibraryGame& gameCopy);
+    void runSteamless(const LibraryGame& game);
+    /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
+    std::optional<LaunchInfo> buildLaunchInfo(const LibraryGame& game);
+    /** Puts the fix where the executable finds it and applies it to info. */
+    WineErrorWatchHints prepareOnlineFix(const LibraryGame& game, LaunchInfo& info,
+                                         FixLayoutScan& fixLayout,
+                                         const OnlineFixOverlayState& overlayBefore);
+    void startSteamIfFixNeedsIt(const LibraryGame& game, const LaunchInfo& info,
+                                const FixLayoutScan& fixLayout);
+    void applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info);
+    void logLaunchSummary(const LibraryGame& game, const ResolvedLaunch& resolved,
+                          const FixLayoutScan& fixLayout);
+    void startResolvedLaunch(const LibraryGame& gameCopy, ResolvedLaunch& resolved,
+                             bool watchOnlineFix, const WineErrorWatchHints& watchHints);
     bool m_launchPending = false;
     void markRunning(const LibraryGame& game, qint64 processId, bool watchingOnlineFix,
                      const WineErrorWatchHints& watchHints);

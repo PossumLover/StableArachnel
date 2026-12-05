@@ -2,6 +2,7 @@
 
 #include "crash_log.h"
 #include "file_utils.h"
+#include "launch_plan.h"
 #include "launch_resolver.h"
 #include "install_heuristics.h"
 #include "online_fix_overlay.h"
@@ -36,6 +37,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <optional>
 
 namespace arachnel::core {
 
@@ -914,271 +916,33 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
 
 void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 {
-    // Default Play pipeline: Steamless (SteamStub) then Online Fix env.
-    if (m_steamless) {
-        QString steamlessError;
-        const int stripped = m_steamless->ensureUnpacked(gameCopy.installPath, &steamlessError);
-        if (stripped > 0) {
-            logLine(QCoreApplication::translate(
-                        "Core", "Steamless removed SteamStub from %1 file(s)")
-                        .arg(stripped));
-        } else if (stripped < 0) {
-            logLine(QCoreApplication::translate("Core", "Steamless: %1")
-                        .arg(steamlessError.isEmpty()
-                                 ? QCoreApplication::translate("Core", "unknown error")
-                                 : steamlessError));
-            if (m_hooks.notice) {
-                m_hooks.notice(QCoreApplication::translate(
-                                   "Core", "Steamless failed: %1")
-                                   .arg(steamlessError.isEmpty()
-                                            ? QCoreApplication::translate("Core", "unknown error")
-                                            : steamlessError));
-            }
-            // Still try to launch - games without a live stub may boot anyway.
-        }
-    }
-
-    LaunchInfo info;
-    if (ISourcePlugin* plugin = m_plugins->plugin(gameCopy.sourceId)) {
-        // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
-        QStringList enabledDlc;
-        enabledDlc.reserve(gameCopy.components.size());
-        for (const InstalledComponent& component : gameCopy.components) {
-            if (component.installed && component.enabled)
-                enabledDlc.append(component.id);
-        }
-        if (!plugin->applySelectedDlc(gameCopy, enabledDlc) && m_hooks.notice) {
-            m_hooks.notice(QCoreApplication::translate("Core", "Couldn't update DLC unlocks."));
-        }
-        info = plugin->launchInfo(gameCopy);
-    }
-    if (!gameCopy.selectedLaunchOptionId.isEmpty() && (info.executable.isEmpty() || !QFileInfo::exists(info.executable))) {
-        const auto opts = availableLaunchOptions(gameCopy.id);
-        for (const auto& opt : opts) {
-            if (opt.id == gameCopy.selectedLaunchOptionId && !opt.executable.isEmpty()
-                && QFileInfo::exists(opt.executable)) {
-                info.executable = opt.executable;
-                info.workingDirectory = opt.workingDirectory.isEmpty()
-                                            ? QFileInfo(opt.executable).absolutePath()
-                                            : opt.workingDirectory;
-                info.arguments = opt.arguments;
-                break;
-            }
-        }
-    }
-    if (info.executable.isEmpty() && gameCopy.executableOverride.isEmpty())
-        info.executable = findGameExecutableInTree(gameCopy.installPath);
-
-    // Refuse steam://rungameid - that needs a Store license. Depot installs
-    // must run the local exe (Proton / Windows), never Steam as the game host.
-    const bool steamUriLaunch = std::any_of(
-        info.arguments.cbegin(), info.arguments.cend(), [](const QString& arg) {
-            return arg.startsWith(QStringLiteral("steam://rungameid/"), Qt::CaseInsensitive);
-        });
-    if (steamUriLaunch) {
-        const QString reason = QCoreApplication::translate(
-            "Core",
-            "Game files are missing or incomplete - reinstall from the catalog. "
-            "Steam Store launch is not used.");
-        logLine(reason);
-        if (m_hooks.notice)
-            m_hooks.notice(reason);
+    // Default Play pipeline: Steamless (SteamStub), then Online Fix, then the process.
+    runSteamless(gameCopy);
+    std::optional<LaunchInfo> info = buildLaunchInfo(gameCopy);
+    if (!info)
         return;
-    }
-
-    // Apply installscript.vdf registry entries for Ubisoft, EA, and Steam titles before launch.
-    if (!gameCopy.installPath.isEmpty()) {
-        QString protonPrefix;
-#if defined(Q_OS_LINUX)
-        // Proton keeps the Wine prefix (system.reg) in compatdata/<id>/pfx, not in the
-        // compatdata folder itself.
-        if (m_protons)
-            protonPrefix = m_protons->compatDataPathForGame(gameCopy.id) + QStringLiteral("/pfx");
-#endif
-        applyInstallScriptForGame(gameCopy.installPath, protonPrefix);
-    }
-
-    if (isUbisoftGame(gameCopy.installPath)) {
-        if (!info.arguments.contains(QStringLiteral("-uplay_steam_mode")))
-            info.arguments.append(QStringLiteral("-uplay_steam_mode"));
-        logLine(QCoreApplication::translate("Core", "Ubisoft game detected - applied launcher-less Steam mode"));
-    }
 
     FixLayoutScan fixLayout = scanFixLayout(gameCopy.installPath);
     const OnlineFixOverlayState overlayBefore = detectOnlineFixOverlay(fixLayout);
     const bool watchOnlineFix = overlayBefore.enabled && !m_onlineFixFallbackUsed;
-    WineErrorWatchHints watchHints;
-    watchHints.installPath = gameCopy.installPath;
-    {
-        const QString exePath = chooseLaunchExecutable(info, gameCopy);
-        watchHints.executablePath = exePath;
-        watchHints.executableName = QFileInfo(exePath).fileName();
+    const WineErrorWatchHints watchHints =
+        prepareOnlineFix(gameCopy, *info, fixLayout, overlayBefore);
+    startSteamIfFixNeedsIt(gameCopy, *info, fixLayout);
+    if (!watchHints.executablePath.isEmpty()) {
+        const QString provisionSummary =
+            ensureSteamApiDllForExecutable(gameCopy.installPath, watchHints.executablePath);
+        if (!provisionSummary.isEmpty())
+            logLine(provisionSummary);
     }
-    watchHints.fakeSteamAppId = QStringLiteral("480");
-    {
-        const QString ov =
-            overlayBefore.overlayDir.isEmpty() ? gameCopy.installPath : overlayBefore.overlayDir;
-        const QString onlineFixIni = QDir(ov).filePath(QStringLiteral("OnlineFix.ini"));
-        const QString steamFixIni = QDir(ov).filePath(QStringLiteral("SteamFix.ini"));
-        auto readFake = [](const QString& path) -> QString {
-            QFile f(path);
-            if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
-                return {};
-            const QString text = QString::fromUtf8(f.readAll());
-            for (const QString& line : text.split(QLatin1Char('\n'))) {
-                const QString t = line.trimmed();
-                if (t.startsWith(QLatin1String("FakeAppId="), Qt::CaseInsensitive))
-                    return t.section(QLatin1Char('='), 1).trimmed();
-            }
-            return {};
-        };
-        if (QFileInfo::exists(onlineFixIni)) {
-            const QString id = readFake(onlineFixIni);
-            if (!id.isEmpty())
-                watchHints.fakeSteamAppId = id;
-        } else if (QFileInfo::exists(steamFixIni)) {
-            const QString id = readFake(steamFixIni);
-            if (!id.isEmpty())
-                watchHints.fakeSteamAppId = id;
-        }
-    }
-    {
-        // Put the fix next to the executable before anything reads it, or the loader
-        // is never found and the layer does nothing while reporting itself enabled.
-        bool layoutChanged = false;
-        if (const int placed = overlayBefore.present
-                ? healOnlineFixLayoutForExecutable(fixLayout,
-                                                   watchHints.executablePath)
-                : 0;
-            placed > 0) {
-            layoutChanged = true;
-            logLine(QCoreApplication::translate(
-                        "Core", "Online Fix: placed %1 file(s) next to the game executable")
-                        .arg(placed));
-        }
+    applyVrLaunchMode(gameCopy, *info);
 
-        // steamidra embeds online-fix.me's generic x64 kit without the winmm.dll that
-        // loads it (its harvest never collects the loader), so OnlineFix64.dll sits there
-        // inert: the game talks to real Steam as Spacewar and either refuses the id
-        // (Valheim) or hangs in its networking (Invokyr). Online Fix cannot work like
-        // this, so switch to SteamFix now, the same way an error-4 refusal does.
-        {
-            if (onlineFixMissingLoader(fixLayout, watchHints.executablePath) && steamFixKitAvailable()) {
-                QString summary;
-                QString error;
-                if (convertOnlineFixToSteamFix(gameCopy.id, fixLayout,
-                                               watchHints.executablePath,
-                                               realSteamAppId(gameCopy), &summary, &error)) {
-                    layoutChanged = true;
-                    logLine(QCoreApplication::translate(
-                                "Core", "Online Fix has no winmm.dll loader here, so it can "
-                                        "never load; switched to SteamFix. %1")
-                                .arg(summary));
-                } else {
-                    logLine(QCoreApplication::translate(
-                                "Core", "Online Fix has no loader; switching to SteamFix "
-                                        "failed: %1")
-                                .arg(error));
-                }
-            }
-        }
-
-        if (layoutChanged)
-            fixLayout = scanFixLayout(gameCopy.installPath);
-        applyOnlineFixLaunchInfo(fixLayout, &info, realSteamAppId(gameCopy),
-                                 watchHints.executablePath);
-#if defined(Q_OS_LINUX)
-        if (const QString id = info.environmentExtras.value(QStringLiteral("SteamGameId"));
-            !id.isEmpty())
-            watchHints.fakeSteamAppId = id;
-#endif
-    }
-
-    {
-        const OnlineFixOverlayState overlay = detectOnlineFixOverlay(fixLayout);
-#if defined(Q_OS_LINUX)
-        if (overlay.enabled)
-            logLine(QCoreApplication::translate("Core", "Online Fix overlay detected"));
-#endif
-
-        // FreeTP SteamFix needs the Steam client for SpaceWar/overlay IPC.
-        // OF.me (OnlineFix.ini) does not - starting Steam next to it often trips
-        // Self-protection (error 4) under Proton.
-        const QString ov = overlay.overlayDir.isEmpty() ? gameCopy.installPath : overlay.overlayDir;
-        bool steamFix = QDir(ov).exists(QStringLiteral("SteamFix.ini"))
-                        || QDir(ov).exists(QStringLiteral("SteamFix64.dll"))
-                        || QDir(ov).exists(QStringLiteral("SteamFix32.dll"));
-#if defined(Q_OS_LINUX)
-        // A SteamFix layer beside the executable can belong to a different fix
-        // than the one found in the initial install scan.
-        const auto appId = info.environmentExtras.constFind(QStringLiteral("SteamAppId"));
-        steamFix = steamFix || (appId != info.environmentExtras.constEnd()
-                               && appId.value().isNull());
-#endif
-        if (overlay.enabled && steamFix && !isSteamClientRunning()) {
-            tryStartSteamClient();
-            if (m_hooks.notice) {
-                m_hooks.notice(QCoreApplication::translate(
-                    "Core",
-                    "Steam is not running - Online Fix needs it for SpaceWar/overlay. Starting Steam…"));
-            }
-        }
-    }
-    {
-        if (!watchHints.executablePath.isEmpty()) {
-            const QString provisionSummary = ensureSteamApiDllForExecutable(
-                gameCopy.installPath, watchHints.executablePath);
-            if (!provisionSummary.isEmpty())
-                logLine(provisionSummary);
-        }
-    }
-    {
-        const QVector<GameLaunchOption> launchOpts = availableLaunchOptions(gameCopy.id);
-        const VrGameDetection vrDetection =
-            detectVrGame(gameCopy.installPath, info.executable, gameCopy.genres, gameCopy.title,
-                         launchOpts, gameCopy.selectedLaunchOptionId,
-                         info.arguments + parseLaunchOptions(gameCopy.launchArgs).arguments);
-        if (vrDetection.isCurrentLaunchVr) {
-            logLine(QCoreApplication::translate("Core", "VR launch mode active (runtime: %1, engine: %2)")
-                        .arg(vrRuntimeName(vrDetection.runtime),
-                             vrDetection.isUnreal ? QStringLiteral("Unreal Engine")
-                                                  : (vrDetection.isUnity ? QStringLiteral("Unity")
-                                                                         : QStringLiteral("Standard"))));
-            if (!isSteamVrRunning()) {
-                logLine(QCoreApplication::translate("Core", "SteamVR is not running. Starting SteamVR…"));
-                if (tryStartSteamVr()) {
-                    logLine(QCoreApplication::translate("Core", "SteamVR start requested"));
-                } else {
-                    logLine(QCoreApplication::translate(
-                        "Core",
-                        "Could not start SteamVR automatically. Make sure SteamVR is installed and running."));
-                }
-            }
-
-            const bool hasVrArg =
-                gameCopy.launchArgs.contains(QStringLiteral("-vr"), Qt::CaseInsensitive)
-                || gameCopy.launchArgs.contains(QStringLiteral("-vrmode"), Qt::CaseInsensitive)
-                || info.arguments.contains(QStringLiteral("-vr"), Qt::CaseInsensitive)
-                || info.arguments.contains(QStringLiteral("-vrmode"), Qt::CaseInsensitive);
-
-            if (!hasVrArg && !vrDetection.suggestedArgs.isEmpty()) {
-                info.arguments += vrDetection.suggestedArgs;
-                logLine(QCoreApplication::translate("Core", "Applied VR launch arguments: %1")
-                            .arg(vrDetection.suggestedArgs.join(QLatin1Char(' '))));
-            }
-        } else if (vrDetection.vrMode == VrMode::VrOptional) {
-            logLine(QCoreApplication::translate("Core", "Hybrid VR/Desktop game detected - launching in 2D Desktop mode"));
-        }
-    }
-    ResolvedLaunch resolved = resolveLaunch(info, gameCopy, *m_settings, m_protons);
+    ResolvedLaunch resolved = resolveLaunch(*info, gameCopy, *m_settings, m_protons);
     if (resolved.program.isEmpty()) {
         const QString notFound =
-            QCoreApplication::translate("Core", "Executable not found for %1")
-                .arg(gameCopy.title);
+            QCoreApplication::translate("Core", "Executable not found for %1").arg(gameCopy.title);
 #if defined(Q_OS_LINUX)
         logLine(QCoreApplication::translate(
-            "Core",
-            "Could not resolve a launch command (missing Proton or game executable)."));
+            "Core", "Could not resolve a launch command (missing Proton or game executable)."));
 #else
         logLine(notFound);
 #endif
@@ -1186,59 +950,233 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
             m_hooks.notice(notFound);
         return;
     }
+    logLaunchSummary(gameCopy, resolved, fixLayout);
+    startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
+}
+
+void LaunchController::runSteamless(const LibraryGame& game)
+{
+    if (!m_steamless)
+        return;
+    QString steamlessError;
+    const int stripped = m_steamless->ensureUnpacked(game.installPath, &steamlessError);
+    if (stripped > 0) {
+        logLine(QCoreApplication::translate("Core", "Steamless removed SteamStub from %1 file(s)")
+                    .arg(stripped));
+    } else if (stripped < 0) {
+        const QString reason = steamlessError.isEmpty()
+                                   ? QCoreApplication::translate("Core", "unknown error")
+                                   : steamlessError;
+        logLine(QCoreApplication::translate("Core", "Steamless: %1").arg(reason));
+        if (m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate("Core", "Steamless failed: %1").arg(reason));
+        // Still try to launch - games without a live stub may boot anyway.
+    }
+}
+
+std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& game)
+{
+    LaunchInfo info;
+    if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
+        // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
+        QStringList enabledDlc;
+        enabledDlc.reserve(game.components.size());
+        for (const InstalledComponent& component : game.components) {
+            if (component.installed && component.enabled)
+                enabledDlc.append(component.id);
+        }
+        if (!plugin->applySelectedDlc(game, enabledDlc) && m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate("Core", "Couldn't update DLC unlocks."));
+        info = plugin->launchInfo(game);
+    }
+    if (!game.selectedLaunchOptionId.isEmpty() && !hasUsableExecutable(info))
+        applySelectedLaunchOption(info, availableLaunchOptions(game.id), game.selectedLaunchOptionId);
+    if (info.executable.isEmpty() && game.executableOverride.isEmpty())
+        info.executable = findGameExecutableInTree(game.installPath);
+
+    // Depot installs must run the local exe (Proton / Windows), never Steam as the game host.
+    if (launchesThroughSteamStore(info.arguments)) {
+        const QString reason = QCoreApplication::translate(
+            "Core",
+            "Game files are missing or incomplete - reinstall from the catalog. "
+            "Steam Store launch is not used.");
+        logLine(reason);
+        if (m_hooks.notice)
+            m_hooks.notice(reason);
+        return std::nullopt;
+    }
+
+    // Apply installscript.vdf registry entries for Ubisoft, EA, and Steam titles before launch.
+    if (!game.installPath.isEmpty()) {
+        QString protonPrefix;
+#if defined(Q_OS_LINUX)
+        // Proton keeps the Wine prefix (system.reg) in compatdata/<id>/pfx, not in the
+        // compatdata folder itself.
+        if (m_protons)
+            protonPrefix = m_protons->compatDataPathForGame(game.id) + QStringLiteral("/pfx");
+#endif
+        applyInstallScriptForGame(game.installPath, protonPrefix);
+    }
+    if (isUbisoftGame(game.installPath)) {
+        if (!info.arguments.contains(QStringLiteral("-uplay_steam_mode")))
+            info.arguments.append(QStringLiteral("-uplay_steam_mode"));
+        logLine(QCoreApplication::translate("Core", "Ubisoft game detected - applied launcher-less Steam mode"));
+    }
+    return info;
+}
+
+WineErrorWatchHints LaunchController::prepareOnlineFix(const LibraryGame& game, LaunchInfo& info,
+                                                       FixLayoutScan& fixLayout,
+                                                       const OnlineFixOverlayState& overlayBefore)
+{
+    WineErrorWatchHints watchHints;
+    watchHints.installPath = game.installPath;
+    watchHints.executablePath = chooseLaunchExecutable(info, game);
+    watchHints.executableName = QFileInfo(watchHints.executablePath).fileName();
+    watchHints.fakeSteamAppId = fakeSteamAppIdIn(
+        overlayBefore.overlayDir.isEmpty() ? game.installPath : overlayBefore.overlayDir);
+
+    // Put the fix next to the executable before anything reads it, or the loader is never
+    // found and the layer does nothing while reporting itself enabled.
+    bool layoutChanged = false;
+    if (const int placed = overlayBefore.present
+            ? healOnlineFixLayoutForExecutable(fixLayout, watchHints.executablePath)
+            : 0;
+        placed > 0) {
+        layoutChanged = true;
+        logLine(QCoreApplication::translate(
+                    "Core", "Online Fix: placed %1 file(s) next to the game executable")
+                    .arg(placed));
+    }
+
+    // steamidra embeds online-fix.me's generic x64 kit without the winmm.dll that loads it
+    // (its harvest never collects the loader), so OnlineFix64.dll sits there inert: the
+    // game talks to real Steam as Spacewar and either refuses the id (Valheim) or hangs in
+    // its networking (Invokyr). Online Fix cannot work like this, so switch to SteamFix
+    // now, the same way an error-4 refusal does.
+    if (onlineFixMissingLoader(fixLayout, watchHints.executablePath) && steamFixKitAvailable()) {
+        QString summary;
+        QString error;
+        if (convertOnlineFixToSteamFix(game.id, fixLayout, watchHints.executablePath,
+                                       realSteamAppId(game), &summary, &error)) {
+            layoutChanged = true;
+            logLine(QCoreApplication::translate(
+                        "Core", "Online Fix has no winmm.dll loader here, so it can "
+                                "never load; switched to SteamFix. %1")
+                        .arg(summary));
+        } else {
+            logLine(QCoreApplication::translate(
+                        "Core", "Online Fix has no loader; switching to SteamFix "
+                                "failed: %1")
+                        .arg(error));
+        }
+    }
+
+    if (layoutChanged)
+        fixLayout = scanFixLayout(game.installPath);
+    applyOnlineFixLaunchInfo(fixLayout, &info, realSteamAppId(game), watchHints.executablePath);
+#if defined(Q_OS_LINUX)
+    if (const QString id = info.environmentExtras.value(QStringLiteral("SteamGameId"));
+        !id.isEmpty())
+        watchHints.fakeSteamAppId = id;
+#endif
+    return watchHints;
+}
+
+void LaunchController::startSteamIfFixNeedsIt(const LibraryGame& game, const LaunchInfo& info,
+                                              const FixLayoutScan& fixLayout)
+{
+    const OnlineFixOverlayState overlay = detectOnlineFixOverlay(fixLayout);
+#if defined(Q_OS_LINUX)
+    if (overlay.enabled)
+        logLine(QCoreApplication::translate("Core", "Online Fix overlay detected"));
+#endif
+    // FreeTP SteamFix needs the Steam client for SpaceWar/overlay IPC. OF.me
+    // (OnlineFix.ini) does not - starting Steam next to it often trips Self-protection
+    // (error 4) under Proton.
+    const QString fixDir = overlay.overlayDir.isEmpty() ? game.installPath : overlay.overlayDir;
+    if (overlay.enabled && isSteamFixLayer(fixDir, info.environmentExtras)
+        && !isSteamClientRunning()) {
+        tryStartSteamClient();
+        if (m_hooks.notice) {
+            m_hooks.notice(QCoreApplication::translate(
+                "Core",
+                "Steam is not running - Online Fix needs it for SpaceWar/overlay. Starting Steam…"));
+        }
+    }
+}
+
+void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info)
+{
+    const VrGameDetection vrDetection =
+        detectVrGame(game.installPath, info.executable, game.genres, game.title,
+                     availableLaunchOptions(game.id), game.selectedLaunchOptionId,
+                     info.arguments + parseLaunchOptions(game.launchArgs).arguments);
+    if (vrDetection.vrMode == VrMode::VrOptional && !vrDetection.isCurrentLaunchVr) {
+        logLine(QCoreApplication::translate("Core", "Hybrid VR/Desktop game detected - launching in 2D Desktop mode"));
+        return;
+    }
+    if (!vrDetection.isCurrentLaunchVr)
+        return;
+    logLine(QCoreApplication::translate("Core", "VR launch mode active (runtime: %1, engine: %2)")
+                .arg(vrRuntimeName(vrDetection.runtime),
+                     vrDetection.isUnreal ? QStringLiteral("Unreal Engine")
+                                          : (vrDetection.isUnity ? QStringLiteral("Unity")
+                                                                 : QStringLiteral("Standard"))));
+    if (!isSteamVrRunning()) {
+        logLine(QCoreApplication::translate("Core", "SteamVR is not running. Starting SteamVR…"));
+        if (tryStartSteamVr()) {
+            logLine(QCoreApplication::translate("Core", "SteamVR start requested"));
+        } else {
+            logLine(QCoreApplication::translate(
+                "Core",
+                "Could not start SteamVR automatically. Make sure SteamVR is installed and running."));
+        }
+    }
+    if (addVrArguments(info, game.launchArgs, vrDetection.suggestedArgs)) {
+        logLine(QCoreApplication::translate("Core", "Applied VR launch arguments: %1")
+                    .arg(vrDetection.suggestedArgs.join(QLatin1Char(' '))));
+    }
+}
+
+void LaunchController::logLaunchSummary(const LibraryGame& game, const ResolvedLaunch& resolved,
+                                        const FixLayoutScan& fixLayout)
+{
     logLine(QStringLiteral("Arachnel %1 · %2 (%3)")
                 .arg(QCoreApplication::applicationVersion(), QSysInfo::prettyProductName(),
                      QSysInfo::currentCpuArchitecture()));
     if (m_protons && resolved.viaProton) {
-        const QString protonId = m_settings->resolvedProtonId(gameCopy.protonId, *m_protons);
+        const QString protonId = m_settings->resolvedProtonId(game.protonId, *m_protons);
         const QString protonName = m_protons->activeVersionName(protonId);
         if (!protonName.isEmpty())
             logLine(QCoreApplication::translate("Core", "Proton: %1").arg(protonName));
-        const QString compat = m_protons->compatDataPathForGame(gameCopy.id);
+        const QString compat = m_protons->compatDataPathForGame(game.id);
         if (!compat.isEmpty())
             logLine(QStringLiteral("STEAM_COMPAT_DATA_PATH: %1").arg(compat));
     }
-    {
-        const OnlineFixOverlayState of = detectOnlineFixOverlay(fixLayout);
-        logLine(QCoreApplication::translate("Core", "Online Fix: %1")
-                    .arg(onlineFixStatusLabel(of)));
-        if (of.present && !of.overlayDir.isEmpty())
-            logLine(QCoreApplication::translate("Core", "Online Fix dir: %1")
-                        .arg(of.overlayDir));
-    }
+    const OnlineFixOverlayState of = detectOnlineFixOverlay(fixLayout);
+    logLine(QCoreApplication::translate("Core", "Online Fix: %1").arg(onlineFixStatusLabel(of)));
+    if (of.present && !of.overlayDir.isEmpty())
+        logLine(QCoreApplication::translate("Core", "Online Fix dir: %1").arg(of.overlayDir));
     if (m_steamless) {
-        const QVariantMap steamless = SteamlessService::installInfo(gameCopy.installPath);
+        const QVariantMap steamless = SteamlessService::installInfo(game.installPath);
         logLine(QCoreApplication::translate("Core", "Steamless: %1")
                     .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
     }
-    {
-        const QString appId = readSteamAppId(gameCopy.installPath);
-        if (!appId.isEmpty())
-            logLine(QStringLiteral("steam_appid.txt: %1").arg(appId));
-    }
+    if (const QString appId = readSteamAppId(game.installPath); !appId.isEmpty())
+        logLine(QStringLiteral("steam_appid.txt: %1").arg(appId));
     logLine(QCoreApplication::translate("Core", "Program: %1").arg(resolved.program));
     logLine(QCoreApplication::translate("Core", "Working dir: %1").arg(resolved.workingDirectory));
     logLine(QCoreApplication::translate("Core", "Args: %1")
                 .arg(resolved.arguments.join(QLatin1Char(' '))));
-    {
-        const QString wineDll =
-            resolved.environment.value(QStringLiteral("WINEDLLOVERRIDES"));
-        if (!wineDll.isEmpty())
-            logLine(QStringLiteral("WINEDLLOVERRIDES: %1").arg(wineDll));
-        const QString preload = resolved.environment.value(QStringLiteral("LD_PRELOAD"));
-        if (!preload.isEmpty())
-            logLine(QStringLiteral("LD_PRELOAD: %1").arg(preload));
-        const QString steamAppId = resolved.environment.value(QStringLiteral("SteamAppId"));
-        const QString steamGameId = resolved.environment.value(QStringLiteral("SteamGameId"));
-        if (resolved.unsetSteamAppId) {
-            logLine(QStringLiteral("SteamAppId left unset for SteamFix"));
-        } else if (!steamAppId.isEmpty() || !steamGameId.isEmpty()) {
-            logLine(QStringLiteral("SteamAppId=%1 SteamGameId=%2")
-                        .arg(steamAppId.isEmpty() ? QStringLiteral("-") : steamAppId,
-                             steamGameId.isEmpty() ? QStringLiteral("-") : steamGameId));
-        }
-    }
+    for (const QString& line : launchEnvironmentSummary(resolved))
+        logLine(line);
+}
 
+void LaunchController::startResolvedLaunch(const LibraryGame& gameCopy, ResolvedLaunch& resolved,
+                                           bool watchOnlineFix,
+                                           const WineErrorWatchHints& watchHints)
+{
     QString error;
     if (m_protons && resolved.viaProton && detectUnsteamOverlay(gameCopy.installPath).enabled) {
         // The shim is a long-running Wine process in the SAME prefix, started

@@ -101,6 +101,7 @@ set(ARACHNEL_APP_SOURCES
     src/core/runtime/runtime_dependency_service.cpp
     src/core/runtime/runtime_dependency_service_install.cpp
     src/core/launch/process_launcher.cpp
+    src/core/launch/launch_plan.cpp
     src/core/launch/launch_resolver.cpp
     src/core/runtime/proton_manager.cpp
     src/core/runtime/proton_manager_download.cpp

@@ -138,3 +138,10 @@ if(WIN32)
     add_test(NAME window_resize_tests COMMAND window_resize_tests -o -,txt)
     set_tests_properties(window_resize_tests PROPERTIES TIMEOUT 30)
 endif()
+
+add_executable(launch_plan_tests launch_plan_tests.cpp ${core}/launch/launch_plan.cpp)
+target_include_directories(launch_plan_tests PRIVATE
+    ${core}/launch ${core}/library ${core}/plugins ${core}/catalog ${core}/install
+    ${core}/settings ${core}/platform ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_link_libraries(launch_plan_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME launch_plan_tests COMMAND launch_plan_tests)
