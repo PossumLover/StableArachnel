@@ -168,6 +168,17 @@ bool TorrentSession::addJob(const QString& jobId, const QString& magnetUri, cons
         return false;
     }
 
+    // libtorrent hands back the running torrent for a duplicate add. Sharing it would put
+    // this job's files in the other job's folder, and cancelling either would remove both.
+    for (auto it = m_impl->handles.cbegin(); it != m_impl->handles.cend(); ++it) {
+        if (it.value() == handle) {
+            emit torrentFailed(jobId, QCoreApplication::translate(
+                                          "Core", "This torrent is already downloading for "
+                                                  "another item"));
+            return false;
+        }
+    }
+
     torrent_settings::tuneActiveDownloadHandle(handle);
     m_impl->metadataStallSinceMs.remove(jobId);
     m_impl->handles.insert(jobId, handle);
