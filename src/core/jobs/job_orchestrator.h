@@ -45,6 +45,8 @@ public:
     void toggleJobPause(const QString& jobId);
     /** Update plugin-owned job UI state after the plugin was told to pause/resume. */
     void setPluginDownloadPaused(const QString& jobId, bool paused);
+    /** Record the DLC an owns_download job carries (store only; survives restarts). */
+    void setJobAddonIds(const QString& jobId, const QStringList& addonIds);
     void preparePluginJobResume(const QString& jobId);
     QVector<QString> pluginJobsNeedingResume() const;
     void removeJob(const QString& jobId);

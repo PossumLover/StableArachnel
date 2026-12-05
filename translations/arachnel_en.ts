@@ -1925,11 +1925,6 @@
         <translation>Entry not found: %1</translation>
     </message>
     <message>
-        <location line="+101"/>
-        <source>%1 updated, but %2 content packs were left at the old version. The game may report corrupted data - reinstalling is the reliable fix.</source>
-        <translation>%1 updated, but %2 content packs were left at the old version. The game may report corrupted data - reinstalling is the reliable fix.</translation>
-    </message>
-    <message>
         <location line="-258"/>
         <location line="+186"/>
         <source>Could not start update for %1</source>
@@ -3432,8 +3427,8 @@
     </message>
     <message>
         <location line="+17"/>
-        <source>This update may break the game - DLC for the new build is not on the source yet.</source>
-        <translation>This update may break the game - DLC for the new build is not on the source yet.</translation>
+        <source>The source lists some of your installed DLC as unavailable.</source>
+        <translation>The source lists some of your installed DLC as unavailable.</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -4533,8 +4528,8 @@
     </message>
     <message>
         <location line="+10"/>
-        <source>The available update is installed too. It may break the game - DLC for the new build is not on the source yet.</source>
-        <translation>The available update is installed too. It may break the game - DLC for the new build is not on the source yet.</translation>
+        <source>The available update is installed too. The source lists some of your installed DLC as unavailable.</source>
+        <translation>The available update is installed too. The source lists some of your installed DLC as unavailable.</translation>
     </message>
     <message>
         <location line="+1"/>

@@ -756,10 +756,20 @@ void CatalogCoverCoordinator::invalidateCatalogCover(const QString& entryId)
         return;
 
     // Transient Image.Error (StackView cover / recycle) often hits a still-valid
-    // local file. Nudge QML to reload instead of deleting the cache entry.
-    if (entry->coverUrl.startsWith(QStringLiteral("file:"))) {
+    // local file. Nudge QML to reload instead of deleting the cache entry - once.
+    // A file that fails again right after the nudge is corrupt: re-sending it only
+    // makes QML fail, invalidate and reload it again, without end.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 lastNudge = m_coverReloadNudges.value(entryId, 0);
+    // Several cards can show one entry and each reports the same failed load. Reports this
+    // close to the nudge are that failure, not a failed reload: let the reload answer.
+    if (lastNudge > 0 && now - lastNudge < 1'500)
+        return;
+    const bool nudgedRecently = lastNudge > 0 && now - lastNudge < 30'000;
+    if (!nudgedRecently && entry->coverUrl.startsWith(QStringLiteral("file:"))) {
         const QString path = QUrl(entry->coverUrl).toLocalFile();
         if (!path.isEmpty() && QFileInfo::exists(path) && QFileInfo(path).size() > 0) {
+            m_coverReloadNudges.insert(entryId, now);
             const QString keep = entry->coverUrl;
             {
                 auto clear = [&]() { entry->coverUrl.clear(); };

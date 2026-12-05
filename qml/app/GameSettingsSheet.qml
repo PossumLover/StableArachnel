@@ -600,8 +600,12 @@ MD.BottomSheet {
                         Layout.fillWidth: true
                         spacing: MD.Token.spacing.small
 
+                        // One third / two thirds by stretch: sizing from parent.width here
+                        // made the row re-lay itself out ("recursive rearrange").
                         MD.Label {
-                            Layout.preferredWidth: parent.width / 3
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            Layout.horizontalStretchFactor: 1
                             Layout.alignment: Qt.AlignTop
                             wrapMode: Text.WordWrap
                             text: modelData.label
@@ -611,6 +615,8 @@ MD.BottomSheet {
 
                         MD.Label {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            Layout.horizontalStretchFactor: 2
                             text: modelData.value
                             typescale: MD.Token.typescale.body_medium
                             wrapMode: Text.WrapAnywhere
@@ -738,7 +744,7 @@ MD.BottomSheet {
                 Layout.fillWidth: true
                 visible: verifyDialog.withUpdate
                 text: verifyDialog.dlcRisk
-                      ? qsTr("The available update is installed too. It may break the game - DLC for the new build is not on the source yet.")
+                      ? qsTr("The available update is installed too. The source lists some of your installed DLC as unavailable.")
                       : qsTr("The available update is installed too.")
                 wrapMode: Text.WordWrap
                 typescale: MD.Token.typescale.body_medium

@@ -1,4 +1,5 @@
 #include "install_session_service.h"
+#include "version_compare.h"
 
 #include "file_utils.h"
 #include "install_heuristics.h"
@@ -45,7 +46,7 @@ QString preferFresherMarker(const QString& remote, const QString& local)
     if (remoteDay.isValid() && localDay.isValid())
         return remoteDay >= localDay ? remote : local;
 
-    return remote >= local ? remote : local;
+    return compareVersionMarkers(remote, local) >= 0 ? remote : local;
 }
 
 bool pathIsUnderRoot(const QString& path, const QString& root)
@@ -301,7 +302,17 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
             component.uploadDate = preferFresherMarker(addon.uploadDate, prev->uploadDate);
         }
         // Selected Steam DLC installs with the game - mark now even if catalog enrich raced.
-        if (selected) {
+        // An add-on with its own download (HTTP or magnet) is not in the base payload: its
+        // installer marks it when it runs. Marking it here made the install session skip
+        // it, and the library listed DLC whose files were never applied.
+        const bool ownDownload =
+            (!addon.downloadUrl.isEmpty()
+             && addon.downloadUrl.startsWith(QStringLiteral("http"), Qt::CaseInsensitive))
+            || (!addon.magnetUris.isEmpty()
+                && (addon.magnetUris.first().startsWith(QStringLiteral("http"), Qt::CaseInsensitive)
+                    || addon.magnetUris.first().startsWith(QStringLiteral("magnet:"),
+                                                           Qt::CaseInsensitive)));
+        if (selected && !ownDownload) {
             component.installed = true;
             // Fresh selection defaults on; keep prior toggle if re-installing same id.
             if (prev == previousComponents.cend())

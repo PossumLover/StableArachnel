@@ -106,6 +106,8 @@ public:
                                OwnedProgressCallback onProgress, InstallCallback onFinished);
     void cancelOwnedDownload(const QString& pluginId, const QString& jobId);
     void setOwnedDownloadPaused(const QString& pluginId, const QString& jobId, bool paused);
+    /** True while a worker for this owned-download job is still inside the plugin. */
+    bool ownedDownloadRunning(const QString& jobId) const;
 
     /** Called immediately before unloading plugin DLLs (wait for catalog futures). */
     /**

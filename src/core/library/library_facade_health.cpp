@@ -67,6 +67,12 @@ void CoreController::startLibraryHealthCheck()
             const auto* game = m_libraryStore.gameById(id);
             if (!game || game->installPath.isEmpty())
                 continue;
+            // An update or verify is rewriting these files: checking now reports the
+            // half-written state as broken. Hold the check until the job ends.
+            if (entryHasActiveJob(id)) {
+                m_deferredLibraryHealth.insert(id, mode);
+                continue;
+            }
 
             const LibraryHealthInput input = healthInput(*game);
             const LibraryHealthResult cached = m_libraryHealth.value(id);
@@ -77,8 +83,11 @@ void CoreController::startLibraryHealthCheck()
                         const LibraryHealthResult result = watcher->result();
                         watcher->deleteLater();
                         const auto* current = m_libraryStore.gameById(id);
-                        if (current && healthInput(*current) == result.input
-                            && !m_pendingLibraryHealth.contains(id)) {
+                        if (current && entryHasActiveJob(id)) {
+                            // A job started while the check ran: its answer is stale.
+                            m_deferredLibraryHealth.insert(id, LibraryHealthCheckMode::Refresh);
+                        } else if (current && healthInput(*current) == result.input
+                                   && !m_pendingLibraryHealth.contains(id)) {
                             const bool changed = libraryHealth(id) != result.issues;
                             m_libraryHealth.insert(id, result);
                             if (changed)
@@ -93,6 +102,25 @@ void CoreController::startLibraryHealthCheck()
             return;
         }
     });
+}
+
+void CoreController::resumeDeferredLibraryHealth()
+{
+    if (m_deferredLibraryHealth.isEmpty())
+        return;
+    bool queued = false;
+    for (auto it = m_deferredLibraryHealth.begin(); it != m_deferredLibraryHealth.end();) {
+        if (entryHasActiveJob(it.key())) {
+            ++it;
+            continue;
+        }
+        // Files changed under the job, so a cached fast-path answer cannot be trusted.
+        m_pendingLibraryHealth.insert(it.key(), LibraryHealthCheckMode::Refresh);
+        it = m_deferredLibraryHealth.erase(it);
+        queued = true;
+    }
+    if (queued)
+        startLibraryHealthCheck();
 }
 
 } // namespace arachnel::core

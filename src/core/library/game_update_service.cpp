@@ -1,4 +1,5 @@
 #include "game_update_service.h"
+#include "version_compare.h"
 
 #include "job_orchestrator.h"
 #include "library_store.h"
@@ -31,7 +32,7 @@ bool GameUpdateService::isRemoteUploadDateNewer(const QString& remote, const QSt
     const QDate localDay = QDate::fromString(local.left(10), Qt::ISODate);
     if (remoteDay.isValid() && localDay.isValid())
         return remoteDay > localDay;
-    return remote > local;
+    return compareVersionMarkers(remote, local) > 0;
 }
 
 bool GameUpdateService::isRemoteVersionNewer(const QString& remote, const QString& local) const
@@ -52,14 +53,19 @@ bool GameUpdateService::isRemoteVersionNewer(const QString& remote, const QStrin
             break;
         }
     }
-    if (remoteDigits && (localDigits || QDate::fromString(local.left(10), Qt::ISODate).isValid()))
-        return remote != local;
+    // Two build ids: only a higher one is an update. "Any difference" offered a stale feed's
+    // older build forever, since the install commit never lets the marker go backwards.
+    if (remoteDigits && localDigits)
+        return compareVersionMarkers(remote, local) > 0;
+    // A build id replacing a date-style marker: the source changed scheme, so it moved.
+    if (remoteDigits && QDate::fromString(local.left(10), Qt::ISODate).isValid())
+        return true;
     // Catalog often stores YYYY-MM-DD derived from uploadDate.
     const QDate remoteDay = QDate::fromString(remote.left(10), Qt::ISODate);
     const QDate localDay = QDate::fromString(local.left(10), Qt::ISODate);
     if (remoteDay.isValid() && localDay.isValid())
         return remoteDay > localDay;
-    return remote > local;
+    return compareVersionMarkers(remote, local) > 0;
 }
 
 bool GameUpdateService::gameHasUpdate(const LibraryGame& game, const CatalogEntry& remote) const

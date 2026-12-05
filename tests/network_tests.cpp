@@ -1286,6 +1286,84 @@ private slots:
         QCOMPARE(network.requests.size(), 4);
         QCOMPARE(network.requests.last().url(), QUrl(QStringLiteral("https://cdn.example/2")));
     }
+    void pausedPluginDownloadStaysPausedAfterRestart()
+    {
+        transport_test::reset();
+        SettingsStore settings;
+        JobStore store;
+        JobEntry paused;
+        paused.id = QStringLiteral("plugin-paused");
+        paused.entryId = QStringLiteral("steam-1");
+        paused.pluginDownload = true;
+        paused.status = QStringLiteral("paused");
+        JobEntry active = paused;
+        active.id = QStringLiteral("plugin-active");
+        active.entryId = QStringLiteral("steam-2");
+        active.status = QStringLiteral("downloading");
+        store.setJobs({paused, active});
+        JobModel jobs;
+        TorrentSession torrent;
+        HttpDownloadSession http;
+        JobOrchestrator orchestrator(&settings, &store, &torrent, &http, &jobs);
+        orchestrator.restoreJobs();
+        // A restart used to rewrite every unfinished plugin job to "starting" and resume it.
+        QCOMPARE(store.jobById(paused.id)->status, QStringLiteral("paused"));
+        QCOMPARE(store.jobById(active.id)->status, QStringLiteral("starting"));
+        QCOMPARE(orchestrator.pluginJobsNeedingResume(), QVector<QString>{active.id});
+    }
+    void ownedDownloadAddonSelectionSurvivesRestart()
+    {
+        SettingsStore settings;
+        JobStore store;
+        JobEntry withDlc;
+        withDlc.id = QStringLiteral("owned-dlc");
+        withDlc.entryId = QStringLiteral("steam-1203620");
+        withDlc.pluginDownload = true;
+        withDlc.status = QStringLiteral("downloading");
+        JobEntry noDlc = withDlc;
+        noDlc.id = QStringLiteral("owned-none");
+        noDlc.entryId = QStringLiteral("steam-892970");
+        JobEntry legacy = withDlc;
+        legacy.id = QStringLiteral("owned-legacy");
+        legacy.entryId = QStringLiteral("steam-1621690");
+        store.setJobs({withDlc, noDlc, legacy});
+        JobModel jobs;
+        TorrentSession torrent;
+        HttpDownloadSession http;
+        JobOrchestrator orchestrator(&settings, &store, &torrent, &http, &jobs);
+        orchestrator.restoreJobs();
+        orchestrator.setJobAddonIds(withDlc.id, {QStringLiteral("steam-2815510")});
+        orchestrator.setJobAddonIds(noDlc.id, {});
+        // A progress tick rebuilds the job from the model; the selection must survive it.
+        orchestrator.setPluginDownloadPaused(withDlc.id, true);
+        store.save();
+
+        JobStore loaded;
+        loaded.load();
+        QCOMPARE(loaded.jobById(withDlc.id)->addonIds, QStringList{QStringLiteral("steam-2815510")});
+        QVERIFY(loaded.jobById(withDlc.id)->addonIdsRecorded);
+        QVERIFY(loaded.jobById(noDlc.id)->addonIds.isEmpty());
+        QVERIFY(loaded.jobById(noDlc.id)->addonIdsRecorded); // empty on purpose, not unknown
+        QVERIFY(!loaded.jobById(legacy.id)->addonIdsRecorded);
+    }
+    void unreadableJobsFileIsKept()
+    {
+        JobStore store;
+        store.setJobs({});
+        const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                                 .filePath(QStringLiteral("jobs.json"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("[{\"id\": \"half-writ");
+        file.close();
+        const QDir dir = QFileInfo(path).dir();
+        for (const QString& old : dir.entryList({QStringLiteral("jobs.json.corrupt-*")}))
+            QFile::remove(dir.filePath(old));
+        JobStore loaded;
+        loaded.load();
+        QVERIFY(loaded.jobs().isEmpty());
+        QCOMPARE(dir.entryList({QStringLiteral("jobs.json.corrupt-*")}).size(), 1);
+    }
     void torboxKeepsTransportAndRemoteId()
     {
         JobStore store;

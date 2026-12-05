@@ -1882,11 +1882,6 @@
         <translation>Данные приложения удалены. Sprout сейчас закроется.</translation>
     </message>
     <message>
-        <location line="+368"/>
-        <source>%1 updated, but %2 content packs were left at the old version. The game may report corrupted data - reinstalling is the reliable fix.</source>
-        <translation>%1 обновлена, но пакеты контента (%2) остались старой версии. Игра может сообщать о повреждённых данных - надёжнее всего переустановить её.</translation>
-    </message>
-    <message>
         <location filename="../src/core/catalog/catalog_facade_query.cpp" line="+98"/>
         <source>Enter a catalog URL</source>
         <translation>Укажите URL каталога</translation>
@@ -3435,8 +3430,8 @@
     </message>
     <message>
         <location line="+17"/>
-        <source>This update may break the game - DLC for the new build is not on the source yet.</source>
-        <translation>Это обновление может сломать игру - DLC для нового билда ещё нет на источнике.</translation>
+        <source>The source lists some of your installed DLC as unavailable.</source>
+        <translation>Источник отмечает некоторые установленные дополнения как недоступные.</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -4691,8 +4686,8 @@
     </message>
     <message>
         <location line="+10"/>
-        <source>The available update is installed too. It may break the game - DLC for the new build is not on the source yet.</source>
-        <translation>Доступное обновление тоже будет установлено. Оно может сломать игру - DLC для нового билда ещё нет на источнике.</translation>
+        <source>The available update is installed too. The source lists some of your installed DLC as unavailable.</source>
+        <translation>Доступное обновление также будет установлено. Источник отмечает некоторые установленные дополнения как недоступные.</translation>
     </message>
     <message>
         <location line="+1"/>

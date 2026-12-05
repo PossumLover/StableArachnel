@@ -411,7 +411,18 @@ FocusScope {
                                         loops: MediaPlayer.Infinite
                                         videoOutput: videoOut
                                         audioOutput: AudioOutput { muted: root.muted; volume: 0.6 }
-                                        onSourceChanged: if (clipHost.clip.length && card.current) play()
+                                        onSourceChanged: {
+                                            loops = MediaPlayer.Infinite
+                                            if (clipHost.clip.length && card.current)
+                                                play()
+                                        }
+                                        // Infinite looping retries a failed seek in a tight loop; stop
+                                        // instead, and the card keeps showing its still image.
+                                        onErrorOccurred: (error, errorString) => {
+                                            console.warn("Discover clip failed:", errorString)
+                                            loops = 1
+                                            stop()
+                                        }
                                     }
 
                                     // Leaving: stop on the frame and fade out with the slide.

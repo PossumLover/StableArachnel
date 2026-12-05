@@ -222,9 +222,16 @@ Item {
                                 onSourceChanged: if (root.trailerLocal.length) play()
                                 Component.onCompleted: if (root.trailerLocal.length) play()
 
+                                // A looping player retries a failed seek at once and forever: one
+                                // trailer logged 13,742 failures in a minute. Stop on the first
+                                // error and show the failed state instead.
                                 onErrorOccurred: (error, errorString) => {
+                                    if (root.trailerFailed)
+                                        return
                                     console.warn("Trailer playback failed:", errorString,
                                                  "url:", root.trailerUrl)
+                                    root.trailerFailed = true
+                                    stop()
                                 }
                             }
 

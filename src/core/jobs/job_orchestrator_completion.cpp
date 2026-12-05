@@ -61,8 +61,14 @@ QString JobOrchestrator::startAddonDownload(const CatalogEntry& parent,
     if (!existing.isEmpty()) {
         const int row = m_jobs->indexOfJob(existing);
         if (row >= 0) {
-            const QString status = m_jobs->data(m_jobs->index(row, 0), JobModel::StatusRole).toString();
-            if (status != QStringLiteral("failed") && status != QStringLiteral("cancelled"))
+            const JobEntry job = jobFromModelRow(row);
+            if (isJobInProgress(job.status))
+                return existing;
+            // A finished download is reusable only while its payload is still on disk.
+            // Installing an add-on deletes it, so an update that needs the add-on again
+            // used to get the old row back and never fetch anything.
+            if (job.status == QStringLiteral("completed") && !job.artifactPath.isEmpty()
+                && QFileInfo::exists(job.artifactPath))
                 return existing;
         }
     }
@@ -293,7 +299,7 @@ QVector<QString> JobOrchestrator::pluginJobsNeedingResume() const
     QVector<QString> out;
     for (int i = 0; i < m_jobs->rowCount(); ++i) {
         const JobEntry job = jobFromModelRow(i);
-        if (!job.pluginDownload || isJobTerminal(job.status))
+        if (!job.pluginDownload || isJobTerminal(job.status) || isJobPaused(job.status))
             continue;
         out.append(job.id);
     }

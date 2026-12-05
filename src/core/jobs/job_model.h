@@ -34,6 +34,9 @@ struct JobEntry {
     QString expectedVersion;
     QString expectedUploadDate;
     QString expectedSteamAppId;
+    /** DLC an owns_download job was started with, so a resume carries the same set. */
+    QStringList addonIds;
+    bool addonIdsRecorded = false;
     QString createdAt;
     QString completedAt;
 };

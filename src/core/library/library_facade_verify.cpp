@@ -6,10 +6,7 @@
 
 namespace arachnel::core {
 
-namespace {
-
-/** DLC the install carries, so a verify neither adds nor drops any. */
-QStringList installedAddonIds(const LibraryGame& game)
+QStringList CoreController::installedAddonIds(const LibraryGame& game)
 {
     QStringList ids;
     for (const InstalledComponent& component : game.components) {
@@ -19,6 +16,9 @@ QStringList installedAddonIds(const LibraryGame& game)
     // steamidra records its DLC selection in its own marker, which can know DLC the
     // library row does not. Leaving one out would verify without that DLC's depots and
     // rewrite the Online Fix unlocks without it.
+    if (game.sourceId != QStringLiteral("steamidra") || game.installPath.isEmpty())
+        return ids;
+
     QFile marker(game.installPath + QStringLiteral("/.arachnel-steamidra"));
     if (marker.open(QIODevice::ReadOnly)) {
         const QJsonArray selected = QJsonDocument::fromJson(marker.readAll())
@@ -26,16 +26,15 @@ QStringList installedAddonIds(const LibraryGame& game)
                                         .value(QStringLiteral("selectedDlc"))
                                         .toArray();
         for (const QJsonValue& value : selected) {
-            const QString appId = value.toVariant().toString().trimmed();
-            const QString id = QStringLiteral("steam-") + appId;
-            if (!appId.isEmpty() && !ids.contains(id))
+            QString id = value.toVariant().toString().trimmed();
+            if (!id.startsWith(QLatin1String("steam-")))
+                id.prepend(QLatin1String("steam-"));
+            if (isSteamStoreDlcId(id) && !ids.contains(id))
                 ids.append(id);
         }
     }
     return ids;
 }
-
-} // namespace
 
 bool CoreController::canVerifyGameFiles(const QString& entryId) const
 {
