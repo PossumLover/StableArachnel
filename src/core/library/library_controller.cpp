@@ -829,7 +829,7 @@ void LibraryController::moveGame(const QString& gameId, const QString& targetLib
         return;
     }
 
-    MoveGameWork work;
+    GameMoveWork work;
     work.gameId = gameId;
     work.title = game.title;
     work.coverUrl = game.coverUrl;

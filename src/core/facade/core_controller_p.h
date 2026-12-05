@@ -3,6 +3,21 @@
 
     explicit CoreController(QObject* parent = nullptr);
     void initializeServices();
+    void wireCatalogServices();
+    void wireJobServices();
+    void wireInstallServices();
+    void wireLibraryServices();
+    void wireLaunchServices();
+    void wireAppAndPluginUpdates();
+    void wireProtonServices();
+    void wireSourceLoaders();
+    void wireDownloadResults();
+    /** Moves a game's folder on a worker thread, shown as a Move job. */
+    void startGameMove(const GameMoveWork& work);
+    void onCatalogMetadataReady(const QString& entryId, const GameMetadata& metadata);
+    void onDownloadCompleted(const QString& jobId, const QString& entryId, const QString& sourceId,
+                             const QString& artifactPath, JobKind kind, const QString& libraryId);
+    void onDownloadFailed(const QString& jobId, const QString& error);
     void refreshGameAchievementsForSession(const QString& gameId, bool force, bool notifyUnlocks);
 
     QString sourceWebsiteFor(const QString&) const;

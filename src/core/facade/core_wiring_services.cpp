@@ -19,6 +19,20 @@ namespace arachnel::core {
 
 void CoreController::initializeServices()
 {
+    // Each step uses services the steps before it created: keep the order.
+    wireCatalogServices();
+    wireJobServices();
+    wireInstallServices();
+    wireLibraryServices();
+    wireLaunchServices();
+    wireAppAndPluginUpdates();
+    wireProtonServices();
+    wireSourceLoaders();
+    wireDownloadResults();
+}
+
+void CoreController::wireCatalogServices()
+{
     m_torboxCache = new TorBoxCacheService(&m_settings, this);
     connect(m_torboxCache, &TorBoxCacheService::changed, this, &CoreController::torboxCacheChanged);
     m_metadataService = new GameMetadataService(this);
@@ -160,6 +174,10 @@ void CoreController::initializeServices()
             &CoreController::catalogCountsChanged);
     connect(m_catalogController, &CatalogController::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
+}
+
+void CoreController::wireJobServices()
+{
     m_torrentSession = new TorrentSession(this);
     m_httpSession = new HttpDownloadSession(this);
     m_jobOrchestrator = new JobOrchestrator(&m_settings, &m_jobStore, m_torrentSession,
@@ -177,6 +195,10 @@ void CoreController::initializeServices()
             Qt::QueuedConnection);
     connect(&m_settings, &SettingsStore::debridChanged, this, &CoreController::syncInstallKindProbeSuspension);
     syncInstallKindProbeSuspension();
+}
+
+void CoreController::wireInstallServices()
+{
     m_protonManager = new ProtonManager(this);
     m_runtimeDependencyService = new RuntimeDependencyService(this);
     InstallSessionService::Hooks installHooks;
@@ -245,6 +267,10 @@ void CoreController::initializeServices()
                                   m_jobOrchestrator, m_pluginHost, m_installAnalyzer,
                                   m_protonManager, m_steamlessService, std::move(installHooks),
                                   this);
+}
+
+void CoreController::wireLibraryServices()
+{
     LibraryController::Hooks libraryHooks;
     libraryHooks.syncLibrary = [this]() { syncLibraryFromStore(); };
     libraryHooks.removeJobs = [this](const QString& entryId) { removeJobsForEntry(entryId); };
@@ -256,128 +282,7 @@ void CoreController::initializeServices()
             wipeGameFilesWhenStopped(paths, title, 0);
         });
     };
-    libraryHooks.moveGameAsync = [this](const LibraryController::MoveGameWork& work) {
-        JobEntry job;
-        job.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        job.title = QCoreApplication::translate("Core", "Moving %1").arg(work.title);
-        job.kind = JobKind::Move;
-        job.status = QStringLiteral("moving");
-        job.progress = 0;
-        job.detail = QCoreApplication::translate("Core", "Preparing…");
-        job.entryId = work.gameId;
-        job.sourceId = work.sourceId;
-        job.coverUrl = work.coverUrl;
-        job.libraryId = work.targetLibraryId;
-        job.savePath = work.toPath;
-        job.createdAt = isoNow();
-        m_jobs.addJob(job);
-        m_jobStore.upsertJob(job);
-
-        struct MoveResult {
-            QString error;
-            QString cleanupWarning;
-            qint64 totalBytes = 0;
-        };
-
-        auto* watcher = new QFutureWatcher<MoveResult>(this);
-        const QString jobId = job.id;
-        QObject::connect(watcher, &QFutureWatcher<MoveResult>::finished, this,
-                         [this, watcher, work, jobId]() {
-                             const MoveResult result = watcher->result();
-                             watcher->deleteLater();
-
-                             JobEntry done = m_jobStore.jobById(jobId) ? *m_jobStore.jobById(jobId)
-                                                                       : JobEntry{};
-                             if (done.id.isEmpty()) {
-                                 done.id = jobId;
-                                 done.kind = JobKind::Move;
-                                 done.entryId = work.gameId;
-                                 done.title =
-                                     QCoreApplication::translate("Core", "Moving %1").arg(work.title);
-                             }
-                             done.completedAt =
-                                 isoNow();
-
-                             if (!result.error.isEmpty()) {
-                                 done.status = QStringLiteral("failed");
-                                 done.detail = result.error;
-                                 done.progress = 0;
-                                 m_jobs.updateJob(done);
-                                 m_jobStore.upsertJob(done);
-                                 showNotice(QCoreApplication::translate("Core", "Could not move: %1")
-                                                .arg(result.error));
-                                 return;
-                             }
-
-                             if (m_libraryController)
-                                 m_libraryController->finalizeMovedGame(
-                                     work.gameId, work.targetLibraryId, work.fromPath, work.toPath);
-
-                             done.status = QStringLiteral("completed");
-                             done.progress = 100;
-                             done.detail.clear();
-                             done.bytesDownloaded = result.totalBytes;
-                             done.totalBytes = result.totalBytes;
-                             m_jobs.updateJob(done);
-                             m_jobStore.upsertJob(done);
-                             showNotice(result.cleanupWarning.isEmpty()
-                                 ? QCoreApplication::translate("Core", "Game moved: %1").arg(work.title)
-                                 : result.cleanupWarning);
-                         });
-
-        static QThreadPool movePool;
-        static bool movePoolReady = false;
-        if (!movePoolReady) {
-            movePool.setMaxThreadCount(1);
-            movePoolReady = true;
-        }
-
-        QPointer<CoreController> self(this);
-        watcher->setFuture(QtConcurrent::run(&movePool, [self, work, jobId]() -> MoveResult {
-            MoveResult out;
-            out.totalBytes = pathByteSize(work.fromPath);
-            QDir().mkpath(QFileInfo(work.toPath).absolutePath());
-
-            QElapsedTimer throttle;
-            throttle.start();
-            auto publish = [&](qint64 done, qint64 total) {
-                if (!self)
-                    return;
-                if (throttle.elapsed() < 200 && done < total)
-                    return;
-                throttle.restart();
-                const int pct =
-                    total > 0 ? static_cast<int>(qMin<qint64>(100, (done * 100) / total)) : 0;
-                QMetaObject::invokeMethod(
-                    self.data(),
-                    [self, jobId, done, total, pct]() {
-                        if (!self)
-                            return;
-                        const JobEntry* cur = self->m_jobStore.jobById(jobId);
-                        JobEntry job = cur ? *cur : JobEntry{};
-                        if (job.id.isEmpty())
-                            return;
-                        job.status = QStringLiteral("moving");
-                        job.progress = pct;
-                        job.bytesDownloaded = done;
-                        job.totalBytes = total;
-                        job.detail = QCoreApplication::translate("Core", "Copying files…");
-                        self->m_jobs.updateJob(job);
-                        self->m_jobStore.upsertJob(job);
-                    },
-                    Qt::QueuedConnection);
-            };
-
-            QString error;
-            if (!movePathRecursive(work.fromPath, work.toPath, &error, publish, &out.cleanupWarning)) {
-                out.error = error.isEmpty()
-                                ? QCoreApplication::translate("Core", "Move failed")
-                                : error;
-                return out;
-            }
-            return out;
-        }));
-    };
+    libraryHooks.moveGameAsync = [this](const GameMoveWork& work) { startGameMove(work); };
     libraryHooks.findCatalogEntry = [this](const QString& entryId) {
         return findCatalogEntry(entryId);
     };
@@ -431,7 +336,134 @@ void CoreController::initializeServices()
     };
     m_gameUpdates = new GameUpdateService(&m_libraryStore, &m_settings, m_pluginHost,
                                           m_jobOrchestrator, &m_catalogCache, std::move(updateHooks));
+}
 
+void CoreController::startGameMove(const GameMoveWork& work)
+{
+    JobEntry job;
+    job.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    job.title = QCoreApplication::translate("Core", "Moving %1").arg(work.title);
+    job.kind = JobKind::Move;
+    job.status = QStringLiteral("moving");
+    job.progress = 0;
+    job.detail = QCoreApplication::translate("Core", "Preparing…");
+    job.entryId = work.gameId;
+    job.sourceId = work.sourceId;
+    job.coverUrl = work.coverUrl;
+    job.libraryId = work.targetLibraryId;
+    job.savePath = work.toPath;
+    job.createdAt = isoNow();
+    m_jobs.addJob(job);
+    m_jobStore.upsertJob(job);
+
+    struct MoveResult {
+        QString error;
+        QString cleanupWarning;
+        qint64 totalBytes = 0;
+    };
+
+    auto* watcher = new QFutureWatcher<MoveResult>(this);
+    const QString jobId = job.id;
+    QObject::connect(watcher, &QFutureWatcher<MoveResult>::finished, this,
+                     [this, watcher, work, jobId]() {
+                         const MoveResult result = watcher->result();
+                         watcher->deleteLater();
+
+                         JobEntry done = m_jobStore.jobById(jobId) ? *m_jobStore.jobById(jobId)
+                                                                   : JobEntry{};
+                         if (done.id.isEmpty()) {
+                             done.id = jobId;
+                             done.kind = JobKind::Move;
+                             done.entryId = work.gameId;
+                             done.title =
+                                 QCoreApplication::translate("Core", "Moving %1").arg(work.title);
+                         }
+                         done.completedAt =
+                             isoNow();
+
+                         if (!result.error.isEmpty()) {
+                             done.status = QStringLiteral("failed");
+                             done.detail = result.error;
+                             done.progress = 0;
+                             m_jobs.updateJob(done);
+                             m_jobStore.upsertJob(done);
+                             showNotice(QCoreApplication::translate("Core", "Could not move: %1")
+                                            .arg(result.error));
+                             return;
+                         }
+
+                         if (m_libraryController)
+                             m_libraryController->finalizeMovedGame(
+                                 work.gameId, work.targetLibraryId, work.fromPath, work.toPath);
+
+                         done.status = QStringLiteral("completed");
+                         done.progress = 100;
+                         done.detail.clear();
+                         done.bytesDownloaded = result.totalBytes;
+                         done.totalBytes = result.totalBytes;
+                         m_jobs.updateJob(done);
+                         m_jobStore.upsertJob(done);
+                         showNotice(result.cleanupWarning.isEmpty()
+                             ? QCoreApplication::translate("Core", "Game moved: %1").arg(work.title)
+                             : result.cleanupWarning);
+                     });
+
+    static QThreadPool movePool;
+    static bool movePoolReady = false;
+    if (!movePoolReady) {
+        movePool.setMaxThreadCount(1);
+        movePoolReady = true;
+    }
+
+    QPointer<CoreController> self(this);
+    watcher->setFuture(QtConcurrent::run(&movePool, [self, work, jobId]() -> MoveResult {
+        MoveResult out;
+        out.totalBytes = pathByteSize(work.fromPath);
+        QDir().mkpath(QFileInfo(work.toPath).absolutePath());
+
+        QElapsedTimer throttle;
+        throttle.start();
+        auto publish = [&](qint64 done, qint64 total) {
+            if (!self)
+                return;
+            if (throttle.elapsed() < 200 && done < total)
+                return;
+            throttle.restart();
+            const int pct =
+                total > 0 ? static_cast<int>(qMin<qint64>(100, (done * 100) / total)) : 0;
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, jobId, done, total, pct]() {
+                    if (!self)
+                        return;
+                    const JobEntry* cur = self->m_jobStore.jobById(jobId);
+                    JobEntry job = cur ? *cur : JobEntry{};
+                    if (job.id.isEmpty())
+                        return;
+                    job.status = QStringLiteral("moving");
+                    job.progress = pct;
+                    job.bytesDownloaded = done;
+                    job.totalBytes = total;
+                    job.detail = QCoreApplication::translate("Core", "Copying files…");
+                    self->m_jobs.updateJob(job);
+                    self->m_jobStore.upsertJob(job);
+                },
+                Qt::QueuedConnection);
+        };
+
+        QString error;
+        if (!movePathRecursive(work.fromPath, work.toPath, &error, publish, &out.cleanupWarning)) {
+            out.error = error.isEmpty()
+                            ? QCoreApplication::translate("Core", "Move failed")
+                            : error;
+            return out;
+        }
+        return out;
+    }));
+}
+
+void CoreController::wireLaunchServices()
+{
     LaunchController::Hooks launchHooks;
     m_achievements = new AchievementService(this);
     connect(m_achievements, &AchievementService::changed, this, &CoreController::gameAchievementsChanged);
@@ -540,6 +572,10 @@ void CoreController::initializeServices()
                                              m_launchController->runningGameTitle(),
                                              m_launchController->runningGameCoverUrl());
     });
+}
+
+void CoreController::wireAppAndPluginUpdates()
+{
     m_appUpdater = new AppUpdater(this);
     m_appUpdater->setIncludePreReleases(m_settings.includeAppPreReleases());
     connect(&m_settings, &SettingsStore::includeAppPreReleasesChanged, this, [this]() {
@@ -584,6 +620,10 @@ void CoreController::initializeServices()
     connect(m_appUpdater, &AppUpdater::installerLaunchRequested, this, [this]() {
         requestQuit();
     });
+}
+
+void CoreController::wireProtonServices()
+{
     connect(m_protonManager, &ProtonManager::downloadStateChanged, this,
             &CoreController::protonDownloadChanged);
     connect(m_protonManager, &ProtonManager::downloadFinished, this,
@@ -629,7 +669,10 @@ void CoreController::initializeServices()
         syncProtonCatalog();
     }
 #endif
+}
 
+void CoreController::wireSourceLoaders()
+{
     m_catalogValidateLoader = new CatalogFeedLoader(this);
     connect(m_catalogValidateLoader, &CatalogFeedLoader::feedLoaded, this,
             [this](const QString& tag, const QVector<CatalogEntry>& entries, const QByteArray&) {
@@ -651,176 +694,187 @@ void CoreController::initializeServices()
             &CoreController::hydraLibrarySourcesLoaded);
     connect(m_hydraLibrary, &HydraLibraryDirectory::failed, this,
             &CoreController::hydraLibrarySourcesFailed);
+}
 
+void CoreController::wireDownloadResults()
+{
     connect(m_metadataService, &GameMetadataService::metadataReady, this,
-            [this](const QString& entryId, const GameMetadata& metadata) {
-                bool applied = false;
-                {
-                    QWriteLocker locker(&m_catalogCacheLock);
-                    // Index lookup instead of scanning ~125k rows per metadata result.
-                    const auto idxIt = m_catalogIdToCacheIndex.constFind(entryId);
-                    if (idxIt != m_catalogIdToCacheIndex.cend() && idxIt.value() >= 0
-                        && idxIt.value() < m_catalogCache.size()
-                        && m_catalogCache.at(idxIt.value()).id == entryId) {
-                        applyMetadataToEntry(m_catalogCache[idxIt.value()], metadata);
-                        applied = true;
-                    }
-                }
-                if (applied) {
-                    syncEntryToCatalogModel(entryId);
-                    const int cacheIndex = m_catalogIdToCacheIndex.value(entryId, -1);
-                    if (m_catalogFilters && cacheIndex >= 0)
-                        m_catalogFilters->syncFilterRow(cacheIndex);
-                }
-                if (!metadata.coverUrl.isEmpty())
-                    m_catalogCovers->ensureDiskCover(entryId, metadata.coverUrl);
-                else
-                    m_catalogCovers->applyCover(entryId, {});
-                emit entryMetadataChanged(entryId);
-                if (m_catalogDiscovery)
-                    m_catalogDiscovery->onEntryMetadataChanged(entryId);
-            });
-
+            &CoreController::onCatalogMetadataReady);
     connect(m_jobOrchestrator, &JobOrchestrator::downloadCompleted, this,
-            [this](const QString& jobId, const QString& entryId, const QString& sourceId,
-                   const QString& artifactPath, JobKind kind, const QString& libraryId) {
-                const JobEntry* job = m_jobStore.jobById(jobId);
-                if (job && job->pluginDownload) {
-                    auto entry = resolveCatalogEntry(entryId, sourceId, job);
-                    if (!entry) {
-                        showNotice(QCoreApplication::translate(
-                                       "Core", "Could not find game to install: %1")
-                                       .arg(entryId));
-                        return;
-                    }
-
-                    CatalogEntry resolved = *entry;
-                    if (kind == JobKind::Update) {
-                        // Prefer job expected markers / merged cache over plugin->entryById
-                        // (CatalogEntry still crosses the DLL on API 4).
-                        if (!job->expectedVersion.isEmpty()
-                            && (resolved.version.isEmpty()
-                                || job->expectedVersion > resolved.version))
-                            resolved.version = job->expectedVersion;
-                        if (!job->expectedUploadDate.isEmpty()
-                            && (resolved.uploadDate.isEmpty()
-                                || job->expectedUploadDate > resolved.uploadDate))
-                            resolved.uploadDate = job->expectedUploadDate;
-                        if (resolved.steamAppId.isEmpty() && !job->expectedSteamAppId.isEmpty())
-                            resolved.steamAppId = job->expectedSteamAppId;
-
-                        const bool weakMarkers =
-                            resolved.uploadDate.isEmpty() && resolved.version.isEmpty();
-                        if (weakMarkers) {
-                            qWarning().noquote()
-                                << "[update-commit] weak remote markers for" << entryId
-                                << "source" << sourceId
-                                << "- committing without advancing version/uploadDate";
-                            showNotice(QCoreApplication::translate(
-                                "Core",
-                                "Update finished, but version info is incomplete. "
-                                "Refresh the catalog and update again if the chip stays."));
-                            if (m_catalogController && !sourceId.isEmpty())
-                                m_catalogController->requestCatalogLoad(sourceId);
-                        } else {
-                            qInfo().noquote()
-                                << "[update-commit]" << entryId
-                                << "version" << resolved.version
-                                << "uploadDate" << resolved.uploadDate;
-                        }
-                    }
-
-                    if (kind == JobKind::Verify)
-                        beginGameFilesVerifyCommit(jobId, entryId, sourceId);
-                    m_installSessionService->completePluginDownload(
-                        resolved, sourceId, job->savePath, libraryId, artifactPath, jobId);
-                    if (kind == JobKind::Verify)
-                        finishGameFilesVerify(jobId, entryId);
-                    return;
-                }
-
-                if (job && !job->parentEntryId.isEmpty()) {
-                    const CatalogEntry* parent = findCatalogEntry(job->parentEntryId);
-                    if (!parent) {
-                        showNotice(QCoreApplication::translate("Core", "Game not found for add-on"));
-                        return;
-                    }
-                    const CatalogComponent* addon = findCatalogAddon(*parent, entryId);
-                    if (!addon) {
-                        showNotice(QCoreApplication::translate("Core", "Add-on not found in catalog"));
-                        return;
-                    }
-
-                    advanceInstallSession(job->parentEntryId);
-                    return;
-                }
-
-                const JobEntry* jobHint = job;
-                const auto entry = resolveCatalogEntry(entryId, sourceId, jobHint);
-                if (!entry) {
-                    showNotice(QCoreApplication::translate("Core", "Could not find game to install: %1")
-                                      .arg(entryId));
-                    return;
-                }
-
-                InstallContext probeCtx;
-                probeCtx.sourceId = sourceId;
-                probeCtx.downloadPath = artifactPath;
-                if (m_installAnalyzer
-                    && m_installAnalyzer->resolveDownload(probeCtx).installerPlugin) {
-                    const InstallKind detectedKind =
-                        detectInstallKindForEntry(sourceId, artifactPath);
-                    syncCatalogInstallKind(entryId, detectedKind);
-                    startPluginInstall(*entry, sourceId, artifactPath, kind, libraryId, jobId);
-                    return;
-                }
-
-                const LibraryGame* existing = m_libraryStore.gameById(entryId);
-                const QString installPath =
-                    existing && !existing->installPath.isEmpty() ? existing->installPath
-                                                                 : QString();
-                // Only a download that landed in the game folder is already applied. One in
-                // the downloads folder that no installer took was never copied in: committing
-                // it recorded the new version over the old files and then deleted the payload.
-                // Treat it like a fresh install with no installer - offer a manual install.
-                const auto landedInGame = [](const QString& artifact, const QString& root) {
-                    if (artifact.isEmpty() || root.isEmpty())
-                        return false;
-                    const auto resolved = [](const QString& path) {
-                        const QFileInfo info(path);
-                        const QString canonical = info.canonicalFilePath();
-                        return QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath()
-                                                                   : canonical);
-                    };
-#ifdef Q_OS_WIN
-                    constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
-#else
-                    constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
-#endif
-                    const QString a = resolved(artifact);
-                    const QString r = resolved(root);
-                    return a.compare(r, cs) == 0 || a.startsWith(r + QLatin1Char('/'), cs);
-                };
-                if (!installPath.isEmpty() && landedInGame(artifactPath, installPath)) {
-                    commitInstalledCatalogGame(*entry, sourceId, artifactPath, libraryId, installPath,
-                                               entry->installKind);
-                    return;
-                }
-
-                ensureLibraryPlaceholder(*entry, libraryId);
-                m_jobOrchestrator->setJobPhase(
-                    jobId, QStringLiteral("completed"),
-                    QCoreApplication::translate("Core", "Download complete - install manually"));
-            });
-
+            &CoreController::onDownloadCompleted);
     connect(m_jobOrchestrator, &JobOrchestrator::downloadFailed, this,
-            [this](const QString& jobId, const QString& error) {
-                if (retryAddonWithSiblingVersion(jobId, error))
-                    return;
-                if (const JobEntry* job = m_jobStore.jobById(jobId); job && job->pluginDownload)
-                    queueLibraryHealthRefresh(job->entryId);
-                showNotice(QCoreApplication::translate("Core", "Download error: %1").arg(error));
-            });
+            &CoreController::onDownloadFailed);
+}
+
+void CoreController::onCatalogMetadataReady(const QString& entryId, const GameMetadata& metadata)
+{
+    bool applied = false;
+    {
+        QWriteLocker locker(&m_catalogCacheLock);
+        // Index lookup instead of scanning ~125k rows per metadata result.
+        const auto idxIt = m_catalogIdToCacheIndex.constFind(entryId);
+        if (idxIt != m_catalogIdToCacheIndex.cend() && idxIt.value() >= 0
+            && idxIt.value() < m_catalogCache.size()
+            && m_catalogCache.at(idxIt.value()).id == entryId) {
+            applyMetadataToEntry(m_catalogCache[idxIt.value()], metadata);
+            applied = true;
+        }
+    }
+    if (applied) {
+        syncEntryToCatalogModel(entryId);
+        const int cacheIndex = m_catalogIdToCacheIndex.value(entryId, -1);
+        if (m_catalogFilters && cacheIndex >= 0)
+            m_catalogFilters->syncFilterRow(cacheIndex);
+    }
+    if (!metadata.coverUrl.isEmpty())
+        m_catalogCovers->ensureDiskCover(entryId, metadata.coverUrl);
+    else
+        m_catalogCovers->applyCover(entryId, {});
+    emit entryMetadataChanged(entryId);
+    if (m_catalogDiscovery)
+        m_catalogDiscovery->onEntryMetadataChanged(entryId);
+}
+
+void CoreController::onDownloadCompleted(const QString& jobId, const QString& entryId,
+                                         const QString& sourceId, const QString& artifactPath,
+                                         JobKind kind, const QString& libraryId)
+{
+    const JobEntry* job = m_jobStore.jobById(jobId);
+    if (job && job->pluginDownload) {
+        auto entry = resolveCatalogEntry(entryId, sourceId, job);
+        if (!entry) {
+            showNotice(QCoreApplication::translate(
+                           "Core", "Could not find game to install: %1")
+                           .arg(entryId));
+            return;
+        }
+
+        CatalogEntry resolved = *entry;
+        if (kind == JobKind::Update) {
+            // Prefer job expected markers / merged cache over plugin->entryById
+            // (CatalogEntry still crosses the DLL on API 4).
+            if (!job->expectedVersion.isEmpty()
+                && (resolved.version.isEmpty()
+                    || job->expectedVersion > resolved.version))
+                resolved.version = job->expectedVersion;
+            if (!job->expectedUploadDate.isEmpty()
+                && (resolved.uploadDate.isEmpty()
+                    || job->expectedUploadDate > resolved.uploadDate))
+                resolved.uploadDate = job->expectedUploadDate;
+            if (resolved.steamAppId.isEmpty() && !job->expectedSteamAppId.isEmpty())
+                resolved.steamAppId = job->expectedSteamAppId;
+
+            const bool weakMarkers =
+                resolved.uploadDate.isEmpty() && resolved.version.isEmpty();
+            if (weakMarkers) {
+                qWarning().noquote()
+                    << "[update-commit] weak remote markers for" << entryId
+                    << "source" << sourceId
+                    << "- committing without advancing version/uploadDate";
+                showNotice(QCoreApplication::translate(
+                    "Core",
+                    "Update finished, but version info is incomplete. "
+                    "Refresh the catalog and update again if the chip stays."));
+                if (m_catalogController && !sourceId.isEmpty())
+                    m_catalogController->requestCatalogLoad(sourceId);
+            } else {
+                qInfo().noquote()
+                    << "[update-commit]" << entryId
+                    << "version" << resolved.version
+                    << "uploadDate" << resolved.uploadDate;
+            }
+        }
+
+        if (kind == JobKind::Verify)
+            beginGameFilesVerifyCommit(jobId, entryId, sourceId);
+        m_installSessionService->completePluginDownload(
+            resolved, sourceId, job->savePath, libraryId, artifactPath, jobId);
+        if (kind == JobKind::Verify)
+            finishGameFilesVerify(jobId, entryId);
+        return;
+    }
+
+    if (job && !job->parentEntryId.isEmpty()) {
+        const CatalogEntry* parent = findCatalogEntry(job->parentEntryId);
+        if (!parent) {
+            showNotice(QCoreApplication::translate("Core", "Game not found for add-on"));
+            return;
+        }
+        const CatalogComponent* addon = findCatalogAddon(*parent, entryId);
+        if (!addon) {
+            showNotice(QCoreApplication::translate("Core", "Add-on not found in catalog"));
+            return;
+        }
+
+        advanceInstallSession(job->parentEntryId);
+        return;
+    }
+
+    const JobEntry* jobHint = job;
+    const auto entry = resolveCatalogEntry(entryId, sourceId, jobHint);
+    if (!entry) {
+        showNotice(QCoreApplication::translate("Core", "Could not find game to install: %1")
+                          .arg(entryId));
+        return;
+    }
+
+    InstallContext probeCtx;
+    probeCtx.sourceId = sourceId;
+    probeCtx.downloadPath = artifactPath;
+    if (m_installAnalyzer
+        && m_installAnalyzer->resolveDownload(probeCtx).installerPlugin) {
+        const InstallKind detectedKind =
+            detectInstallKindForEntry(sourceId, artifactPath);
+        syncCatalogInstallKind(entryId, detectedKind);
+        startPluginInstall(*entry, sourceId, artifactPath, kind, libraryId, jobId);
+        return;
+    }
+
+    const LibraryGame* existing = m_libraryStore.gameById(entryId);
+    const QString installPath =
+        existing && !existing->installPath.isEmpty() ? existing->installPath
+                                                     : QString();
+    // Only a download that landed in the game folder is already applied. One in
+    // the downloads folder that no installer took was never copied in: committing
+    // it recorded the new version over the old files and then deleted the payload.
+    // Treat it like a fresh install with no installer - offer a manual install.
+    const auto landedInGame = [](const QString& artifact, const QString& root) {
+        if (artifact.isEmpty() || root.isEmpty())
+            return false;
+        const auto resolved = [](const QString& path) {
+            const QFileInfo info(path);
+            const QString canonical = info.canonicalFilePath();
+            return QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath()
+                                                       : canonical);
+        };
+#ifdef Q_OS_WIN
+        constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+        constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+        const QString a = resolved(artifact);
+        const QString r = resolved(root);
+        return a.compare(r, cs) == 0 || a.startsWith(r + QLatin1Char('/'), cs);
+    };
+    if (!installPath.isEmpty() && landedInGame(artifactPath, installPath)) {
+        commitInstalledCatalogGame(*entry, sourceId, artifactPath, libraryId, installPath,
+                                   entry->installKind);
+        return;
+    }
+
+    ensureLibraryPlaceholder(*entry, libraryId);
+    m_jobOrchestrator->setJobPhase(
+        jobId, QStringLiteral("completed"),
+        QCoreApplication::translate("Core", "Download complete - install manually"));
+}
+
+void CoreController::onDownloadFailed(const QString& jobId, const QString& error)
+{
+    if (retryAddonWithSiblingVersion(jobId, error))
+        return;
+    if (const JobEntry* job = m_jobStore.jobById(jobId); job && job->pluginDownload)
+        queueLibraryHealthRefresh(job->entryId);
+    showNotice(QCoreApplication::translate("Core", "Download error: %1").arg(error));
 }
 
 void CoreController::wipeGameFilesWhenStopped(const QStringList& paths, const QString& title,

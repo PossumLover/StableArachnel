@@ -37,6 +37,7 @@ namespace arachnel::core {
 struct GameMetadata;
 struct GameLaunchTarget;
 struct InstallContext;
+struct GameMoveWork;
 class ISourcePlugin;
 
 class CatalogFilterService;

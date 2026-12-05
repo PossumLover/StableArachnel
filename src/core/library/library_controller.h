@@ -20,20 +20,21 @@ class PluginHost;
 class SettingsStore;
 struct JobEntry;
 
+/** A game folder move, carried out off the UI thread by the moveGameAsync hook. */
+struct GameMoveWork {
+    QString gameId;
+    QString title;
+    QString coverUrl;
+    QString sourceId;
+    QString fromPath;
+    QString toPath;
+    QString sourceLibraryId;
+    QString targetLibraryId;
+};
+
 class LibraryController
 {
 public:
-    struct MoveGameWork {
-        QString gameId;
-        QString title;
-        QString coverUrl;
-        QString sourceId;
-        QString fromPath;
-        QString toPath;
-        QString sourceLibraryId;
-        QString targetLibraryId;
-    };
-
     struct Hooks {
         std::function<void()> syncLibrary;
         std::function<void(const QString&)> removeJobs;
@@ -41,7 +42,7 @@ public:
         /** Delete game folders off the UI thread. Paths are unique; title for notices. */
         std::function<void(const QStringList& paths, const QString& title)> deleteGameFilesAsync;
         /** Cross-drive copy/move off the UI thread with Downloads progress. */
-        std::function<void(const MoveGameWork&)> moveGameAsync;
+        std::function<void(const GameMoveWork&)> moveGameAsync;
         std::function<const CatalogEntry*(const QString&)> findCatalogEntry;
         std::function<const JobEntry*(const QString&)> findLatestJob;
         std::function<QString(const QString&)> sourceWebsiteFor;
