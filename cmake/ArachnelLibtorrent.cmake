@@ -161,8 +161,10 @@ function(arachnel_setup_libtorrent target)
     endif()
 
     target_link_libraries(${target} PRIVATE torrent-rasterbar)
+endfunction()
 
-    if(WIN32 AND ARACHNEL_LIBTORRENT_SHARED)
+function(arachnel_copy_libtorrent_runtime target)
+    if(WIN32 AND ARACHNEL_LIBTORRENT_SHARED AND TARGET torrent-rasterbar)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:torrent-rasterbar>"

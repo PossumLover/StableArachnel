@@ -136,6 +136,12 @@ jobs:
           $shutdownResult = $LASTEXITCODE
           Get-Content shutdown-results.txt
           if ($shutdownResult -ne 0) { throw "Shutdown tests failed" }
+          cmake --build build-win --target core_flow_tests --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Core flow test build failed" }
+          & ./build-win/core_flow_tests.exe -o core-flow-results.txt,txt
+          $coreFlowResult = $LASTEXITCODE
+          Get-Content core-flow-results.txt
+          if ($coreFlowResult -ne 0) { throw "Core flow tests failed" }
           cmake -S tests -B build-network-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
           if ($LASTEXITCODE -ne 0) { throw "Test configuration failed" }
           cmake --build build-network-tests --parallel 4

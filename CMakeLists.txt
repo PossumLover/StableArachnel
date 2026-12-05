@@ -149,6 +149,35 @@ set(CMAKE_AUTOMOC ON)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/src/CMakeLists.txt)
 
+add_library(arachnel_app_support STATIC ${ARACHNEL_APP_SUPPORT_SOURCES})
+target_link_libraries(arachnel_app_support PRIVATE Qt6::Core Qt6::Gui Qt6::Network)
+if(WIN32)
+    target_link_libraries(arachnel_app_support PRIVATE dbghelp shell32 user32)
+endif()
+
+# Keep the plugin API symbol in the executable even though it has no direct callers.
+add_library(arachnel_plugin_api OBJECT src/core/plugins/plugin_api.cpp)
+set_target_properties(arachnel_plugin_api PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+target_include_directories(arachnel_plugin_api PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
+target_link_libraries(arachnel_plugin_api PRIVATE Qt6::Core)
+
+add_library(arachnel_core STATIC ${ARACHNEL_CORE_SOURCES})
+target_include_directories(arachnel_core PUBLIC ${ARACHNEL_CORE_INCLUDE_DIRS})
+target_compile_definitions(arachnel_core PRIVATE "ARACHNEL_VERSION=\"${ARACHNEL_VERSION}\"")
+target_link_libraries(arachnel_core
+    PUBLIC
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+    PRIVATE
+        Qt6::Concurrent
+        Qt6::Qml
+        Qt6::Quick
+        arachnel_app_support
+        arachnel_plugin_api
+)
+arachnel_setup_libtorrent(arachnel_core)
+
 qt_add_executable(arachnel_app
     ${ARACHNEL_APP_SOURCES}
 )
@@ -261,10 +290,10 @@ target_compile_definitions(arachnel_app PRIVATE
     "ARACHNEL_VERSION=\"${ARACHNEL_VERSION}\""
 )
 
-target_include_directories(arachnel_app PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
-
 target_link_libraries(arachnel_app
     PRIVATE
+        arachnel_core
+        arachnel_plugin_api
         Qt6::Core
         Qt6::Gui
         Qt6::Network
@@ -276,10 +305,16 @@ target_link_libraries(arachnel_app
 
 qt_import_qml_plugins(arachnel_app)
 
-arachnel_setup_libtorrent(arachnel_app)
+arachnel_copy_libtorrent_runtime(arachnel_app)
 
 find_package(Qt6 QUIET COMPONENTS Test)
 if(TARGET Qt6::Test)
+    enable_testing()
+    add_executable(core_flow_tests EXCLUDE_FROM_ALL tests/core_flow_tests.cpp)
+    target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
+    arachnel_copy_libtorrent_runtime(core_flow_tests)
+    add_test(NAME core_flow_tests COMMAND core_flow_tests)
+
     add_executable(torrent_shutdown_tests EXCLUDE_FROM_ALL
         tests/torrent_shutdown_tests.cpp
         src/core/torrent/torrent_metadata_fetcher.cpp
@@ -296,13 +331,13 @@ if(TARGET Qt6::Test)
 endif()
 
 if(WIN32)
-    target_link_libraries(arachnel_app PRIVATE ole32 shell32 dbghelp crypt32 user32)
+    target_link_libraries(arachnel_core PRIVATE ole32 shell32 crypt32 user32)
 else()
-    target_link_libraries(arachnel_app PRIVATE Qt6::Widgets)
+    target_link_libraries(arachnel_core PRIVATE Qt6::Widgets)
     target_link_options(arachnel_app PRIVATE -rdynamic)
     find_package(X11)
     if(X11_FOUND)
-        target_compile_definitions(arachnel_app PRIVATE ARACHNEL_HAVE_X11=1)
-        target_link_libraries(arachnel_app PRIVATE X11::X11)
+        target_compile_definitions(arachnel_core PRIVATE ARACHNEL_HAVE_X11=1)
+        target_link_libraries(arachnel_core PRIVATE X11::X11)
     endif()
 endif()

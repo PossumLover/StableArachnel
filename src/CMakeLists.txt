@@ -3,14 +3,21 @@
 
 set(ARACHNEL_APP_SOURCES
     src/app/main.cpp
-    src/app/crash_log.cpp
-    src/app/crash_log_internal.cpp
     src/app/settings_identity.cpp
-    src/app/crash_log_report.cpp
-    src/app/deep_link.cpp
     src/app/window_frame.cpp
     src/app/snap_layouts_filter.cpp
+    src/core/i18n/translation_service.cpp
+)
 
+# The app and the core facade share diagnostics and deep-link handling.
+set(ARACHNEL_APP_SUPPORT_SOURCES
+    src/app/crash_log.cpp
+    src/app/crash_log_internal.cpp
+    src/app/crash_log_report.cpp
+    src/app/deep_link.cpp
+)
+
+set(ARACHNEL_CORE_SOURCES
     src/core/install/install_kind.cpp
     src/core/jobs/job_display.cpp
     src/core/jobs/job_kind.cpp
@@ -84,7 +91,6 @@ set(ARACHNEL_APP_SOURCES
     src/core/jobs/job_orchestrator.cpp
     src/core/jobs/job_orchestrator_progress.cpp
     src/core/jobs/job_orchestrator_completion.cpp
-    src/core/plugins/plugin_api.cpp
     src/core/plugins/plugin_boundary.cpp
     src/core/plugins/plugin_catalog_json.cpp
     src/core/plugins/plugin_source_sync.cpp
@@ -132,7 +138,6 @@ set(ARACHNEL_APP_SOURCES
     src/core/plugins/plugin_facade.cpp
     src/core/runtime/proton_facade.cpp
     src/core/facade/core_wiring_services.cpp
-    src/core/i18n/translation_service.cpp
 )
 
 # Flat includes ("catalog_model.h") keep working across domains.
