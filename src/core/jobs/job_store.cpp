@@ -5,9 +5,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QJsonParseError>
-#include <QDebug>
-#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -161,31 +158,12 @@ QVector<JobEntry> JobStore::incompleteJobs() const
 
 void JobStore::load()
 {
-    QFile file(jobsFilePath());
-    if (!file.open(QIODevice::ReadOnly))
+    const std::optional<QJsonArray> array = readJsonArrayFile(jobsFilePath(), "[jobs]");
+    if (!array)
         return;
-
-    const QByteArray bytes = file.readAll();
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
-    if (!bytes.trimmed().isEmpty() && (parseError.error != QJsonParseError::NoError || !doc.isArray())) {
-        // The next save writes the (empty) job list over this file. Keep the unreadable
-        // copy beside it so a crash mid-write does not silently cost every download row.
-        file.close();
-        const QString keep = jobsFilePath() + QStringLiteral(".corrupt-")
-            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-        if (QFile::copy(jobsFilePath(), keep)) {
-            qWarning().noquote() << "[jobs] unreadable" << jobsFilePath() << "-"
-                                 << parseError.errorString() << "- kept a copy at" << keep;
-        } else {
-            qWarning().noquote() << "[jobs] unreadable" << jobsFilePath() << "-"
-                                 << parseError.errorString() << "- could not copy it to" << keep;
-        }
-    }
-    const QJsonArray array = doc.array();
     QVector<JobEntry> jobs;
-    jobs.reserve(array.size());
-    for (const QJsonValue& value : array)
+    jobs.reserve(array->size());
+    for (const QJsonValue& value : *array)
         jobs.append(jobFromJson(value.toObject()));
     m_jobs = std::move(jobs);
     emit jobsChanged();
