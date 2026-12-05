@@ -568,6 +568,47 @@ private slots:
         QTRY_COMPARE(model.count(), 5000);
         QThreadPool::globalInstance()->waitForDone();
     }
+    void catalogFilterBrowseSearchAndSourceMask()
+    {
+        QVector<CatalogEntry> cache;
+        for (const auto* title : {"Orchid", "Orchid Garden", "Unrelated"}) {
+            CatalogEntry entry;
+            entry.id = QString::number(cache.size());
+            entry.title = QString::fromLatin1(title);
+            entry.sourceId = cache.isEmpty() ? QStringLiteral("first") : QStringLiteral("second");
+            entry.uploadDay = 100 - cache.size();
+            prepareCatalogEntry(entry);
+            cache.append(entry);
+        }
+        QReadWriteLock lock;
+        CatalogModel model;
+        CatalogFilterService filters(&model);
+        filters.setCache(&cache);
+        filters.setCacheLock(&lock);
+        filters.applyFilter({});
+        QTRY_COMPARE(model.count(), 3);
+        QCOMPARE(model.data(model.index(0), CatalogModel::EntryIdRole).toString(), QStringLiteral("0"));
+
+        filters.setHiddenSourceIds({QStringLiteral("unknown")});
+        filters.applyFilter(QStringLiteral("orchi"));
+        QTRY_COMPARE(model.count(), 2);
+        QCOMPARE(filters.genreCounts().value(QString()).toInt(), 3);
+
+        filters.setSizeFilter(4);
+        filters.applyFilter({});
+        QTRY_COMPARE(model.count(), 3); // Unknown size passes even the largest size filter.
+        filters.setHiddenSourceIds({QStringLiteral("first"), QStringLiteral("second")});
+        QTRY_COMPARE(model.count(), 0);
+        QCOMPARE(filters.genreCounts().value(QString()).toInt(), 0);
+
+        filters.clearFilters();
+        QTRY_COMPARE(model.count(), 3);
+        filters.setRecencyFilter(1);
+        QTRY_COMPARE(model.count(), 0);
+        QCOMPARE(filters.genreCounts().value(QString()).toInt(), 3);
+        QThreadPool::globalInstance()->waitForDone();
+    }
+
     void hydraDownloadRowsRetainSteamIdentity()
     {
         const auto entries = parseCatalogFeed(R"({"downloads":[{"title":"Example","steamAppId":123,"uris":[]}]})", QStringLiteral("source"));

@@ -221,16 +221,20 @@ bool tryStartSteamVr()
     return false;
 }
 
-VrGameDetection detectVrGame(const QString& installPath, const QString& executablePath,
-                             const QString& genres, const QString& gameTitle,
-                             const QVector<GameLaunchOption>& options,
-                             const QString& selectedOptionId,
-                             const QStringList& currentArgs)
+namespace {
+
+struct VrMetadata {
+    bool genreMentionsVr;
+    bool genreVrOnly;
+    bool genreVrSupport;
+    bool titleIsExplicitVr;
+    bool hasVrOption;
+    bool hasNonVrOption;
+};
+
+VrMetadata inspectVrMetadata(const QString& genres, const QString& gameTitle,
+                             const QVector<GameLaunchOption>& options)
 {
-    VrGameDetection detection;
-
-    const bool explicitVrInArgs = hasExplicitVrArgument(currentArgs);
-
     const QString genresLower = genres.toLower();
     const bool genreMentionsVr = genresLower.contains(QStringLiteral("vr"))
         || genresLower.contains(QStringLiteral("virtual reality"))
@@ -260,127 +264,161 @@ VrGameDetection detectVrGame(const QString& installPath, const QString& executab
             hasNonVrOption = true;
     }
 
-    QStringList foundVrExecutables;
-    QStringList foundNonVrExecutables;
+    return {genreMentionsVr, genreVrOnly, genreVrSupport, titleIsExplicitVr,
+            hasVrOption, hasNonVrOption};
+}
 
-    if (!installPath.isEmpty() && QFileInfo::exists(installPath)) {
-        const QDir root(installPath);
-
-        // Scan root for engine markers
-        if (root.exists(QStringLiteral("Engine"))
-            || !root.entryList({QStringLiteral("*_Data")}, QDir::Dirs).isEmpty()) {
-            if (!root.entryList({QStringLiteral("*_Data")}, QDir::Dirs).isEmpty()
-                || root.exists(QStringLiteral("UnityPlayer.dll"))
-                || root.exists(QStringLiteral("MonoBleedingEdge"))) {
-                detection.isUnity = true;
-            }
-            if (root.exists(QStringLiteral("Engine"))) {
-                detection.isUnreal = true;
-            }
+void inspectEngineRoot(const QDir& root, VrGameDetection& detection)
+{
+    if (root.exists(QStringLiteral("Engine"))
+        || !root.entryList({QStringLiteral("*_Data")}, QDir::Dirs).isEmpty()) {
+        if (!root.entryList({QStringLiteral("*_Data")}, QDir::Dirs).isEmpty()
+            || root.exists(QStringLiteral("UnityPlayer.dll"))
+            || root.exists(QStringLiteral("MonoBleedingEdge"))) {
+            detection.isUnity = true;
         }
-
-        // Scan files for VR libraries, plugins, and executables
-        QDirIterator it(installPath,
-                        QDir::Dirs | QDir::Files | QDir::NoSymLinks | QDir::NoDotAndDotDot,
-                        QDirIterator::Subdirectories);
-        int seen = 0;
-        while (it.hasNext() && seen < 3500) {
-            it.next();
-            ++seen;
-            const QFileInfo fi = it.fileInfo();
-            const QString rel = root.relativeFilePath(fi.absoluteFilePath());
-            const int depth = rel.count(QLatin1Char('/')) + rel.count(QLatin1Char('\\'));
-            if (depth > 6)
-                continue;
-
-            const QStringList parts = rel.split(QRegularExpression(QStringLiteral("[/\\\\]")),
-                                                Qt::SkipEmptyParts);
-            bool skip = false;
-            for (const QString& part : parts) {
-                if (shouldSkipScanDir(part)) {
-                    skip = true;
-                    break;
-                }
-            }
-            if (skip)
-                continue;
-
-            if (fi.isDir()) {
-                const QString dirName = fi.fileName();
-                if (dirName.endsWith(QStringLiteral("_Data"), Qt::CaseInsensitive))
-                    detection.isUnity = true;
-                else if (dirName == QLatin1String("Binaries") && fi.dir().dirName() == QLatin1String("Engine"))
-                    detection.isUnreal = true;
-                else if (dirName.compare(QStringLiteral("SteamVR"), Qt::CaseInsensitive) == 0) {
-                    detection.hasVrLibraries = true;
-                    if (detection.runtime == VrRuntimeKind::None)
-                        detection.runtime = VrRuntimeKind::OpenVR;
-                } else if (dirName.compare(QStringLiteral("OpenXR"), Qt::CaseInsensitive) == 0) {
-                    detection.hasVrLibraries = true;
-                    if (detection.runtime == VrRuntimeKind::None)
-                        detection.runtime = VrRuntimeKind::OpenXR;
-                } else if (dirName.compare(QStringLiteral("OculusVR"), Qt::CaseInsensitive) == 0) {
-                    detection.hasVrLibraries = true;
-                    if (detection.runtime == VrRuntimeKind::None)
-                        detection.runtime = VrRuntimeKind::Oculus;
-                }
-                continue;
-            }
-
-            const QString fileName = fi.fileName().toLower();
-            const QString stem = fi.completeBaseName().toLower();
-
-            if (fileName.endsWith(QStringLiteral(".exe"))) {
-                if (isVrExecutableStem(stem))
-                    foundVrExecutables.append(fi.absoluteFilePath());
-                else
-                    foundNonVrExecutables.append(fi.absoluteFilePath());
-            }
-
-            if (fileName == QStringLiteral("unityplayer.dll"))
-                detection.isUnity = true;
-
-            // OpenVR / SteamVR
-            if (fileName == QStringLiteral("openvr_api.dll") || fileName == QStringLiteral("openvr_api64.dll")
-                || fileName == QStringLiteral("steamvr.dll") || fileName == QStringLiteral("unityopenvr.dll")
-                || fileName == QStringLiteral("unityopenvrenvironment.dll")) {
-                detection.hasVrLibraries = true;
-                if (detection.runtime == VrRuntimeKind::None) {
-                    detection.runtime = VrRuntimeKind::OpenVR;
-                    detection.detectedLibrary = fi.fileName();
-                }
-            }
-            // OpenXR
-            else if (fileName == QStringLiteral("openxr_loader.dll") || fileName == QStringLiteral("openxr_loader64.dll")
-                     || fileName == QStringLiteral("openxr.dll")) {
-                detection.hasVrLibraries = true;
-                if (detection.runtime == VrRuntimeKind::None || detection.runtime == VrRuntimeKind::OpenVR) {
-                    detection.runtime = VrRuntimeKind::OpenXR;
-                    detection.detectedLibrary = fi.fileName();
-                }
-            }
-            // Oculus SDK
-            else if (fileName == QStringLiteral("ovrplugin.dll") || fileName == QStringLiteral("libovrrt64_1.dll")
-                     || fileName == QStringLiteral("libovrrt32_1.dll") || fileName == QStringLiteral("oculusxr.dll")) {
-                detection.hasVrLibraries = true;
-                if (detection.runtime == VrRuntimeKind::None) {
-                    detection.runtime = VrRuntimeKind::Oculus;
-                    detection.detectedLibrary = fi.fileName();
-                }
-            }
-            // Unity VR subsystems
-            else if (fileName == QStringLiteral("unitysubsystemsmanifest.json")
-                     || fileName == QStringLiteral("unityengine.xrmodule.dll")
-                     || fileName == QStringLiteral("unityengine.vrmodule.dll")) {
-                detection.hasVrLibraries = true;
-                detection.isUnity = true;
-                if (detection.runtime == VrRuntimeKind::None)
-                    detection.runtime = VrRuntimeKind::OpenVR;
-            }
+        if (root.exists(QStringLiteral("Engine"))) {
+            detection.isUnreal = true;
         }
     }
+}
 
-    // Determine VrMode
+void inspectVrDirectory(const QFileInfo& fi, VrGameDetection& detection)
+{
+    const QString dirName = fi.fileName();
+    if (dirName.endsWith(QStringLiteral("_Data"), Qt::CaseInsensitive))
+        detection.isUnity = true;
+    else if (dirName == QLatin1String("Binaries") && fi.dir().dirName() == QLatin1String("Engine"))
+        detection.isUnreal = true;
+    else if (dirName.compare(QStringLiteral("SteamVR"), Qt::CaseInsensitive) == 0) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None)
+            detection.runtime = VrRuntimeKind::OpenVR;
+    } else if (dirName.compare(QStringLiteral("OpenXR"), Qt::CaseInsensitive) == 0) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None)
+            detection.runtime = VrRuntimeKind::OpenXR;
+    } else if (dirName.compare(QStringLiteral("OculusVR"), Qt::CaseInsensitive) == 0) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None)
+            detection.runtime = VrRuntimeKind::Oculus;
+    }
+}
+
+bool isOpenVrLibrary(const QString& fileName)
+{
+    return fileName == QStringLiteral("openvr_api.dll") || fileName == QStringLiteral("openvr_api64.dll")
+        || fileName == QStringLiteral("steamvr.dll") || fileName == QStringLiteral("unityopenvr.dll")
+        || fileName == QStringLiteral("unityopenvrenvironment.dll");
+}
+
+void inspectVrLibrary(const QFileInfo& fi, const QString& fileName, VrGameDetection& detection)
+{
+    // OpenVR / SteamVR
+    if (isOpenVrLibrary(fileName)) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None) {
+            detection.runtime = VrRuntimeKind::OpenVR;
+            detection.detectedLibrary = fi.fileName();
+        }
+    }
+    // OpenXR
+    else if (fileName == QStringLiteral("openxr_loader.dll") || fileName == QStringLiteral("openxr_loader64.dll")
+             || fileName == QStringLiteral("openxr.dll")) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None || detection.runtime == VrRuntimeKind::OpenVR) {
+            detection.runtime = VrRuntimeKind::OpenXR;
+            detection.detectedLibrary = fi.fileName();
+        }
+    }
+    // Oculus SDK
+    else if (fileName == QStringLiteral("ovrplugin.dll") || fileName == QStringLiteral("libovrrt64_1.dll")
+             || fileName == QStringLiteral("libovrrt32_1.dll") || fileName == QStringLiteral("oculusxr.dll")) {
+        detection.hasVrLibraries = true;
+        if (detection.runtime == VrRuntimeKind::None) {
+            detection.runtime = VrRuntimeKind::Oculus;
+            detection.detectedLibrary = fi.fileName();
+        }
+    }
+    // Unity VR subsystems
+    else if (fileName == QStringLiteral("unitysubsystemsmanifest.json")
+             || fileName == QStringLiteral("unityengine.xrmodule.dll")
+             || fileName == QStringLiteral("unityengine.vrmodule.dll")) {
+        detection.hasVrLibraries = true;
+        detection.isUnity = true;
+        if (detection.runtime == VrRuntimeKind::None)
+            detection.runtime = VrRuntimeKind::OpenVR;
+    }
+}
+
+struct ScannedExecutables {
+    QStringList vr;
+    QStringList desktop;
+};
+
+void inspectVrFile(const QFileInfo& fi, VrGameDetection& detection, ScannedExecutables& executables)
+{
+    const QString fileName = fi.fileName().toLower();
+    const QString stem = fi.completeBaseName().toLower();
+    if (fileName.endsWith(QStringLiteral(".exe"))) {
+        if (isVrExecutableStem(stem))
+            executables.vr.append(fi.absoluteFilePath());
+        else
+            executables.desktop.append(fi.absoluteFilePath());
+    }
+    if (fileName == QStringLiteral("unityplayer.dll"))
+        detection.isUnity = true;
+
+    inspectVrLibrary(fi, fileName, detection);
+}
+
+ScannedExecutables scanVrInstall(const QString& installPath, VrGameDetection& detection)
+{
+    ScannedExecutables executables;
+    if (installPath.isEmpty() || !QFileInfo::exists(installPath))
+        return executables;
+
+    const QDir root(installPath);
+    inspectEngineRoot(root, detection);
+    QDirIterator it(installPath,
+                    QDir::Dirs | QDir::Files | QDir::NoSymLinks | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    int seen = 0;
+    while (it.hasNext() && seen < 3500) {
+        it.next();
+        ++seen;
+        const QFileInfo fi = it.fileInfo();
+        const QString rel = root.relativeFilePath(fi.absoluteFilePath());
+        const int depth = rel.count(QLatin1Char('/')) + rel.count(QLatin1Char('\\'));
+        if (depth > 6)
+            continue;
+
+        const QStringList parts = rel.split(QRegularExpression(QStringLiteral("[/\\\\]")),
+                                            Qt::SkipEmptyParts);
+        bool skip = false;
+        for (const QString& part : parts) {
+            if (shouldSkipScanDir(part)) {
+                skip = true;
+                break;
+            }
+        }
+        if (skip)
+            continue;
+
+        if (fi.isDir())
+            inspectVrDirectory(fi, detection);
+        else
+            inspectVrFile(fi, detection, executables);
+    }
+    return executables;
+}
+
+void setVrMode(const VrMetadata& metadata, const ScannedExecutables& executables,
+               VrGameDetection& detection)
+{
+    const auto& [genreMentionsVr, genreVrOnly, genreVrSupport, titleIsExplicitVr,
+                 hasVrOption, hasNonVrOption] = metadata;
+    const auto& [foundVrExecutables, foundNonVrExecutables] = executables;
     if (!detection.hasVrLibraries && !genreMentionsVr && !hasVrOption && foundVrExecutables.isEmpty()) {
         detection.vrMode = VrMode::NotVr;
     } else if (genreVrOnly) {
@@ -406,8 +444,12 @@ VrGameDetection detectVrGame(const QString& installPath, const QString& executab
 
     if (detection.runtime == VrRuntimeKind::None && detection.vrMode != VrMode::NotVr)
         detection.runtime = VrRuntimeKind::OpenVR;
+}
 
-    // Determine isCurrentLaunchVr
+void setCurrentVrLaunch(bool explicitVrInArgs, const QString& executablePath,
+                        const QVector<GameLaunchOption>& options, const QString& selectedOptionId,
+                        VrGameDetection& detection)
+{
     if (explicitVrInArgs) {
         detection.isCurrentLaunchVr = true;
     } else if (!executablePath.isEmpty()) {
@@ -443,8 +485,10 @@ VrGameDetection detectVrGame(const QString& installPath, const QString& executab
     } else {
         detection.isCurrentLaunchVr = false;
     }
+}
 
-    // Set suggestedArgs if current launch is VR
+void setSuggestedVrArgs(VrGameDetection& detection)
+{
     if (detection.isCurrentLaunchVr) {
         if (detection.isUnreal) {
             detection.suggestedArgs = {QStringLiteral("-vr")};
@@ -454,7 +498,23 @@ VrGameDetection detectVrGame(const QString& installPath, const QString& executab
             detection.suggestedArgs = {QStringLiteral("-vr")};
         }
     }
+}
 
+} // namespace
+
+VrGameDetection detectVrGame(const QString& installPath, const QString& executablePath,
+                             const QString& genres, const QString& gameTitle,
+                             const QVector<GameLaunchOption>& options,
+                             const QString& selectedOptionId,
+                             const QStringList& currentArgs)
+{
+    VrGameDetection detection;
+    const bool explicitVrInArgs = hasExplicitVrArgument(currentArgs);
+    const auto metadata = inspectVrMetadata(genres, gameTitle, options);
+    const auto executables = scanVrInstall(installPath, detection);
+    setVrMode(metadata, executables, detection);
+    setCurrentVrLaunch(explicitVrInArgs, executablePath, options, selectedOptionId, detection);
+    setSuggestedVrArgs(detection);
     return detection;
 }
 

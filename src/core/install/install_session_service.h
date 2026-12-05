@@ -85,6 +85,10 @@ private:
 
     void syncInstallSessionPhase(const QString& entryId, const QString& stepTitle = {});
     void clearSession(const QString& entryId);
+    CatalogEntry catalogForCommit(const CatalogEntry& entryHint) const;
+    void updateInstallLocation(LibraryGame& game, const QString& installPath) const;
+    void refreshExecutableOverride(LibraryGame& game, const QString& installPath) const;
+    void updateInstalledComponents(LibraryGame& game, const CatalogEntry& catalog) const;
     /** Delete torrent/installer payload under downloads after a successful install. */
     void cleanupDownloadArtifact(const QString& artifactPath, const QString& installPath,
                                  const QString& libraryId) const;

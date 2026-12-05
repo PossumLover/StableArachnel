@@ -186,12 +186,7 @@ void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
         });
 }
 
-void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entryHint,
-                                                       const QString& sourceId,
-                                                       const QString& savePath,
-                                                       const QString& libraryId,
-                                                       const QString& installPath,
-                                                       InstallKind installKind)
+CatalogEntry InstallSessionService::catalogForCommit(const CatalogEntry& entryHint) const
 {
     const CatalogEntry* fresh = m_hooks.findCatalogEntry(entryHint.id);
     CatalogEntry catalog = fresh ? *fresh : entryHint;
@@ -208,79 +203,65 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
         catalog.steamAppId = entryHint.steamAppId;
     if (catalog.magnetUris.isEmpty() && !entryHint.magnetUris.isEmpty())
         catalog.magnetUris = entryHint.magnetUris;
+    return catalog;
+}
 
-    const QString libId = libraryId.isEmpty() ? m_settings->defaultLibraryId() : libraryId;
-    LibraryGame game;
-    if (const LibraryGame* existing = m_libraryStore->gameById(catalog.id))
-        game = *existing;
+void InstallSessionService::updateInstallLocation(LibraryGame& game, const QString& installPath) const
+{
+    healWindowsInstallLayout(installPath);
+    const QString previousInstall = game.installPath;
+    game.installPath = installPath;
+    QString override = game.executableOverride.trimmed();
+    if (override.contains(QLatin1Char('\\'))) {
+        override.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        game.executableOverride = QFileInfo::exists(override) ? override : QString();
+        override = game.executableOverride;
+    }
+    if (!override.isEmpty() && isExcludedGameExecutable(QFileInfo(override).fileName())) {
+        game.executableOverride.clear();
+        override.clear();
+    }
+    const QString cleanInstall = QDir::cleanPath(installPath);
+    const QString cleanOverride = QDir::cleanPath(override);
+    const bool overrideInsideInstall =
+        !override.isEmpty() && cleanOverride.startsWith(cleanInstall, Qt::CaseInsensitive)
+        && (cleanOverride.size() == cleanInstall.size()
+            || cleanOverride.at(cleanInstall.size()) == QLatin1Char('/')
+            || cleanOverride.at(cleanInstall.size()) == QLatin1Char('\\'));
+    const bool installChanged =
+        previousInstall.isEmpty()
+        || QDir::cleanPath(previousInstall).compare(cleanInstall, Qt::CaseInsensitive) != 0;
+    if (override.isEmpty() || !overrideInsideInstall || installChanged)
+        refreshExecutableOverride(game, installPath);
+}
 
-    const QString previousVersion = game.version;
-    const QString previousUploadDate = game.uploadDate;
-
-    game.id = catalog.id;
-    game.title = catalog.title;
-    game.coverUrl = catalog.coverUrl;
-    game.sourceId = sourceId;
-    game.sourceName = m_hooks.sourceNameForId(sourceId);
-    // Never wipe or downgrade local version/upload markers with empty/older catalog data.
-    game.version = preferFresherMarker(catalog.version, game.version);
-    game.description = catalog.description;
-    game.genres = catalog.genres;
-    game.sizeLabel = catalog.sizeLabel;
-    game.installKind = installKind;
-    game.uploadDate = preferFresherMarker(catalog.uploadDate, game.uploadDate);
-    if (!catalog.magnetUris.isEmpty())
-        game.magnetUri = catalog.magnetUris.value(0);
-    game.downloadPath = savePath;
-    game.libraryId = libId;
-    game.hasUpdate = false;
-    if (!installPath.isEmpty()) {
-        healWindowsInstallLayout(installPath);
-        const QString previousInstall = game.installPath;
-        game.installPath = installPath;
-        QString override = game.executableOverride.trimmed();
-        if (override.contains(QLatin1Char('\\'))) {
-            override.replace(QLatin1Char('\\'), QLatin1Char('/'));
-            game.executableOverride = QFileInfo::exists(override) ? override : QString();
-            override = game.executableOverride;
-        }
-        if (!override.isEmpty() && isExcludedGameExecutable(QFileInfo(override).fileName())) {
-            game.executableOverride.clear();
-            override.clear();
-        }
-        const QString cleanInstall = QDir::cleanPath(installPath);
-        const QString cleanOverride = QDir::cleanPath(override);
-        const bool overrideInsideInstall =
-            !override.isEmpty() && cleanOverride.startsWith(cleanInstall, Qt::CaseInsensitive)
-            && (cleanOverride.size() == cleanInstall.size()
-                || cleanOverride.at(cleanInstall.size()) == QLatin1Char('/')
-                || cleanOverride.at(cleanInstall.size()) == QLatin1Char('\\'));
-        const bool installChanged =
-            previousInstall.isEmpty()
-            || QDir::cleanPath(previousInstall).compare(cleanInstall, Qt::CaseInsensitive) != 0;
-        if (override.isEmpty() || !overrideInsideInstall || installChanged) {
-            // Check if source plugin provides launch executable (e.g. steamidra / steam manifest)
-            QString pluginExe;
-            if (m_pluginHost) {
-                if (ISourcePlugin* plugin = m_pluginHost->plugin(game.sourceId)) {
-                    pluginExe = plugin->launchInfo(game).executable;
-                }
-            }
-            if (!pluginExe.isEmpty() && QFileInfo::exists(pluginExe)
-                && !isExcludedGameExecutable(QFileInfo(pluginExe).fileName())) {
-                // If plugin cleanly resolves the launch executable, keep executableOverride empty
-                // so launching uses plugin launchInfo directly (including working directory and arguments)
-                game.executableOverride.clear();
-            } else {
-                const QString executable = m_hooks.findGameExecutable(installPath, game.title);
-                if (!executable.isEmpty() && !isExcludedGameExecutable(QFileInfo(executable).fileName()))
-                    game.executableOverride = executable;
-                else
-                    game.executableOverride.clear();
-            }
+void InstallSessionService::refreshExecutableOverride(LibraryGame& game,
+                                                      const QString& installPath) const
+{
+    // Check if source plugin provides launch executable (e.g. steamidra / steam manifest)
+    QString pluginExe;
+    if (m_pluginHost) {
+        if (ISourcePlugin* plugin = m_pluginHost->plugin(game.sourceId)) {
+            pluginExe = plugin->launchInfo(game).executable;
         }
     }
+    if (!pluginExe.isEmpty() && QFileInfo::exists(pluginExe)
+        && !isExcludedGameExecutable(QFileInfo(pluginExe).fileName())) {
+        // If plugin cleanly resolves the launch executable, keep executableOverride empty
+        // so launching uses plugin launchInfo directly (including working directory and arguments)
+        game.executableOverride.clear();
+    } else {
+        const QString executable = m_hooks.findGameExecutable(installPath, game.title);
+        if (!executable.isEmpty() && !isExcludedGameExecutable(QFileInfo(executable).fileName()))
+            game.executableOverride = executable;
+        else
+            game.executableOverride.clear();
+    }
+}
 
+void InstallSessionService::updateInstalledComponents(LibraryGame& game,
+                                                      const CatalogEntry& catalog) const
+{
     QHash<QString, InstalledComponent> previousComponents;
     for (const auto& component : game.components)
         previousComponents.insert(component.id, component);
@@ -336,6 +317,45 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
         components.append(component);
     }
     game.components = components;
+}
+
+void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entryHint,
+                                                       const QString& sourceId,
+                                                       const QString& savePath,
+                                                       const QString& libraryId,
+                                                       const QString& installPath,
+                                                       InstallKind installKind)
+{
+    const CatalogEntry catalog = catalogForCommit(entryHint);
+    const QString libId = libraryId.isEmpty() ? m_settings->defaultLibraryId() : libraryId;
+    LibraryGame game;
+    if (const LibraryGame* existing = m_libraryStore->gameById(catalog.id))
+        game = *existing;
+
+    const QString previousVersion = game.version;
+    const QString previousUploadDate = game.uploadDate;
+
+    game.id = catalog.id;
+    game.title = catalog.title;
+    game.coverUrl = catalog.coverUrl;
+    game.sourceId = sourceId;
+    game.sourceName = m_hooks.sourceNameForId(sourceId);
+    // Never wipe or downgrade local version/upload markers with empty/older catalog data.
+    game.version = preferFresherMarker(catalog.version, game.version);
+    game.description = catalog.description;
+    game.genres = catalog.genres;
+    game.sizeLabel = catalog.sizeLabel;
+    game.installKind = installKind;
+    game.uploadDate = preferFresherMarker(catalog.uploadDate, game.uploadDate);
+    if (!catalog.magnetUris.isEmpty())
+        game.magnetUri = catalog.magnetUris.value(0);
+    game.downloadPath = savePath;
+    game.libraryId = libId;
+    game.hasUpdate = false;
+    if (!installPath.isEmpty())
+        updateInstallLocation(game, installPath);
+
+    updateInstalledComponents(game, catalog);
     if (!catalog.steamAppId.isEmpty())
         game.steamAppId = catalog.steamAppId;
     if (game.steamAppId.isEmpty())

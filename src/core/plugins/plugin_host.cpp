@@ -331,6 +331,47 @@ QString PluginHost::resolveLibraryFile(const QString& pluginDir, const QString& 
     return {};
 }
 
+struct PluginHost::PluginLoad {
+    PluginHost& host;
+    const QString& dirPath;
+    const QJsonObject& manifest;
+    const QString& id;
+    const QString& libraryBase;
+    int apiVersion;
+    const QString& displayName;
+
+    QString libraryPath{};
+    LoadedPlugin* loaded = nullptr;
+    int exportedApi = 0;
+    bool layoutTrusted = false;
+    int (*apiVersionFn)() = nullptr;
+    int (*catalogEntrySizeFn)() = nullptr;
+    ISourcePlugin* (*createFn)(const char*) = nullptr;
+    decltype(LoadedPlugin::destroyFn) destroyFn = nullptr;
+    decltype(LoadedPlugin::catalogJsonFn) catalogJsonFn = nullptr;
+    decltype(LoadedPlugin::catalogJsonFreeFn) catalogJsonFreeFn = nullptr;
+    int (*interfaceRevisionFn)() = nullptr;
+    void (*abiSizesFn)(ArachnelAbiSizes*) = nullptr;
+    decltype(LoadedPlugin::sourceExtVersionFn) sourceExtVersionFn = nullptr;
+    decltype(LoadedPlugin::catalogSourceFn) catalogSourceFn = nullptr;
+    decltype(LoadedPlugin::normalizeRowsFn) normalizeRowsFn = nullptr;
+    decltype(LoadedPlugin::sourceFreeFn) sourceFreeFn = nullptr;
+
+    bool run();
+    bool validateManifest();
+#if defined(Q_OS_LINUX)
+    void preloadLinuxDependencies();
+#endif
+    void resolveExports();
+    bool validateExports();
+    bool configureCatalog();
+    void configureCatalogSource();
+    bool configureInterface();
+    bool startInstance();
+    void registerPlugin();
+    bool abandon();
+};
+
 bool PluginHost::loadPluginDir(const QString& dirPath)
 {
     m_lastLoadRejectReason.clear();
@@ -346,10 +387,59 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
     const int apiVersion = manifest.value(QStringLiteral("apiVersion")).toInt(1);
     const QString displayName = manifest.value(QStringLiteral("name")).toString(id);
 
+    return PluginLoad{*this, dirPath, manifest, id, libraryBase, apiVersion, displayName}.run();
+}
+
+bool PluginHost::PluginLoad::run()
+{
+    if (!validateManifest())
+        return false;
+
+    libraryPath = resolveLibraryFile(dirPath, libraryBase);
+    if (libraryPath.isEmpty())
+        return false;
+
+    loaded = new LoadedPlugin();
+    loaded->rootPath = dirPath;
+    loaded->library.setFileName(libraryPath);
+
+#if defined(Q_OS_WIN)
+    ScopedAddDllDirectory dllDirectories(
+        {QCoreApplication::applicationDirPath(), QFileInfo(libraryPath).absolutePath()});
+#elif defined(Q_OS_LINUX)
+    preloadLinuxDependencies();
+#endif
+    if (!loaded->library.load()) {
+        g_lastPluginLoadError = loaded->library.errorString();
+        host.setLoadRejectReason(QCoreApplication::translate("Core", "Could not load %1: %2")
+                                .arg(displayName, g_lastPluginLoadError));
+        logDiagnostic(QStringLiteral("Plugin library load failed for %1: %2")
+                          .arg(libraryPath, g_lastPluginLoadError));
+#if defined(Q_OS_LINUX)
+        const QStringList missing = linuxMissingSharedLibs(libraryPath);
+        if (!missing.isEmpty()) {
+            logDiagnostic(QStringLiteral("Plugin missing runtime libs for %1: %2")
+                              .arg(libraryPath, missing.join(QStringLiteral(", "))));
+        }
+#endif
+        delete loaded;
+        return false;
+    }
+    g_lastPluginLoadError.clear();
+
+    resolveExports();
+    if (!validateExports() || !configureCatalog() || !configureInterface() || !startInstance())
+        return abandon();
+    registerPlugin();
+    return true;
+}
+
+bool PluginHost::PluginLoad::validateManifest()
+{
     if (id.isEmpty() || libraryBase.isEmpty())
         return false;
     if (apiVersion < ARACHNEL_PLUGIN_API_VERSION_MIN || apiVersion > ARACHNEL_PLUGIN_API_VERSION) {
-        setLoadRejectReason(QCoreApplication::translate(
+        host.setLoadRejectReason(QCoreApplication::translate(
             "Core",
             "%1 needs a different Sprout plugin API (plugin=%2, this app supports %3-%4). "
             "Update Sprout or install a matching plugin build.")
@@ -373,7 +463,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
     const QString abiToken = manifest.value(QStringLiteral("abiToken")).toString();
     const int declaredEntrySize = abiTokenEntrySize(abiToken);
     if (declaredEntrySize > 0 && declaredEntrySize != static_cast<int>(sizeof(CatalogEntry))) {
-        setLoadRejectReason(QCoreApplication::translate(
+        host.setLoadRejectReason(QCoreApplication::translate(
             "Core",
             "%1 declares a CatalogEntry of %2 bytes; this app uses %3. "
             "Install a plugin build made for this app version.")
@@ -398,13 +488,13 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
             minArachnel.trimmed().isEmpty() ? QStringLiteral("0.0.0") : minArachnel.trimmed();
         if (!maxArachnel.trimmed().isEmpty()
             && compareAppVersions(appVersion, maxArachnel.trimmed()) > 0) {
-            setLoadRejectReason(QCoreApplication::translate(
+            host.setLoadRejectReason(QCoreApplication::translate(
                                     "Core",
                                     "%1 only supports Sprout up to %2 (you have %3). "
                                     "Install a newer plugin build from the store.")
                                     .arg(displayName, maxArachnel.trimmed(), appVersion));
         } else {
-            setLoadRejectReason(QCoreApplication::translate(
+            host.setLoadRejectReason(QCoreApplication::translate(
                                     "Core",
                                     "%1 needs Sprout %2 or newer (you have %3). Update the app.")
                                     .arg(displayName, needMin, appVersion));
@@ -414,29 +504,14 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
         return false;
     }
 
-    if (m_plugins.contains(id))
+    if (host.m_plugins.contains(id))
         return false;
+    return true;
+}
 
-    const QString libraryPath = resolveLibraryFile(dirPath, libraryBase);
-    if (libraryPath.isEmpty())
-        return false;
-
-    auto* loaded = new LoadedPlugin();
-    // Every rejection below tears down the same way. Past arachnel_plugin_create the
-    // instance is deliberately not destroyed (see unloadPlugin: destroying a loaded
-    // catalog can crash inside the DSO); only the library goes.
-    auto abandon = [&loaded]() {
-        loaded->library.unload();
-        delete loaded;
-        return false;
-    };
-    loaded->rootPath = dirPath;
-    loaded->library.setFileName(libraryPath);
-
-#if defined(Q_OS_WIN)
-    ScopedAddDllDirectory dllDirectories(
-        {QCoreApplication::applicationDirPath(), QFileInfo(libraryPath).absolutePath()});
-#elif defined(Q_OS_LINUX)
+#if defined(Q_OS_LINUX)
+void PluginHost::PluginLoad::preloadLinuxDependencies()
+{
     // Plugins are dlopened outside the main binary RPATH. glibc also ignores
     // LD_LIBRARY_PATH changes after process start, so preload absolute paths with
     // RTLD_GLOBAL before QLibrary::load.
@@ -445,58 +520,42 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
     // rolling distros needs newer OPENSSL_* and then fails to load. Prefer any
     // libcurl/ssl shipped beside the plugin (built against AppImage-era OpenSSL),
     // then Qt from the AppImage/install lib dir.
-    {
-        const QString pluginDir = QFileInfo(libraryPath).absolutePath();
-        const QString appDir = QCoreApplication::applicationDirPath();
-        QStringList qtDirs;
-        const QString appLib = QDir::cleanPath(QDir(appDir).absoluteFilePath(QStringLiteral("../lib")));
-        if (QDir(appLib).exists())
-            qtDirs << appLib;
-        const QByteArray appImageDir = qgetenv("APPDIR");
-        if (!appImageDir.isEmpty()) {
-            const QString appImageLib =
-                QDir(QString::fromUtf8(appImageDir)).filePath(QStringLiteral("usr/lib"));
-            if (QDir(appImageLib).exists() && !qtDirs.contains(appImageLib))
-                qtDirs << appImageLib;
-        }
-
-        auto preload = [](const QString& path) {
-            if (!QFileInfo::exists(path))
-                return;
-            // Keep handles for process lifetime; intentional leak.
-            dlopen(QFile::encodeName(path).constData(), RTLD_NOW | RTLD_GLOBAL);
-        };
-
-        static const char* kPluginRuntime[] = {
-            "libcrypto.so.3", "libssl.so.3", "libcurl.so.4", nullptr};
-        for (int i = 0; kPluginRuntime[i]; ++i)
-            preload(QDir(pluginDir).filePath(QString::fromUtf8(kPluginRuntime[i])));
-
-        static const char* kQt[] = {"libQt6Core.so.6", "libQt6Network.so.6", nullptr};
-        for (const QString& dir : qtDirs) {
-            for (int i = 0; kQt[i]; ++i)
-                preload(QDir(dir).filePath(QString::fromUtf8(kQt[i])));
-        }
+    const QString pluginDir = QFileInfo(libraryPath).absolutePath();
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QStringList qtDirs;
+    const QString appLib = QDir::cleanPath(QDir(appDir).absoluteFilePath(QStringLiteral("../lib")));
+    if (QDir(appLib).exists())
+        qtDirs << appLib;
+    const QByteArray appImageDir = qgetenv("APPDIR");
+    if (!appImageDir.isEmpty()) {
+        const QString appImageLib =
+            QDir(QString::fromUtf8(appImageDir)).filePath(QStringLiteral("usr/lib"));
+        if (QDir(appImageLib).exists() && !qtDirs.contains(appImageLib))
+            qtDirs << appImageLib;
     }
-#endif
-    if (!loaded->library.load()) {
-        g_lastPluginLoadError = loaded->library.errorString();
-        setLoadRejectReason(QCoreApplication::translate("Core", "Could not load %1: %2")
-                                .arg(displayName, g_lastPluginLoadError));
-        logDiagnostic(QStringLiteral("Plugin library load failed for %1: %2")
-                          .arg(libraryPath, g_lastPluginLoadError));
-#if defined(Q_OS_LINUX)
-        const QStringList missing = linuxMissingSharedLibs(libraryPath);
-        if (!missing.isEmpty()) {
-            logDiagnostic(QStringLiteral("Plugin missing runtime libs for %1: %2")
-                              .arg(libraryPath, missing.join(QStringLiteral(", "))));
-        }
-#endif
-        delete loaded;
-        return false;
-    }
-    g_lastPluginLoadError.clear();
 
+    auto preload = [](const QString& path) {
+        if (!QFileInfo::exists(path))
+            return;
+        // Keep handles for process lifetime; intentional leak.
+        dlopen(QFile::encodeName(path).constData(), RTLD_NOW | RTLD_GLOBAL);
+    };
+
+    static const char* kPluginRuntime[] = {
+        "libcrypto.so.3", "libssl.so.3", "libcurl.so.4", nullptr};
+    for (int i = 0; kPluginRuntime[i]; ++i)
+        preload(QDir(pluginDir).filePath(QString::fromUtf8(kPluginRuntime[i])));
+
+    static const char* kQt[] = {"libQt6Core.so.6", "libQt6Network.so.6", nullptr};
+    for (const QString& dir : qtDirs) {
+        for (int i = 0; kQt[i]; ++i)
+            preload(QDir(dir).filePath(QString::fromUtf8(kQt[i])));
+    }
+}
+#endif
+
+void PluginHost::PluginLoad::resolveExports()
+{
     auto resolvePluginFn = [&](const char* name) -> QFunctionPointer {
         QFunctionPointer symbol = loaded->library.resolve(name);
 #if defined(Q_OS_WIN)
@@ -512,44 +571,47 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
         return symbol;
     };
 
-    auto* apiVersionFn = reinterpret_cast<int (*)()>(resolvePluginFn("arachnel_plugin_api_version"));
-    auto* catalogEntrySizeFn =
+    apiVersionFn = reinterpret_cast<int (*)()>(resolvePluginFn("arachnel_plugin_api_version"));
+    catalogEntrySizeFn =
         reinterpret_cast<int (*)()>(resolvePluginFn("arachnel_plugin_catalog_entry_size"));
-    auto* createFn = reinterpret_cast<ISourcePlugin* (*)(const char*)>(
+    createFn = reinterpret_cast<ISourcePlugin* (*)(const char*)>(
         resolvePluginFn("arachnel_plugin_create"));
-    auto* destroyFn = reinterpret_cast<void (*)(ISourcePlugin*)>(
+    destroyFn = reinterpret_cast<void (*)(ISourcePlugin*)>(
         resolvePluginFn("arachnel_plugin_destroy"));
-    auto* catalogJsonFn = reinterpret_cast<int (*)(ISourcePlugin*, char**, size_t*)>(
+    catalogJsonFn = reinterpret_cast<int (*)(ISourcePlugin*, char**, size_t*)>(
         resolvePluginFn("arachnel_plugin_catalog_json"));
-    auto* catalogJsonFreeFn =
+    catalogJsonFreeFn =
         reinterpret_cast<void (*)(char*)>(resolvePluginFn("arachnel_plugin_catalog_json_free"));
-    auto* interfaceRevisionFn =
+    interfaceRevisionFn =
         reinterpret_cast<int (*)()>(resolvePluginFn("arachnel_plugin_interface_revision"));
-    auto* abiSizesFn = reinterpret_cast<void (*)(ArachnelAbiSizes*)>(
+    abiSizesFn = reinterpret_cast<void (*)(ArachnelAbiSizes*)>(
         resolvePluginFn("arachnel_plugin_abi_sizes"));
 
     // Optional catalog-source extension: resolved quietly, absence is the normal case for older
     // plugins and must never reject a plugin.
-    auto* sourceExtVersionFn =
+    sourceExtVersionFn =
         reinterpret_cast<int (*)()>(resolvePluginFn("arachnel_plugin_source_ext_version"));
-    auto* catalogSourceFn = reinterpret_cast<int (*)(ISourcePlugin*, char**, size_t*)>(
+    catalogSourceFn = reinterpret_cast<int (*)(ISourcePlugin*, char**, size_t*)>(
         resolvePluginFn("arachnel_plugin_catalog_source"));
-    auto* normalizeRowsFn =
+    normalizeRowsFn =
         reinterpret_cast<int (*)(ISourcePlugin*, const char*, size_t, char**, size_t*)>(
             resolvePluginFn("arachnel_plugin_normalize_rows"));
-    auto* sourceFreeFn =
+    sourceFreeFn =
         reinterpret_cast<void (*)(char*)>(resolvePluginFn("arachnel_plugin_source_free"));
+}
 
+bool PluginHost::PluginLoad::validateExports()
+{
     if (!apiVersionFn || !createFn || !destroyFn) {
-        setLoadRejectReason(QCoreApplication::translate(
+        host.setLoadRejectReason(QCoreApplication::translate(
             "Core", "%1 is missing required plugin exports. Reinstall from the store.")
                                 .arg(displayName));
-        return abandon();
+        return false;
     }
-    const int exportedApi = apiVersionFn();
+    exportedApi = apiVersionFn();
     if (exportedApi < ARACHNEL_PLUGIN_API_VERSION_MIN
         || exportedApi > ARACHNEL_PLUGIN_API_VERSION) {
-        setLoadRejectReason(QCoreApplication::translate(
+        host.setLoadRejectReason(QCoreApplication::translate(
             "Core",
             "%1 needs a different Sprout plugin API (plugin=%2, this app supports %3-%4). "
             "Update Sprout or install a matching plugin build.")
@@ -557,22 +619,25 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                                 .arg(exportedApi)
                                 .arg(ARACHNEL_PLUGIN_API_VERSION_MIN)
                                 .arg(ARACHNEL_PLUGIN_API_VERSION));
-        return abandon();
+        return false;
     }
+    return true;
+}
 
+bool PluginHost::PluginLoad::configureCatalog()
+{
     const int coreEntrySize = static_cast<int>(sizeof(CatalogEntry));
-    bool layoutTrusted = false;
 
     // API 4+: catalog crosses as JSON. sizeof still gates entryById / detectUpdate.
     if (exportedApi >= 4) {
         if (!catalogJsonFn || !catalogJsonFreeFn) {
-            setLoadRejectReason(QCoreApplication::translate(
+            host.setLoadRejectReason(QCoreApplication::translate(
                 "Core", "%1 is missing API 4 catalog JSON exports. Reinstall from the store.")
                                     .arg(displayName));
             logDiagnostic(QStringLiteral(
                               "Plugin rejected (API 4 requires catalog_json exports): %1 from %2")
                               .arg(id, libraryPath));
-            return abandon();
+            return false;
         }
         loaded->catalogJsonFn = catalogJsonFn;
         loaded->catalogJsonFreeFn = catalogJsonFreeFn;
@@ -604,7 +669,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
             } else {
                 // Some other vintage - nothing known to shim against, and a
                 // CatalogEntry of an unknown shape cannot be allowed to cross.
-                setLoadRejectReason(QCoreApplication::translate(
+                host.setLoadRejectReason(QCoreApplication::translate(
                     "Core",
                     "%1 was built against a Sprout SDK this app does not know: CatalogEntry "
                     "is %2 bytes in the plugin and %3 bytes here. Loading it would corrupt "
@@ -621,7 +686,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                         .arg(coreEntrySize)
                         .arg(exportedApi)
                         .arg(libraryPath));
-                return abandon();
+                return false;
             }
         } else {
             logDiagnostic(QStringLiteral(
@@ -637,7 +702,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                           .arg(coreEntrySize)
                           .arg(exportedApi));
         if (pluginEntrySize != coreEntrySize) {
-            setLoadRejectReason(QCoreApplication::translate(
+            host.setLoadRejectReason(QCoreApplication::translate(
                 "Core",
                 "%1 was built for a different Sprout SDK (CatalogEntry %2 vs %3 bytes). "
                 "Update Sprout, or install a plugin build for this app version.")
@@ -651,7 +716,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                               .arg(pluginEntrySize)
                               .arg(coreEntrySize)
                               .arg(libraryPath));
-            return abandon();
+            return false;
         }
         layoutTrusted = true;
         logDiagnostic(QStringLiteral(
@@ -659,7 +724,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                           .arg(id)
                           .arg(exportedApi));
     } else {
-        setLoadRejectReason(QCoreApplication::translate(
+        host.setLoadRejectReason(QCoreApplication::translate(
             "Core",
             "%1 is missing the CatalogEntry size check. Reinstall a current plugin build.")
                                 .arg(displayName));
@@ -667,9 +732,18 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                           "Plugin rejected (catalog_entry_size missing): %1 from %2 (API %3)")
                           .arg(id, libraryPath)
                           .arg(exportedApi));
-        return abandon();
+        return false;
     }
 
+    configureCatalogSource();
+
+    loaded->destroyFn = destroyFn;
+    loaded->catalogEntryLayoutTrusted = layoutTrusted;
+    return true;
+}
+
+void PluginHost::PluginLoad::configureCatalogSource()
+{
     if (exportedApi >= 4 && sourceExtVersionFn && catalogSourceFn && normalizeRowsFn
         && sourceFreeFn && loaded->catalogJsonFn) {
         const int extVersion = sourceExtVersionFn();
@@ -686,10 +760,10 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                               .arg(ARACHNEL_PLUGIN_SOURCE_EXT_VERSION));
         }
     }
+}
 
-    loaded->destroyFn = destroyFn;
-    loaded->catalogEntryLayoutTrusted = layoutTrusted;
-
+bool PluginHost::PluginLoad::configureInterface()
+{
     // --- vtable layout -------------------------------------------------------
     // apiVersion does not describe where the virtuals sit, and upstream moved one
     // without bumping anything (86b028f). Establish the revision explicitly.
@@ -725,7 +799,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
         for (const auto& check : checks) {
             if (check.plugin == check.core)
                 continue;
-            setLoadRejectReason(
+            host.setLoadRejectReason(
                 QCoreApplication::translate(
                     "Core",
                     "%1 was built against a different Sprout SDK: %2 is %3 bytes in the "
@@ -737,7 +811,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                               .arg(QLatin1String(check.name), id)
                               .arg(check.plugin)
                               .arg(check.core));
-            return abandon();
+            return false;
         }
         sizesRevision = static_cast<int>(pluginSizes.interfaceRevision);
     }
@@ -751,13 +825,18 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                              : ARACHNEL_PLUGIN_INTERFACE_REVISION;
     }
     loaded->interfaceRevision = pluginRevision;
+    return true;
+}
 
+bool PluginHost::PluginLoad::startInstance()
+{
+    const int pluginRevision = loaded->interfaceRevision;
     if (pluginRevision == ARACHNEL_PLUGIN_INTERFACE_REVISION || pluginRevision == 1) {
         loaded->instance = createFn(dirPath.toUtf8().constData());
         loaded->rawInstance = loaded->instance;
         if (!loaded->instance) {
-            setLoadRejectReason(QCoreApplication::translate("Core", "%1 failed to start.").arg(displayName));
-            return abandon();
+            host.setLoadRejectReason(QCoreApplication::translate("Core", "%1 failed to start.").arg(displayName));
+            return false;
         }
     }
     if (loaded->interfaceRevision != ARACHNEL_PLUGIN_INTERFACE_REVISION) {
@@ -773,7 +852,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                     .arg(id)
                     .arg(ARACHNEL_PLUGIN_INTERFACE_REVISION));
         } else {
-            setLoadRejectReason(
+            host.setLoadRejectReason(
                 QCoreApplication::translate(
                     "Core",
                     "%1 was built against plugin interface revision %2; this app speaks %3 "
@@ -786,10 +865,14 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                               .arg(loaded->interfaceRevision)
                               .arg(ARACHNEL_PLUGIN_INTERFACE_REVISION)
                               .arg(id));
-            return abandon();
+            return false;
         }
     }
+    return true;
+}
 
+void PluginHost::PluginLoad::registerPlugin()
+{
     // Everything the host gets from the plugin from here on, starting with its id and
     // name, is copied out of the plugin's image (see PluginBoundaryAdapter).
     loaded->ownedBoundary = new PluginBoundaryAdapter(loaded->instance);
@@ -813,7 +896,7 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
     loaded->info = info;
     loaded->apiVersion = exportedApi;
 
-    m_plugins.insert(id, loaded);
+    host.m_plugins.insert(id, loaded);
     if (exportedApi >= 4) {
         logDiagnostic(QStringLiteral("Plugin loaded: %1 v%2 from %3 (API %4, JSON catalog%5)")
                           .arg(info.id, info.pluginVersion, libraryPath)
@@ -826,7 +909,15 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
                           .arg(exportedApi)
                           .arg(sizeof(CatalogEntry)));
     }
-    return true;
+}
+
+bool PluginHost::PluginLoad::abandon()
+{
+    // Past arachnel_plugin_create the instance is deliberately not destroyed
+    // (see unloadPlugin); only the library goes.
+    loaded->library.unload();
+    delete loaded;
+    return false;
 }
 
 void PluginHost::setLoadRejectReason(const QString& reason)

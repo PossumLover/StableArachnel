@@ -202,6 +202,116 @@ void addIssue(QVariantList& issues, const QString& code, bool verify = true,
                               {QStringLiteral("verify"), verify}});
 }
 
+QStringList inspectInstallDirectories(const QString& installPath, bool windows, bool hasInventory,
+                                      QVariantList& issues)
+{
+    int budget = kDirectoryBudget;
+    const auto rootEntries = windows || hasInventory ? listEntries(installPath, budget)
+                                                     : QList<QFileInfo>{};
+    bool mixed = windows && hasMixedFiles(rootEntries);
+    QStringList pakDirs;
+    for (const QFileInfo& entry : rootEntries) {
+        if (!entry.isDir())
+            continue;
+        if (windows && !mixed && budget > 0)
+            mixed = hasMixedFiles(listEntries(entry.absoluteFilePath(), budget));
+        if (hasInventory) {
+            const QString paks = entry.absoluteFilePath() + QStringLiteral("/Content/Paks");
+            if (QFileInfo(paks).isDir())
+                pakDirs.append(paks);
+        }
+    }
+    if (mixed)
+        addIssue(issues, QStringLiteral("mixed-os"));
+    return pakDirs;
+}
+
+struct InventoryScan {
+    QSet<QString> shipped;
+#if defined(Q_OS_WIN)
+    QMultiHash<QString, QString> shippedPaksByCase;
+#endif
+    bool wrongSize = false;
+};
+
+InventoryScan scanInventory(const QDir& root, const QJsonValue& depots, const QStringList& pakDirs)
+{
+    InventoryScan scan;
+    int sizesLeft = kSizeBudget;
+    for (const QJsonValue& depot : depots.toArray()) {
+        const auto files = depot.toObject().value(QStringLiteral("files")).toArray();
+        for (const QJsonValue& value : files) {
+            const QJsonObject entry = value.toObject();
+            const QString path = inventoryPath(entry);
+            if (path.isEmpty() || entry.value(QStringLiteral("dir")).toBool())
+                continue;
+            if (!pakDirs.isEmpty()) {
+                scan.shipped.insert(path);
+#if defined(Q_OS_WIN)
+                if (isPackageFile(path))
+                    scan.shippedPaksByCase.insert(path.toCaseFolded(), path);
+#endif
+            }
+            const qint64 expected = entry.value(QStringLiteral("size")).toInteger(-1);
+            if (!scan.wrongSize && expected >= 0 && sizesLeft > 0) {
+                --sizesLeft;
+                const QFileInfo actual(root.filePath(path));
+                scan.wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected
+                    && !hasSteamStubBackup(actual.filePath(), expected);
+            }
+            if (pakDirs.isEmpty() && (scan.wrongSize || sizesLeft == 0))
+                break;
+        }
+        if (pakDirs.isEmpty() && (scan.wrongSize || sizesLeft == 0))
+            break;
+    }
+    return scan;
+}
+
+bool isShippedPackage(const QDir& root, const InventoryScan& inventory, const QFileInfo& entry)
+{
+    const QString path = root.relativeFilePath(entry.absoluteFilePath());
+    if (inventory.shipped.contains(path))
+        return true;
+#if defined(Q_OS_WIN)
+    // Windows directories can opt into case-sensitive lookup. Ask the filesystem
+    // whether a case-only mismatch actually resolves to the enumerated file.
+    const QString key = path.toCaseFolded();
+    const auto end = inventory.shippedPaksByCase.constEnd();
+    for (auto it = inventory.shippedPaksByCase.constFind(key); it != end && it.key() == key; ++it) {
+        std::error_code error;
+        if (std::filesystem::equivalent(std::filesystem::path(root.filePath(it.value()).toStdWString()),
+                                        std::filesystem::path(entry.absoluteFilePath().toStdWString()),
+                                        error))
+            return true;
+    }
+#endif
+    return false;
+}
+
+void checkStalePackages(const QDir& root, const QStringList& pakDirs, const InventoryScan& inventory,
+                        QVariantList& issues)
+{
+    int stale = 0;
+    int pakBudget = kDirectoryBudget;
+    for (const QString& dir : pakDirs) {
+        QDirIterator it(dir, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot
+                                 | QDir::NoSymLinks | QDir::Hidden);
+        while (pakBudget > 0 && stale < kPakHits && it.hasNext()) {
+            const QFileInfo entry(it.next());
+            --pakBudget;
+            if (isPackageFile(entry.fileName()) && entry.isFile()
+                && !isShippedPackage(root, inventory, entry))
+                ++stale;
+        }
+        if (pakBudget == 0 || stale == kPakHits)
+            break;
+    }
+    if (stale > 0)
+        addIssue(issues, QStringLiteral("stale-paks"), true, stale,
+                 stale == kPakHits || pakBudget == 0);
+}
+
 } // namespace
 
 void queueLibraryHealthSync(const QList<LibraryGame>& games,
@@ -241,102 +351,17 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
     const bool hasInventory = manifest.value(QStringLiteral("version")).toInt() == 1
         && depots.isArray();
 
-    int budget = kDirectoryBudget;
-    const auto rootEntries = windows || hasInventory ? listEntries(input.installPath, budget)
-                                                     : QList<QFileInfo>{};
-    bool mixed = windows && hasMixedFiles(rootEntries);
-    QStringList pakDirs;
-    for (const QFileInfo& entry : rootEntries) {
-        if (!entry.isDir())
-            continue;
-        if (windows && !mixed && budget > 0)
-            mixed = hasMixedFiles(listEntries(entry.absoluteFilePath(), budget));
-        if (hasInventory) {
-            const QString paks = entry.absoluteFilePath() + QStringLiteral("/Content/Paks");
-            if (QFileInfo(paks).isDir())
-                pakDirs.append(paks);
-        }
-    }
-    if (mixed)
-        addIssue(result.issues, QStringLiteral("mixed-os"));
+    const QStringList pakDirs = inspectInstallDirectories(input.installPath, windows, hasInventory,
+                                                          result.issues);
     if (onlineFixMissingLoader(scanFixLayout(input.installPath, kDirectoryBudget), executable))
         addIssue(result.issues, QStringLiteral("online-fix-no-loader"), false);
     if (!hasInventory)
         return result;
 
-    QSet<QString> shipped;
-#if defined(Q_OS_WIN)
-    QMultiHash<QString, QString> shippedPaksByCase;
-#endif
-    bool wrongSize = false;
-    int sizesLeft = kSizeBudget;
-    for (const QJsonValue& depot : depots.toArray()) {
-        const auto files = depot.toObject().value(QStringLiteral("files")).toArray();
-        for (const QJsonValue& value : files) {
-            const QJsonObject entry = value.toObject();
-            const QString path = inventoryPath(entry);
-            if (path.isEmpty() || entry.value(QStringLiteral("dir")).toBool())
-                continue;
-            if (!pakDirs.isEmpty()) {
-                shipped.insert(path);
-#if defined(Q_OS_WIN)
-                if (isPackageFile(path))
-                    shippedPaksByCase.insert(path.toCaseFolded(), path);
-#endif
-            }
-            const qint64 expected = entry.value(QStringLiteral("size")).toInteger(-1);
-            if (!wrongSize && expected >= 0 && sizesLeft > 0) {
-                --sizesLeft;
-                const QFileInfo actual(root.filePath(path));
-                wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected
-                    && !hasSteamStubBackup(actual.filePath(), expected);
-            }
-            if (pakDirs.isEmpty() && (wrongSize || sizesLeft == 0))
-                break;
-        }
-        if (pakDirs.isEmpty() && (wrongSize || sizesLeft == 0))
-            break;
-    }
-    if (wrongSize)
+    const auto scanned = scanInventory(root, depots, pakDirs);
+    if (scanned.wrongSize)
         addIssue(result.issues, QStringLiteral("wrong-size"));
-
-    const auto isShipped = [&](const QFileInfo& entry) {
-        const QString path = root.relativeFilePath(entry.absoluteFilePath());
-        if (shipped.contains(path))
-            return true;
-#if defined(Q_OS_WIN)
-        // Windows directories can opt into case-sensitive lookup. Ask the filesystem
-        // whether a case-only mismatch actually resolves to the enumerated file.
-        const QString key = path.toCaseFolded();
-        const auto end = shippedPaksByCase.constEnd();
-        for (auto it = shippedPaksByCase.constFind(key); it != end && it.key() == key; ++it) {
-            std::error_code error;
-            if (std::filesystem::equivalent(std::filesystem::path(root.filePath(it.value()).toStdWString()),
-                                            std::filesystem::path(entry.absoluteFilePath().toStdWString()),
-                                            error))
-                return true;
-        }
-#endif
-        return false;
-    };
-
-    int stale = 0;
-    int pakBudget = kDirectoryBudget;
-    for (const QString& dir : pakDirs) {
-        QDirIterator it(dir, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot
-                                 | QDir::NoSymLinks | QDir::Hidden);
-        while (pakBudget > 0 && stale < kPakHits && it.hasNext()) {
-            const QFileInfo entry(it.next());
-            --pakBudget;
-            if (isPackageFile(entry.fileName()) && entry.isFile() && !isShipped(entry))
-                ++stale;
-        }
-        if (pakBudget == 0 || stale == kPakHits)
-            break;
-    }
-    if (stale > 0)
-        addIssue(result.issues, QStringLiteral("stale-paks"), true, stale,
-                 stale == kPakHits || pakBudget == 0);
+    checkStalePackages(root, pakDirs, scanned, result.issues);
     return result;
 }
 

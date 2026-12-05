@@ -85,6 +85,8 @@ signals:
     void availableGenresChanged();
 
 private:
+    struct FilterWorker;
+
     struct FilterSnapshot {
         ParsedSearchQuery query;
         qint64 cutoffDay = 0;

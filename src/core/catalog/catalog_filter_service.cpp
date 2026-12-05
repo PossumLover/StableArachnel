@@ -371,6 +371,290 @@ constexpr int kStrongEnough = 3;
 constexpr int kFuzzySpread = 4500;
 } // namespace
 
+struct CatalogFilterService::FilterWorker {
+    struct ScoredIndex {
+        int index = 0;
+        int score = 0;
+    };
+
+    CatalogFilterService* service;
+    quint64 generation;
+    FilterSnapshot snap;
+    const QVector<CatalogEntry>* cache;
+    QReadWriteLock* lock;
+    bool needRebuild;
+    QStringList hiddenIds;
+    QSet<quint32> adult;
+    quint64 tableEpoch;
+    quint64 revision;
+    bool countGenres;
+
+    FilterSoA rebuilt{};
+    bool builtFresh = false;
+    const QVector<CatalogFilterRow>* rows = nullptr;
+    const QVector<CatalogSearchEntry>* search = nullptr;
+    QStringList sourceIds{};
+    QVector<ScoredIndex> scoredMatches{};
+    QVector<int> indices{};
+    int cacheSize = 0;
+    CatalogModel::SortMode mode = CatalogModel::SortNewest;
+    std::array<int, 32> counts{};
+    int total = 0;
+
+    bool isCurrent() const
+    {
+        return generation == service->m_filterGeneration.load(std::memory_order_relaxed);
+    }
+
+    bool loadTable()
+    {
+        if (!cache)
+            return false;
+        if (needRebuild || service->m_rows.size() != cache->size()
+            || service->m_searchEntries.size() != cache->size()) {
+            rebuilt = buildFilterSoA(cache, adult);
+            rows = &rebuilt.rows;
+            search = &rebuilt.searchEntries;
+            sourceIds = rebuilt.sourceIdsBySlot;
+            builtFresh = true;
+        } else {
+            rows = &service->m_rows;
+            search = &service->m_searchEntries;
+            sourceIds = service->m_sourceIdsBySlot;
+        }
+        return rows && search;
+    }
+
+    void resolveSourceMask()
+    {
+        if (!snap.checkSource)
+            return;
+        quint32 sourceMask = 0;
+        for (int i = 0; i < sourceIds.size(); ++i) {
+            if (!hiddenIds.contains(sourceIds.at(i)))
+                sourceMask |= (quint32(1) << i);
+        }
+        snap.sourceMask = sourceMask;
+        if (sourceMask != 0) {
+            quint32 all = 0;
+            for (int i = 0; i < sourceIds.size(); ++i)
+                all |= (quint32(1) << i);
+            if (sourceMask == all)
+                snap.checkSource = false;
+        }
+    }
+
+    bool inScope(const CatalogFilterRow& row, bool accumulate)
+    {
+        if (!(row.flags & kFilterFlagGame)
+            || (snap.hideAdult && (row.flags & kFilterFlagAdult))
+            || (snap.checkSource && !(snap.sourceMask & (quint32(1) << row.sourceSlot))))
+            return false;
+        if (accumulate && countGenres) {
+            ++total;
+            for (quint32 bits = row.genreBits; bits; bits &= bits - 1)
+                ++counts[qCountTrailingZeroBits(bits)];
+        }
+        return true;
+    }
+
+    bool scanBrowse()
+    {
+        indices.reserve(qMin(cacheSize, kMaxVisibleBrowse));
+        for (int i = 0; i < cacheSize; ++i) {
+            if ((i & 0x3FF) == 0 && !isCurrent())
+                return false;
+            if (!inScope(rows->at(i), true) || !rowMatches(rows->at(i), snap))
+                continue;
+            indices.append(i);
+        }
+        return true;
+    }
+
+    bool scanSearch()
+    {
+        // Whole words first. Only when that finds too little is the query widened to an
+        // unfinished last word, then typos, then sound-alikes across scripts.
+        scoredMatches.reserve(qMin(cacheSize, 1024));
+        const ParsedSearchQuery baseQuery = snap.query;
+        for (int level = 0; level < 4; ++level) {
+            scoredMatches.clear();
+            const ParsedSearchQuery levelQuery = baseQuery.withLevel(level);
+            for (int i = 0; i < cacheSize; ++i) {
+                if ((i & 0x3FF) == 0 && !isCurrent())
+                    return false;
+                if (!inScope(rows->at(i), level == 0) || !rowMatches(rows->at(i), snap))
+                    continue;
+                const int score = scoreCatalogMatch(search->at(i), cache->at(i), levelQuery);
+                if (score <= 0)
+                    continue;
+                scoredMatches.append({i, score});
+            }
+            if (scoredMatches.size() >= kSearchEnough[level])
+                break;
+        }
+        trimSearchMatches();
+        return true;
+    }
+
+    void trimSearchMatches()
+    {
+        // Fuzzy hits are only worth showing when they are close to the best fuzzy hit:
+        // a typo in a whole word beats "sort of looks like the start of another word".
+        // With real word matches on screen, acronym / typo / sound-alike hits are noise.
+        int strong = 0;
+        for (const ScoredIndex& sm : scoredMatches)
+            strong += sm.score >= kStrongScore ? 1 : 0;
+        if (strong >= kStrongEnough) {
+            scoredMatches.erase(
+                std::remove_if(scoredMatches.begin(), scoredMatches.end(), [](const ScoredIndex& sm) {
+                    return sm.score < kStrongScore;
+                }),
+                scoredMatches.end());
+        }
+
+        constexpr int kFuzzyCeiling = 40000;
+        int bestFuzzy = 0;
+        for (const ScoredIndex& sm : scoredMatches) {
+            if (sm.score < kFuzzyCeiling)
+                bestFuzzy = qMax(bestFuzzy, sm.score);
+        }
+        if (bestFuzzy > 0) {
+            scoredMatches.erase(
+                std::remove_if(scoredMatches.begin(), scoredMatches.end(), [&](const ScoredIndex& sm) {
+                    return sm.score < kFuzzyCeiling && sm.score < bestFuzzy - kFuzzySpread;
+                }),
+                scoredMatches.end());
+        }
+    }
+
+    bool scanCache(bool hasSearch)
+    {
+        if (!cache || !rows || !search)
+            return false;
+        cacheSize = cache->size();
+        if (rows->size() != cacheSize || search->size() != cacheSize)
+            return false;
+        if (!(hasSearch ? scanSearch() : scanBrowse()))
+            return false;
+        mode = static_cast<CatalogModel::SortMode>(snap.sortMode);
+        return true;
+    }
+
+    bool sortResults(bool hasSearch)
+    {
+        if (hasSearch) {
+            const auto sortScored = [&](const ScoredIndex& a, const ScoredIndex& b) {
+                if (a.score != b.score)
+                    return a.score > b.score;
+                if (cache)
+                    return catalogEntryLess(cache->at(a.index), cache->at(b.index), mode);
+                return a.index < b.index;
+            };
+            if (lock && cache) {
+                QReadLocker locker(lock);
+                if (cacheSize != cache->size())
+                    return false;
+                std::stable_sort(scoredMatches.begin(), scoredMatches.end(), sortScored);
+            } else {
+                std::stable_sort(scoredMatches.begin(), scoredMatches.end(), sortScored);
+            }
+
+            indices.reserve(scoredMatches.size());
+            for (const ScoredIndex& sm : scoredMatches)
+                indices.append(sm.index);
+        } else {
+            if (lock && cache) {
+                QReadLocker locker(lock);
+                if (cacheSize != cache->size())
+                    return false;
+                sortBrowse();
+            } else {
+                sortBrowse();
+            }
+        }
+        return true;
+    }
+
+    void sortBrowse()
+    {
+        const int cap = kMaxVisibleBrowse;
+        const auto cmp = [&](int ai, int bi) {
+            return catalogEntryLess(cache->at(ai), cache->at(bi), mode);
+        };
+        if (!cache)
+            return;
+        if (indices.size() > cap) {
+            std::partial_sort(indices.begin(), indices.begin() + cap, indices.end(), cmp);
+            indices.resize(cap);
+        } else {
+            std::stable_sort(indices.begin(), indices.end(), cmp);
+        }
+    }
+
+    void postResult(qint64 elapsedMs)
+    {
+        QTimer::singleShot(
+            0, service,
+            [service = service, generation = generation, indices = std::move(indices),
+             elapsedMs, cacheSize = cacheSize, query = snap.query.rawQuery, builtFresh = builtFresh,
+             rebuilt = std::move(rebuilt), tableEpoch = tableEpoch, revision = revision,
+             countGenres = countGenres, counts = counts, total = total]() mutable {
+                if (generation != service->m_filterGeneration.load(std::memory_order_relaxed)
+                    || tableEpoch != service->m_tableEpoch || cacheSize != service->m_cache->size())
+                    return;
+                if (builtFresh) {
+                    // An older filter worker may still be scanning these tables under the read lock.
+                    std::optional<QWriteLocker> locker;
+                    if (service->m_cacheLock)
+                        locker.emplace(service->m_cacheLock);
+                    service->m_rows = std::move(rebuilt.rows);
+                    service->m_searchEntries = std::move(rebuilt.searchEntries);
+                    service->m_sourceIdsBySlot = std::move(rebuilt.sourceIdsBySlot);
+                    service->m_builtEpoch = tableEpoch;
+                }
+                if (countGenres && revision == service->m_facetRevision) {
+                    service->m_publishedRevision = revision;
+                    service->publishGenreCounts(counts, total);
+                }
+                service->applyFilterResult(generation, std::move(indices), elapsedMs, cacheSize, query);
+            });
+    }
+
+    void run(const QElapsedTimer& timer)
+    {
+        {
+            std::optional<QReadLocker> locker;
+            if (lock)
+                locker.emplace(lock);
+            if (!loadTable())
+                return;
+        }
+        if (!isCurrent())
+            return;
+        resolveSourceMask();
+        const bool hasSearch = !snap.query.isEmpty;
+        {
+            std::optional<QReadLocker> locker;
+            if (lock)
+                locker.emplace(lock);
+            if (!scanCache(hasSearch))
+                return;
+        }
+        if (!isCurrent())
+            return;
+        if (!sortResults(hasSearch))
+            return;
+        if (!isCurrent())
+            return;
+
+        const int cap = hasSearch ? kMaxVisibleSearch : kMaxVisibleBrowse;
+        if (indices.size() > cap)
+            indices.resize(cap);
+        postResult(timer.elapsed());
+    }
+};
+
 void CatalogFilterService::applyFilter(const QString& query)
 {
     if (!m_model || !m_cache)
@@ -426,261 +710,8 @@ void CatalogFilterService::applyFilter(const QString& query)
          revision, countGenres]() {
             QElapsedTimer timer;
             timer.start();
-
-            FilterSoA rebuilt;
-            bool builtFresh = false;
-            const QVector<CatalogFilterRow>* rowsPtr = nullptr;
-            const QVector<CatalogSearchEntry>* searchPtr = nullptr;
-            QStringList sourceIds;
-
-            auto loadSoA = [&]() -> bool {
-                if (!cachePtr)
-                    return false;
-                if (needRebuild || m_rows.size() != cachePtr->size()
-                    || m_searchEntries.size() != cachePtr->size()) {
-                    rebuilt = buildFilterSoA(cachePtr, adult);
-                    rowsPtr = &rebuilt.rows;
-                    searchPtr = &rebuilt.searchEntries;
-                    sourceIds = rebuilt.sourceIdsBySlot;
-                    builtFresh = true;
-                } else {
-                    rowsPtr = &m_rows;
-                    searchPtr = &m_searchEntries;
-                    sourceIds = m_sourceIdsBySlot;
-                }
-                return rowsPtr && searchPtr;
-            };
-
-            if (lock) {
-                QReadLocker locker(lock);
-                if (!loadSoA())
-                    return;
-            } else {
-                if (!loadSoA())
-                    return;
-            }
-
-            if (generation != m_filterGeneration.load(std::memory_order_relaxed))
-                return;
-
-            FilterSnapshot localSnap = snap;
-            if (localSnap.checkSource) {
-                quint32 sourceMask = 0;
-                for (int i = 0; i < sourceIds.size(); ++i) {
-                    if (!hiddenIds.contains(sourceIds.at(i)))
-                        sourceMask |= (quint32(1) << i);
-                }
-                localSnap.sourceMask = sourceMask;
-                if (sourceMask == 0) {
-                    // all hidden
-                } else {
-                    quint32 all = 0;
-                    for (int i = 0; i < sourceIds.size(); ++i)
-                        all |= (quint32(1) << i);
-                    if (sourceMask == all)
-                        localSnap.checkSource = false;
-                }
-            }
-
-            struct ScoredIndex {
-                int index = 0;
-                int score = 0;
-            };
-            QVector<ScoredIndex> scoredMatches;
-            QVector<int> indices;
-            int cacheSize = 0;
-            CatalogModel::SortMode mode = CatalogModel::SortNewest;
-            const bool hasSearch = !localSnap.query.isEmpty;
-            std::array<int, 32> counts{};
-            int total = 0;
-            auto inScope = [&](const CatalogFilterRow& row, bool accumulate) {
-                if (!(row.flags & kFilterFlagGame)
-                    || (localSnap.hideAdult && (row.flags & kFilterFlagAdult))
-                    || (localSnap.checkSource && !(localSnap.sourceMask & (quint32(1) << row.sourceSlot))))
-                    return false;
-                if (accumulate && countGenres) {
-                    ++total;
-                    for (quint32 bits = row.genreBits; bits; bits &= bits - 1)
-                        ++counts[qCountTrailingZeroBits(bits)];
-                }
-                return true;
-            };
-
-            auto scanCache = [&]() -> bool {
-                if (!cachePtr || !rowsPtr || !searchPtr)
-                    return false;
-                cacheSize = cachePtr->size();
-                if (rowsPtr->size() != cacheSize || searchPtr->size() != cacheSize)
-                    return false;
-
-                if (!hasSearch) {
-                    indices.reserve(qMin(cacheSize, kMaxVisibleBrowse));
-                    for (int i = 0; i < cacheSize; ++i) {
-                        if ((i & 0x3FF) == 0
-                            && generation != m_filterGeneration.load(std::memory_order_relaxed)) {
-                            return false;
-                        }
-                        if (!inScope(rowsPtr->at(i), true) || !rowMatches(rowsPtr->at(i), localSnap))
-                            continue;
-                        indices.append(i);
-                    }
-                } else {
-                    // Whole words first. Only when that finds too little is the query widened to an
-                    // unfinished last word, then typos, then sound-alikes across scripts, so a
-                    // precise query never gets noise from the looser levels.
-                    scoredMatches.reserve(qMin(cacheSize, 1024));
-                    const ParsedSearchQuery baseQuery = localSnap.query;
-                    for (int level = 0; level < 4; ++level) {
-                        scoredMatches.clear();
-                        const ParsedSearchQuery levelQuery = baseQuery.withLevel(level);
-                        for (int i = 0; i < cacheSize; ++i) {
-                            if ((i & 0x3FF) == 0
-                                && generation
-                                       != m_filterGeneration.load(std::memory_order_relaxed)) {
-                                return false;
-                            }
-                            if (!inScope(rowsPtr->at(i), level == 0) || !rowMatches(rowsPtr->at(i), localSnap))
-                                continue;
-
-                            const int score = scoreCatalogMatch(searchPtr->at(i), cachePtr->at(i),
-                                                                levelQuery);
-                            if (score <= 0)
-                                continue;
-
-                            scoredMatches.append({i, score});
-                        }
-                        if (scoredMatches.size() >= kSearchEnough[level])
-                            break;
-                    }
-
-                    // Fuzzy hits are only worth showing when they are close to the best fuzzy hit:
-                    // a typo in a whole word beats "sort of looks like the start of another word".
-                    // With real word matches on screen, acronym / typo / sound-alike hits are noise.
-                    int strong = 0;
-                    for (const ScoredIndex& sm : scoredMatches)
-                        strong += sm.score >= kStrongScore ? 1 : 0;
-                    if (strong >= kStrongEnough) {
-                        scoredMatches.erase(
-                            std::remove_if(scoredMatches.begin(), scoredMatches.end(),
-                                           [](const ScoredIndex& sm) {
-                                               return sm.score < kStrongScore;
-                                           }),
-                            scoredMatches.end());
-                    }
-
-                    constexpr int kFuzzyCeiling = 40000;
-                    int bestFuzzy = 0;
-                    for (const ScoredIndex& sm : scoredMatches) {
-                        if (sm.score < kFuzzyCeiling)
-                            bestFuzzy = qMax(bestFuzzy, sm.score);
-                    }
-                    if (bestFuzzy > 0) {
-                        scoredMatches.erase(
-                            std::remove_if(scoredMatches.begin(), scoredMatches.end(),
-                                           [&](const ScoredIndex& sm) {
-                                               return sm.score < kFuzzyCeiling
-                                                      && sm.score < bestFuzzy - kFuzzySpread;
-                                           }),
-                            scoredMatches.end());
-                    }
-                }
-                mode = static_cast<CatalogModel::SortMode>(localSnap.sortMode);
-                return true;
-            };
-
-            if (lock) {
-                QReadLocker locker(lock);
-                if (!scanCache())
-                    return;
-            } else {
-                if (!scanCache())
-                    return;
-            }
-
-            if (generation != m_filterGeneration.load(std::memory_order_relaxed))
-                return;
-
-            if (hasSearch) {
-                auto sortScored = [&](const ScoredIndex& a, const ScoredIndex& b) {
-                    if (a.score != b.score)
-                        return a.score > b.score;
-                    if (cachePtr)
-                        return catalogEntryLess(cachePtr->at(a.index), cachePtr->at(b.index), mode);
-                    return a.index < b.index;
-                };
-
-                if (lock && cachePtr) {
-                    QReadLocker locker(lock);
-                    if (cacheSize != cachePtr->size())
-                        return;
-                    std::stable_sort(scoredMatches.begin(), scoredMatches.end(), sortScored);
-                } else {
-                    std::stable_sort(scoredMatches.begin(), scoredMatches.end(), sortScored);
-                }
-
-                indices.reserve(scoredMatches.size());
-                for (const ScoredIndex& sm : scoredMatches)
-                    indices.append(sm.index);
-            } else {
-                const int cap = kMaxVisibleBrowse;
-                auto cmp = [cachePtr, mode](int ai, int bi) {
-                    return catalogEntryLess(cachePtr->at(ai), cachePtr->at(bi), mode);
-                };
-                auto sortIndices = [&]() {
-                    if (!cachePtr)
-                        return;
-                    if (indices.size() > cap) {
-                        std::partial_sort(indices.begin(), indices.begin() + cap, indices.end(), cmp);
-                        indices.resize(cap);
-                    } else {
-                        std::stable_sort(indices.begin(), indices.end(), cmp);
-                    }
-                };
-                if (lock && cachePtr) {
-                    QReadLocker locker(lock);
-                    if (cacheSize != cachePtr->size())
-                        return;
-                    sortIndices();
-                } else {
-                    sortIndices();
-                }
-            }
-
-            if (generation != m_filterGeneration.load(std::memory_order_relaxed))
-                return;
-
-            // GridView + required-property delegates Abort around ~100k inserts.
-            const int cap = hasSearch ? kMaxVisibleSearch : kMaxVisibleBrowse;
-            if (indices.size() > cap)
-                indices.resize(cap);
-
-            const qint64 ms = timer.elapsed();
-            const QString queryStr = localSnap.query.rawQuery;
-            const bool commitSoA = builtFresh;
-            QTimer::singleShot(
-                0, this,
-                [this, generation, indices = std::move(indices), ms, cacheSize, queryStr, commitSoA,
-                 rebuilt = std::move(rebuilt), tableEpoch, revision, countGenres, counts, total]() mutable {
-                    if (generation != m_filterGeneration.load(std::memory_order_relaxed)
-                        || tableEpoch != m_tableEpoch || cacheSize != m_cache->size())
-                        return;
-                    if (commitSoA) {
-                        // An older filter worker may still be scanning these tables
-                        // under the read lock.
-                        std::optional<QWriteLocker> locker;
-                        if (m_cacheLock)
-                            locker.emplace(m_cacheLock);
-                        m_rows = std::move(rebuilt.rows);
-                        m_searchEntries = std::move(rebuilt.searchEntries);
-                        m_sourceIdsBySlot = std::move(rebuilt.sourceIdsBySlot);
-                        m_builtEpoch = tableEpoch;
-                    }
-                    if (countGenres && revision == m_facetRevision) {
-                        m_publishedRevision = revision;
-                        publishGenreCounts(counts, total);
-                    }
-                    applyFilterResult(generation, std::move(indices), ms, cacheSize, queryStr);
-                });
+            FilterWorker{this, generation, snap, cachePtr, lock, needRebuild, hiddenIds, adult,
+                         tableEpoch, revision, countGenres}.run(timer);
         });
 }
 

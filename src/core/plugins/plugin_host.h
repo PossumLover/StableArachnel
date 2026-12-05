@@ -146,6 +146,8 @@ signals:
     void pluginsChanged();
 
 private:
+    struct PluginLoad;
+
     bool loadPluginDir(const QString& dirPath);
     void setLoadRejectReason(const QString& reason);
     /** Load one plugin id from disk search roots (no unloadAll). */

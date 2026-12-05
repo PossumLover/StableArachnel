@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QVariantMap>
 #include <QtTest>
@@ -69,6 +70,72 @@ class LibraryHealthTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+    }
+
+    void missingInstallDiscardsCachedIssues()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        LibraryHealthResult cached;
+        cached.input.installPath = root.filePath(QStringLiteral("missing"));
+        cached.installMtime = QDateTime::currentDateTime();
+        cached.issues.append(QVariantMap{{QStringLiteral("code"), QStringLiteral("wrong-size")}});
+        const auto result = checkLibraryHealth(cached.input, cached);
+        QCOMPARE(result.input, cached.input);
+        QVERIFY(result.issues.isEmpty());
+        QVERIFY(!result.installMtime.isValid());
+    }
+
+    void inventoryIssuesFollowLayoutIssuesAndCapStaleCount()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        QVERIFY(dir.mkpath(QStringLiteral("Game.app")));
+        QVERIFY(dir.mkpath(QStringLiteral("Game/Binaries/Win64")));
+        QVERIFY(dir.mkpath(QStringLiteral("Game/Content/Paks")));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Game.exe")), peHeader()));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Game/Binaries/Win64/OnlineFix64.dll")), {}));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("game.dat")), "x"));
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(writeFile(root.filePath(QStringLiteral("Game/Content/Paks/extra%1.pak").arg(i)), {}));
+
+        const QString inventory = root.filePath(QStringLiteral(".arachnel-steamidra-files"));
+        const LibraryHealthInput input{root.path(), {}, QStringLiteral("Game.exe"), {}, {}};
+        QVERIFY(writeFile(inventory, R"({"version":2,"depots":[{"files":[{"path":"game.dat","size":3}]}]})"));
+        const auto withoutInventory = checkLibraryHealth(input);
+        QCOMPARE(withoutInventory.issues.size(), 2);
+        QVERIFY(hasIssue(withoutInventory, QStringLiteral("mixed-os")));
+        QVERIFY(hasIssue(withoutInventory, QStringLiteral("online-fix-no-loader"), false));
+
+        QVERIFY(writeFile(inventory, R"({"version":1,"depots":[{"files":[{"path":"game.dat","size":3}]}]})"));
+        const auto result = checkLibraryHealth(input);
+        QStringList codes;
+        for (const auto& issue : result.issues)
+            codes.append(issue.toMap().value(QStringLiteral("code")).toString());
+        QCOMPARE(codes, (QStringList{QStringLiteral("mixed-os"), QStringLiteral("online-fix-no-loader"),
+                                     QStringLiteral("wrong-size"), QStringLiteral("stale-paks")}));
+        const auto stale = result.issues.last().toMap();
+        QCOMPARE(stale.value(QStringLiteral("count")).toInt(), 3);
+        QVERIFY(stale.value(QStringLiteral("minimum")).toBool());
+    }
+
+    void inventoryIgnoresTopLevelPaksAndMissingFiles()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkpath(QStringLiteral("Content/Paks")));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Content/Paks/extra.pak")), {}));
+        QVERIFY(writeFile(root.filePath(QStringLiteral(".arachnel-steamidra-files")),
+                          R"({"version":1,"depots":[{"files":[{"path":"missing.dat","size":3},{"path":"Content/Paks/extra.pak","size":3,"dir":true}]}]})"));
+        const auto result = checkLibraryHealth({root.path(), {}, {}, {}, {}});
+        QVERIFY(result.inventoryMtime.isValid());
+        QVERIFY(result.issues.isEmpty());
+    }
+
     void mixedOs()
     {
         QTemporaryDir root;

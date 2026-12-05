@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 
 #include "crash_log.h"
 #include "library_store.h"
@@ -33,6 +34,60 @@ private slots:
         // The host also reads %APPDATA%\Arachnel\plugins; keep a real install out of this.
         QVERIFY(m_appData.isValid());
         qputenv("APPDATA", QFile::encodeName(m_appData.path()));
+        QCoreApplication::setApplicationVersion(QStringLiteral("2.0.0"));
+    }
+
+    void pluginDirectoryRejections_data()
+    {
+        QTest::addColumn<QByteArray>("manifestData");
+        QTest::addColumn<bool>("invalidLibrary");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("invalid JSON") << QByteArray("{") << false << QString();
+        QTest::newRow("missing library field") << QByteArray(R"({"id":"fixture","apiVersion":4})")
+            << false << QString();
+        QTest::newRow("default API") << QByteArray(R"({"id":"fixture","library":"fixture"})")
+            << false << QString("plugin=1");
+        QTest::newRow("API too new") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":999})")
+            << false << QString("plugin=999");
+        QTest::newRow("declared entry size") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4,"abiToken":"api=4;entry=1"})")
+            << false << QString("declares a CatalogEntry");
+        QTest::newRow("app too old") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4,"minArachnel":"3.0.0"})")
+            << false << QString("needs Sprout 3.0.0");
+        QTest::newRow("app too new") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4,"maxArachnel":"1.0.0"})")
+            << false << QString("only supports Sprout up to 1.0.0");
+        QTest::newRow("library absent") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4})")
+            << false << QString();
+        QTest::newRow("library cannot load") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4})")
+            << true << QString("Could not load fixture:");
+    }
+
+    void pluginDirectoryRejections()
+    {
+        QFETCH(QByteArray, manifestData);
+        QFETCH(bool, invalidLibrary);
+        QFETCH(QString, reason);
+        const QDir root(PluginHost::pluginSearchRoots().first());
+        QVERIFY(QDir().mkpath(root.absolutePath()));
+        QTemporaryDir fixture(root.filePath(QStringLiteral("fixture-XXXXXX")));
+        QVERIFY(fixture.isValid());
+        QFile manifest(QDir(fixture.path()).filePath(QStringLiteral("plugin.json")));
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        QCOMPARE(manifest.write(manifestData), manifestData.size());
+        manifest.close();
+        if (invalidLibrary) {
+            QString name = QFileInfo(QStringLiteral(BOUNDARY_TEST_PLUGIN)).fileName();
+            name.replace(QStringLiteral("boundary_test_plugin"), QStringLiteral("fixture"));
+            QFile library(QDir(fixture.path()).filePath(name));
+            QVERIFY(library.open(QIODevice::WriteOnly));
+            QCOMPARE(library.write("not a library"), 13);
+        }
+        PluginHost host;
+        host.scan();
+        QVERIFY(!host.hasPlugin(QStringLiteral("fixture")));
+        if (reason.isEmpty())
+            QVERIFY(host.lastLoadRejectReason().isEmpty());
+        else
+            QVERIFY2(host.lastLoadRejectReason().contains(reason), qPrintable(host.lastLoadRejectReason()));
     }
 
     void pluginDataOutlivesThePlugin()
@@ -44,7 +99,7 @@ private slots:
         QVERIFY(QFile::copy(library, dir + QLatin1Char('/') + QFileInfo(library).fileName()));
         QFile manifest(dir + QStringLiteral("/plugin.json"));
         QVERIFY(manifest.open(QIODevice::WriteOnly));
-        manifest.write(R"({"id":"boundary-test","name":"Boundary Test","library":"boundary_test_plugin","apiVersion":4})");
+        manifest.write(R"({"id":"boundary-test","name":"Boundary Test","library":"boundary_test_plugin","apiVersion":4,"version":" 7.0 "})");
         manifest.close();
 
         PluginHost host;
@@ -99,6 +154,7 @@ private slots:
         QCOMPARE(store.games().first().sourceName, QStringLiteral("Boundary Test Source"));
         QCOMPARE(store.games().first().launchOptions.first().title, QStringLiteral("DirectX 11"));
         QCOMPARE(info.id, QStringLiteral("boundary-test"));
+        QCOMPARE(info.pluginVersion, QStringLiteral("7.0"));
         QCOMPARE(info.description, QStringLiteral("Answers with string literals"));
         QCOMPARE(info.capabilities,
                  QStringList({QStringLiteral("owns_download"), QStringLiteral("launch_options")}));
