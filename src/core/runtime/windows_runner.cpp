@@ -1,5 +1,6 @@
 #include "windows_runner.h"
 
+#include "file_utils.h"
 #include "proton_manager.h"
 
 #include <QCoreApplication>
@@ -56,42 +57,6 @@ bool runProcess(QProcess& process, int timeoutMs, QString* errorOut)
 }
 
 #if defined(Q_OS_WIN)
-
-QString quoteWindowsArg(const QString& text)
-{
-    if (text.isEmpty())
-        return QStringLiteral("\"\"");
-
-    if (!text.contains(QLatin1Char(' ')) && !text.contains(QLatin1Char('\t'))
-        && !text.contains(QLatin1Char('"')))
-        return text;
-
-    QString escaped;
-    escaped.reserve(text.size() + 4);
-    escaped += QLatin1Char('"');
-    int backslashes = 0;
-    for (const QChar ch : text) {
-        if (ch == QLatin1Char('\\')) {
-            ++backslashes;
-            continue;
-        }
-        if (ch == QLatin1Char('"')) {
-            escaped += QString(backslashes * 2 + 1, QLatin1Char('\\'));
-            backslashes = 0;
-            escaped += QLatin1Char('"');
-            continue;
-        }
-        if (backslashes > 0) {
-            escaped += QString(backslashes, QLatin1Char('\\'));
-            backslashes = 0;
-        }
-        escaped += ch;
-    }
-    if (backslashes > 0)
-        escaped += QString(backslashes * 2, QLatin1Char('\\'));
-    escaped += QLatin1Char('"');
-    return escaped;
-}
 
 QString formatWindowsParameters(const QStringList& arguments)
 {

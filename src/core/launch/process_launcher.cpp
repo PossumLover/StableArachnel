@@ -33,50 +33,6 @@ namespace {
 
 #if defined(Q_OS_WIN)
 
-QString quoteWindowsArg(const QString& text)
-{
-    if (text.isEmpty())
-        return QStringLiteral("\"\"");
-    // Besides whitespace and quotes, cmd's own operators need the quotes: the launch goes
-    // through `cmd /c start`, which would split an unquoted "D:\Games\R&D\Game.exe".
-    static const QString kNeedsQuotes = QStringLiteral(" \t\"&|<>^()");
-    bool needsQuotes = false;
-    for (const QChar ch : text) {
-        if (kNeedsQuotes.contains(ch)) {
-            needsQuotes = true;
-            break;
-        }
-    }
-    if (!needsQuotes)
-        return text;
-
-    QString escaped;
-    escaped.reserve(text.size() + 4);
-    escaped += QLatin1Char('"');
-    int backslashes = 0;
-    for (const QChar ch : text) {
-        if (ch == QLatin1Char('\\')) {
-            ++backslashes;
-            continue;
-        }
-        if (ch == QLatin1Char('"')) {
-            escaped += QString(backslashes * 2 + 1, QLatin1Char('\\'));
-            backslashes = 0;
-            escaped += QLatin1Char('"');
-            continue;
-        }
-        if (backslashes > 0) {
-            escaped += QString(backslashes, QLatin1Char('\\'));
-            backslashes = 0;
-        }
-        escaped += ch;
-    }
-    if (backslashes > 0)
-        escaped += QString(backslashes * 2, QLatin1Char('\\'));
-    escaped += QLatin1Char('"');
-    return escaped;
-}
-
 void setLaunchFailed(QString* errorOut, DWORD winError)
 {
     if (!errorOut)

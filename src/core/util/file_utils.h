@@ -25,6 +25,12 @@ int healWindowsInstallLayout(const QString& installPath);
 /** Fix Unity `ScriptingAssemblies.json` leftover bytes when several OS depots share `_Data`. */
 int healUnityScriptingAssemblies(const QString& installPath);
 
+/**
+ * Quotes one argument for a Windows command line (CommandLineToArgvW rules). Also quotes
+ * text holding cmd operators, so the result is safe after `cmd /c start` as well.
+ */
+QString quoteWindowsArg(const QString& text);
+
 /** Windows PE image bitness: 64, 32, or 0 when the file is not a PE image. */
 int peImageBits(const QString& path);
 
