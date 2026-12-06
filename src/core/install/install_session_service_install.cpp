@@ -6,6 +6,7 @@
 #include "install_marker.h"
 #include "job_model.h"
 #include "job_orchestrator.h"
+#include "job_store.h"
 #include "plugin_host.h"
 #include "plugin_interface.h"
 #include "proton_manager.h"
@@ -278,6 +279,10 @@ void InstallSessionService::refreshExecutableOverride(LibraryGame& game,
 void InstallSessionService::updateInstalledComponents(LibraryGame& game,
                                                       const CatalogEntry& catalog) const
 {
+    // A job-only fallback has no add-on metadata. Keep existing component state.
+    if (catalog.addons.isEmpty() && !m_hooks.findCatalogEntry(catalog.id))
+        return;
+
     QHash<QString, InstalledComponent> previousComponents;
     for (const auto& component : game.components)
         previousComponents.insert(component.id, component);
@@ -340,7 +345,8 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
                                                        const QString& savePath,
                                                        const QString& libraryId,
                                                        const QString& installPath,
-                                                       InstallKind installKind)
+                                                       InstallKind installKind,
+                                                        const QString& jobId)
 {
     const CatalogEntry catalog = catalogForCommit(entryHint);
     const QString libId = libraryId.isEmpty() ? m_settings->defaultLibraryId() : libraryId;
@@ -351,18 +357,23 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
     const QString previousVersion = game.version;
     const QString previousUploadDate = game.uploadDate;
 
+    // The job's markers identify the payload. Unrecorded markers retain the catalog/local fallback.
+    const JobEntry* job = m_jobStore && !jobId.isEmpty() ? m_jobStore->jobById(jobId) : nullptr;
+    game.version = job && !job->expectedVersion.isEmpty()
+                       ? job->expectedVersion
+                       : preferFresherMarker(catalog.version, previousVersion);
+    game.uploadDate = job && !job->expectedUploadDate.isEmpty()
+                          ? job->expectedUploadDate
+                          : preferFresherMarker(catalog.uploadDate, previousUploadDate);
     game.id = catalog.id;
     game.title = catalog.title;
     game.coverUrl = catalog.coverUrl;
     game.sourceId = sourceId;
     game.sourceName = m_hooks.sourceNameForId(sourceId);
-    // Never wipe or downgrade local version/upload markers with empty/older catalog data.
-    game.version = preferFresherMarker(catalog.version, game.version);
     game.description = catalog.description;
     game.genres = catalog.genres;
     game.sizeLabel = catalog.sizeLabel;
     game.installKind = installKind;
-    game.uploadDate = preferFresherMarker(catalog.uploadDate, game.uploadDate);
     if (!catalog.magnetUris.isEmpty())
         game.magnetUri = catalog.magnetUris.value(0);
     game.downloadPath = savePath;

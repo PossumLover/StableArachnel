@@ -77,7 +77,8 @@ void InstallSessionService::startPluginInstall(const CatalogEntry& entry, const 
         return;
     }
 
-    m_installingEntries.insert(entry.id);
+    const quint64 generation = ++m_nextInstallGeneration;
+    m_installingEntries.insert(entry.id, generation);
     const InstallKind detectedKind = plan.analysis.kind;
     m_hooks.syncCatalogInstallKind(entry.id, detectedKind);
     ctx.installKind = detectedKind;
@@ -91,7 +92,10 @@ void InstallSessionService::startPluginInstall(const CatalogEntry& entry, const 
 
     m_pluginHost->runInstallAsync(
         plan.installerPlugin, ctx,
-        [this, entry, sourceId, savePath, kind, libId, jobId, detectedKind](const InstallResult& result) {
+        [this, entry, sourceId, savePath, kind, libId, jobId, detectedKind,
+         generation](const InstallResult& result) {
+            if (m_installingEntries.value(entry.id) != generation)
+                return;
             m_installingEntries.remove(entry.id);
             if (!result.success) {
                 const QString detail = result.error.isEmpty()
@@ -110,7 +114,8 @@ void InstallSessionService::startPluginInstall(const CatalogEntry& entry, const 
                 return;
             }
 
-            commitInstalledCatalogGame(entry, sourceId, savePath, libId, result.installPath, detectedKind);
+            commitInstalledCatalogGame(entry, sourceId, savePath, libId, result.installPath,
+                                       detectedKind, jobId);
             if (GameInstallSession* session = m_installSessions.contains(entry.id)
                                                   ? &m_installSessions[entry.id]
                                                   : nullptr) {
@@ -169,9 +174,6 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
     auto it = m_installSessions.find(entryId);
     if (it == m_installSessions.end() || !it->gameInstallDone)
         return;
-    const CatalogEntry* parent = m_hooks.findCatalogEntry(entryId);
-    if (!parent)
-        return;
     // Don't require isEntryPlayable here: job may still be settling, and Steam DLC
     // has no separate artifact - mark selected ids as soon as the game is committed.
 
@@ -180,9 +182,19 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
         if (m_hooks.isAddonInstalled(entryId, addonId))
             ++installedCount;
     }
+    const CatalogEntry* parent = nullptr;
     for (const QString& addonId : it->selectedAddonIds) {
         if (m_hooks.isAddonInstalled(entryId, addonId))
             continue;
+        if (!parent) {
+            parent = m_hooks.findCatalogEntry(entryId);
+            if (!parent) {
+                m_hooks.showNotice(QCoreApplication::translate(
+                                       "Core", "Some add-ons could not be installed: game missing from catalog"),
+                                   true);
+                break;
+            }
+        }
         const CatalogComponent* addon = m_hooks.findCatalogAddon(*parent, addonId);
         it->installStep = installedCount + 1;
         const QString stepTitle =
@@ -230,7 +242,8 @@ void InstallSessionService::completePluginDownload(const CatalogEntry& entry, co
                                                    const QString& savePath, const QString& libraryId,
                                                    const QString& artifactPath, const QString& jobId)
 {
-    commitInstalledCatalogGame(entry, sourceId, savePath, libraryId, artifactPath, entry.installKind);
+    commitInstalledCatalogGame(entry, sourceId, savePath, libraryId, artifactPath, entry.installKind,
+                               jobId);
     if (GameInstallSession* session = m_installSessions.contains(entry.id) ? &m_installSessions[entry.id]
                                                                              : nullptr) {
         session->gameInstallDone = true;

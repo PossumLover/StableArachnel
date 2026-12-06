@@ -1110,6 +1110,31 @@ private slots:
         QVERIFY(!store.jobById(direct)->torboxDownload);
         orchestrator.shutdownDownloads();
     }
+    void externalDownloadPinsCatalogMarkers()
+    {
+        transport_test::reset();
+        SettingsStore settings;
+        JobStore store;
+        store.setJobs({});
+        JobModel jobs;
+        TorrentSession torrent;
+        HttpDownloadSession http;
+        JobOrchestrator orchestrator(&settings, &store, &torrent, &http, &jobs);
+        CatalogEntry entry;
+        entry.id = QStringLiteral("version-race");
+        entry.title = QStringLiteral("Version race");
+        entry.magnetUris = {QStringLiteral("https://cdn.example/v2.zip")};
+        entry.version = QStringLiteral("2");
+        entry.uploadDate = QStringLiteral("2026-01-02");
+        const QString id = orchestrator.startCatalogDownload(entry, JobKind::Update);
+        QCOMPARE(transport_test::httpStarts, QStringList{id});
+        const JobEntry* job = store.jobById(id);
+        QVERIFY(job);
+        QCOMPARE(job->expectedVersion, entry.version);
+        QCOMPARE(job->expectedUploadDate, entry.uploadDate);
+        orchestrator.shutdownDownloads();
+    }
+
     void downloadSpeedShowsWithFrequentProgress()
     {
         transport_test::reset();

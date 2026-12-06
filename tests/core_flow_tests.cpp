@@ -6,6 +6,7 @@
 #include "launch_controller.h"
 #include "launch_resolver.h"
 #include "library_controller.h"
+#include "plugin_host.h"
 #include "proton_manager.h"
 #include "settings_store.h"
 #include "vr_service.h"
@@ -56,6 +57,11 @@ private slots:
     void clearRunning();
     void pollRunningGame();
     void downloadCompletion();
+    void cancelledInstallDoesNotCommit();
+    void ownedCompletionWithoutCatalog_data();
+    void ownedCompletionWithoutCatalog();
+    void completionUsesJobMarkers_data();
+    void completionUsesJobMarkers();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -1107,6 +1113,191 @@ void CoreFlowTests::downloadCompletion()
     QVERIFY2(incomplete >= 0 && refresh > incomplete, qPrintable(notices.join(" | ")));
     QVERIFY(controller.m_libraryStore.gameById(job.entryId));
     QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
+}
+
+void CoreFlowTests::cancelledInstallDoesNotCommit()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QString sourceId = "boundary-test";
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("install-test-XXXXXX"));
+    QVERIFY(pluginDir.isValid());
+    CoreController controller;
+    const QString pluginLibrary = QStringLiteral(CORE_FLOW_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id":"boundary-test","name":"Boundary Test","library":"core_flow_test_plugin","apiVersion":4})") > 0);
+    manifest.close();
+    controller.m_pluginHost->scan();
+    QVERIFY2(controller.m_pluginHost->hasPlugin(sourceId),
+             qPrintable(controller.m_pluginHost->lastLoadRejectReason()));
+
+    JobEntry job;
+    job.id = "cancelled-install";
+    job.entryId = "cancel-install-game";
+    job.sourceId = sourceId;
+    job.title = "Cancelled install fixture";
+    job.libraryId = "test-library";
+    job.status = "completed";
+    controller.m_settings.storageLibraries()->setLibraries(
+        {{job.libraryId, "Test", files.filePath("library"), true}});
+    const QString installPath = controller.m_settings.gameDirFor(job.libraryId, job.entryId);
+    QVERIFY(QDir().mkpath(installPath));
+    const QDir downloads(controller.m_settings.resolvedDownloadsRoot(job.libraryId));
+    QVERIFY(QDir().mkpath(downloads.absolutePath()));
+    QFile cancelledPayload(downloads.filePath("cancelled.zip"));
+    QVERIFY(cancelledPayload.open(QIODevice::WriteOnly));
+    cancelledPayload.close();
+    const QString retryPath = downloads.filePath("retry.zip");
+    QFile retryPayload(retryPath);
+    QVERIFY(retryPayload.open(QIODevice::WriteOnly));
+    retryPayload.close();
+
+    const auto start = [&](const QString& path) {
+        job.savePath = path;
+        controller.m_jobStore.upsertJob(job);
+        controller.m_jobs.setJobs({job});
+        controller.m_installSessionService->beginInstallSession(job.entryId, job.id, sourceId, {});
+        emit controller.m_jobOrchestrator->downloadCompleted(
+            job.id, job.entryId, sourceId, path, job.kind, job.libraryId);
+    };
+    start(cancelledPayload.fileName());
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->status, QStringLiteral("installing"));
+    // The worker finishes, but its callback stays queued while cancellation and retry run.
+    controller.m_pluginHost->waitForInFlightPluginWorkers();
+    controller.cancelJob(job.id);
+    QVERIFY(!controller.m_jobStore.jobById(job.id));
+    job.id = "retry-install";
+    start(retryPath);
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->status, QStringLiteral("installing"));
+    controller.m_pluginHost->waitForInFlightPluginWorkers();
+    QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+    QThreadPool::globalInstance()->waitForDone();
+
+    QVERIFY2(cancelledPayload.exists(), "The cancelled callback cleaned up its payload");
+    QVERIFY(!retryPayload.exists());
+    const LibraryGame* game = controller.m_libraryStore.gameById(job.entryId);
+    QVERIFY(game);
+    QCOMPARE(game->installPath, installPath);
+    QVERIFY(hasInstallMarker(installPath));
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->status, QStringLiteral("completed"));
+}
+
+void CoreFlowTests::ownedCompletionWithoutCatalog_data()
+{
+    QTest::addColumn<QStringList>("selectedAddons");
+    QTest::newRow("base game only") << QStringList{};
+    QTest::newRow("add-on pending") << QStringList{"missing-addon"};
+}
+
+void CoreFlowTests::ownedCompletionWithoutCatalog()
+{
+    QFETCH(QStringList, selectedAddons);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    QStringList notices;
+    CoreController controller;
+    JobEntry job;
+    job.id = "missing-catalog-job";
+    job.entryId = "missing-catalog-game";
+    job.sourceId = "missing-catalog-source";
+    job.title = "Missing catalog fixture";
+    job.status = "completed";
+    job.pluginDownload = true;
+    controller.m_jobStore.upsertJob(job);
+    controller.m_jobs.setJobs({job});
+    controller.m_installSessionService->beginInstallSession(
+        job.entryId, job.id, job.sourceId, selectedAddons);
+    connect(&controller, &CoreController::userNoticeChanged, this,
+            [&] { notices.append(controller.userNotice()); });
+    const auto finish = [&] {
+        emit controller.m_jobOrchestrator->downloadCompleted(
+            job.id, job.entryId, job.sourceId, install.path(), job.kind, job.libraryId);
+    };
+    finish();
+
+    const LibraryGame* game = controller.m_libraryStore.gameById(job.entryId);
+    QVERIFY(game);
+    QCOMPARE(game->installPath, install.path());
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->status, QStringLiteral("completed"));
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
+    QCOMPARE(notices.contains(QStringLiteral("Some add-ons could not be installed: game missing from catalog")),
+             !selectedAddons.isEmpty());
+    QVERIFY(game->components.isEmpty());
+
+    // A later completion without a new session must not inherit the old selection.
+    CatalogEntry entry;
+    entry.id = job.entryId;
+    CatalogComponent addon;
+    addon.id = "missing-addon";
+    entry.addons = {addon};
+    controller.m_catalogCache = {entry};
+    controller.m_catalogIdToCacheIndex.insert(entry.id, 0);
+    finish();
+    QVERIFY(controller.m_libraryStore.gameById(job.entryId)->components.isEmpty());
+}
+
+void CoreFlowTests::completionUsesJobMarkers_data()
+{
+    QTest::addColumn<bool>("owned");
+    QTest::addColumn<QString>("version");
+    QTest::addColumn<QString>("uploadDate");
+    QTest::newRow("owned both markers") << true << QString("2") << QString("2026-01-02");
+    QTest::newRow("external both markers") << false << QString("2") << QString("2026-01-02");
+    QTest::newRow("version only") << true << QString("2") << QString();
+    QTest::newRow("upload date only") << true << QString() << QString("2026-01-02");
+}
+
+void CoreFlowTests::completionUsesJobMarkers()
+{
+    QFETCH(bool, owned);
+    QFETCH(QString, version);
+    QFETCH(QString, uploadDate);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    CoreController controller;
+    JobEntry job;
+    job.id = "version-race-job";
+    job.entryId = "version-race-game";
+    job.sourceId = "version-race-source";
+    job.title = "Version race fixture";
+    job.status = "completed";
+    job.kind = JobKind::Update;
+    job.pluginDownload = owned;
+    job.expectedVersion = version;
+    job.expectedUploadDate = uploadDate;
+    controller.m_jobStore.upsertJob(job);
+    controller.m_jobs.setJobs({job});
+
+    LibraryGame previous;
+    previous.id = job.entryId;
+    previous.installPath = install.path();
+    previous.version = "1";
+    previous.uploadDate = "2026-01-01";
+    controller.m_libraryStore.upsertGame(previous);
+
+    CatalogEntry catalog;
+    catalog.id = job.entryId;
+    catalog.title = job.title;
+    catalog.version = "3";
+    catalog.uploadDate = "2026-01-03";
+    controller.m_catalogCache = {catalog};
+    controller.m_catalogIdToCacheIndex.insert(catalog.id, 0);
+    const QString artifact = install.filePath("payload");
+    QFile payload(artifact);
+    QVERIFY(payload.open(QIODevice::WriteOnly));
+    payload.close();
+    emit controller.m_jobOrchestrator->downloadCompleted(
+        job.id, job.entryId, job.sourceId, owned ? install.path() : artifact, job.kind, job.libraryId);
+
+    const LibraryGame* game = controller.m_libraryStore.gameById(job.entryId);
+    QVERIFY(game);
+    QCOMPARE(game->version, version.isEmpty() ? catalog.version : version);
+    QCOMPARE(game->uploadDate, uploadDate.isEmpty() ? catalog.uploadDate : uploadDate);
+    QVERIFY(game->hasUpdate);
 }
 
 int main(int argc, char* argv[])

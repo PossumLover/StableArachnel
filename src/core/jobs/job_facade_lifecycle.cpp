@@ -84,10 +84,10 @@ void CoreController::advanceInstallSession(const QString& entryId)
 void CoreController::commitInstalledCatalogGame(const CatalogEntry& entryHint,
                                                 const QString& sourceId, const QString& savePath,
                                                 const QString& libraryId, const QString& installPath,
-                                                InstallKind installKind)
+                                                InstallKind installKind, const QString& jobId)
 {
     m_installSessionService->commitInstalledCatalogGame(entryHint, sourceId, savePath, libraryId,
-                                                        installPath, installKind);
+                                                        installPath, installKind, jobId);
 }
 
 void CoreController::markCatalogAddonInstalled(const QString& parentEntryId,
@@ -234,14 +234,11 @@ std::optional<CatalogEntry> CoreController::resolveCatalogEntry(const QString& e
 
     if (const CatalogEntry* cached = findCatalogEntry(entryId)) {
         CatalogEntry entry = *cached;
-        // Job expected markers win when fresher / when cache omitted them (Steam updates).
+        // The job's expected markers describe its payload, even if the catalog has moved on.
         if (jobHint) {
-            if (!jobHint->expectedVersion.isEmpty()
-                && (entry.version.isEmpty() || jobHint->expectedVersion > entry.version))
+            if (!jobHint->expectedVersion.isEmpty())
                 entry.version = jobHint->expectedVersion;
-            if (!jobHint->expectedUploadDate.isEmpty()
-                && (entry.uploadDate.isEmpty()
-                    || jobHint->expectedUploadDate > entry.uploadDate))
+            if (!jobHint->expectedUploadDate.isEmpty())
                 entry.uploadDate = jobHint->expectedUploadDate;
             if (entry.steamAppId.isEmpty() && !jobHint->expectedSteamAppId.isEmpty())
                 entry.steamAppId = jobHint->expectedSteamAppId;

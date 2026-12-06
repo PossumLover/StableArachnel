@@ -216,7 +216,8 @@ QString JobOrchestrator::createJob(const QString& title, JobKind kind, const QSt
                                      const QString& sourceId, const QString& downloadUri,
                                      const QString& saveSubdir, const QString& coverUrl,
                                      const QString& libraryId, const QString& parentEntryId,
-                                     bool httpDownload, const QString& referer)
+                                     bool httpDownload, const QString& referer,
+                                     const CatalogEntry* expectedEntry)
 {
     const QString jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const QString downloadsRoot = m_settings->resolvedDownloadsRoot(libraryId);
@@ -239,6 +240,10 @@ QString JobOrchestrator::createJob(const QString& title, JobKind kind, const QSt
     job.parentEntryId = parentEntryId;
     job.referer = referer;
     job.httpDownload = httpDownload;
+    if (expectedEntry) {
+        job.expectedVersion = expectedEntry->version;
+        job.expectedUploadDate = expectedEntry->uploadDate;
+    }
     job.torboxDownload = !httpDownload && m_settings->torboxEnabled()
         && (downloadUri.startsWith(QStringLiteral("magnet:"), Qt::CaseInsensitive)
             || downloadUri.startsWith(QStringLiteral("hydra:")));
@@ -429,7 +434,7 @@ QString JobOrchestrator::startCatalogDownload(const CatalogEntry& entry, JobKind
     const bool http = uri.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
                       || uri.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive);
     return createJob(title, kind, entry.id, entry.sourceId, uri, saveSubdir, entry.coverUrl, libId,
-                     {}, http);
+                     {}, http, {}, &entry);
 }
 
 QString JobOrchestrator::startPluginOwnedDownload(const CatalogEntry& entry, JobKind kind,

@@ -312,6 +312,12 @@ if(TARGET Qt6::Test)
     enable_testing()
     add_executable(core_flow_tests tests/core_flow_tests.cpp)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
+    add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)
+    target_include_directories(core_flow_test_plugin PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
+    target_link_libraries(core_flow_test_plugin PRIVATE Qt6::Core)
+    target_compile_definitions(core_flow_tests PRIVATE
+        CORE_FLOW_TEST_PLUGIN="$<TARGET_FILE:core_flow_test_plugin>")
+    add_dependencies(core_flow_tests core_flow_test_plugin)
     arachnel_copy_libtorrent_runtime(core_flow_tests)
     add_test(NAME core_flow_tests COMMAND core_flow_tests)
 

@@ -874,7 +874,7 @@ void CoreController::completeExternalDownload(const CatalogEntry& entry, const Q
     // Treat it like a fresh install with no installer - offer a manual install.
     if (artifactLandedInGame(artifactPath, installPath)) {
         commitInstalledCatalogGame(entry, sourceId, artifactPath, libraryId, installPath,
-                                   entry.installKind);
+                                   entry.installKind, jobId);
         return;
     }
 

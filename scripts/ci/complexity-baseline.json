@@ -19,7 +19,7 @@
  "src/core/install/online_fix_package.cpp::arachnel::core::importOnlineFixPackage( const QString & installPath , const QString & steamAppId , const QString & packagePath)": 39,
  "src/core/install/unsteam_overlay.cpp::arachnel::core::installUnsteamOverlay( const QString & installPath , const QString & executablePath , const QString & realAppId , const QString & playerName , UnsteamMethod method , QString * error)": 34,
  "src/core/jobs/http_download_session.cpp::arachnel::core::HttpDownloadSession::addJob( const QString & jobId , const QString & url , const QString & referer , const QString & saveDirectory)": 29,
- "src/core/jobs/job_facade_lifecycle.cpp::arachnel::core::CoreController::resolveCatalogEntry( const QString & entryId , const QString & sourceId , const JobEntry * jobHint) const": 38,
+ "src/core/jobs/job_facade_lifecycle.cpp::arachnel::core::CoreController::resolveCatalogEntry( const QString & entryId , const QString & sourceId , const JobEntry * jobHint) const": 34,
  "src/core/jobs/job_model.cpp::arachnel::core::JobModel::data( const QModelIndex & index , int role) const": 27,
  "src/core/jobs/job_orchestrator.cpp::arachnel::core::JobOrchestrator::restoreJobs()": 27,
  "src/core/jobs/job_orchestrator_progress.cpp::arachnel::core::JobOrchestrator::reportPluginProgress( const QString & jobId , const OwnedDownloadProgress & progress)": 48,

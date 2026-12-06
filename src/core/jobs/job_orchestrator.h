@@ -75,7 +75,7 @@ private:
                       const QString& sourceId, const QString& downloadUri, const QString& saveSubdir,
                       const QString& coverUrl, const QString& libraryId,
                       const QString& parentEntryId = {}, bool httpDownload = false,
-                      const QString& referer = {});
+                      const QString& referer = {}, const CatalogEntry* expectedEntry = nullptr);
     void startTorrent(const JobEntry& job);
     void startHttp(const JobEntry& job);
     void startDownload(const JobEntry& job);

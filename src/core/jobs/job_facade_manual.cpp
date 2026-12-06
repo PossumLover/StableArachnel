@@ -265,7 +265,7 @@ void CoreController::confirmManualInstall(const QString& jobId)
 
     const InstallKind kind = detectInstallKindForEntry(job->sourceId, job->savePath);
     commitInstalledCatalogGame(*entry, job->sourceId, job->savePath, job->libraryId, installFolder,
-                               kind);
+                               kind, jobId);
     setGameExecutableOverride(job->entryId, executable);
     m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"),
                                    QCoreApplication::translate("Core", "Installed"));

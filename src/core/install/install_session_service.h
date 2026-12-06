@@ -70,7 +70,8 @@ public:
                                 const QString& artifactPath, const QString& jobId);
     void commitInstalledCatalogGame(const CatalogEntry& entryHint, const QString& sourceId,
                                     const QString& savePath, const QString& libraryId,
-                                    const QString& installPath, InstallKind installKind);
+                                    const QString& installPath, InstallKind installKind,
+                                    const QString& jobId = {});
     void cancelEntry(const QString& entryId);
 
 private:
@@ -103,7 +104,8 @@ private:
     ProtonManager* m_protonManager = nullptr;
     SteamlessService* m_steamless = nullptr;
     Hooks m_hooks;
-    QSet<QString> m_installingEntries;
+    quint64 m_nextInstallGeneration = 0;
+    QHash<QString, quint64> m_installingEntries;
     QSet<QString> m_installingAddons;
     QHash<QString, QStringList> m_installSelectedAddons;
     QHash<QString, GameInstallSession> m_installSessions;

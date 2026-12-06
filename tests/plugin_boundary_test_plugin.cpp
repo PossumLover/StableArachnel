@@ -69,7 +69,12 @@ public:
     QVector<CatalogEntry> search(const QString&) const override { return {literalEntry()}; }
     std::optional<CatalogEntry> entryById(const QString&) const override { return literalEntry(); }
 
-    InstallResult installFromDownload(const InstallContext&) const override { return result(); }
+    InstallResult installFromDownload(const InstallContext& ctx) const override
+    {
+        InstallResult installed = result();
+        installed.installPath = ctx.targetPath;
+        return installed;
+    }
     InstallResult installAddonFromDownload(const AddonInstallContext&) const override
     {
         return result();
