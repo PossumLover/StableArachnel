@@ -3901,9 +3901,21 @@
         <source>Show all (%1)</source>
         <translation>Показать все (%1)</translation>
     </message>
-    <message>
-        <source>%1 achievements</source>
-        <translation>Достижений: %1</translation>
+    <message numerus="yes">
+        <source>%n achievement(s)</source>
+        <translation>
+            <numerusform>%n достижение</numerusform>
+            <numerusform>%n достижения</numerusform>
+            <numerusform>%n достижений</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n hidden achievement(s)</source>
+        <translation>
+            <numerusform>%n скрытое достижение</numerusform>
+            <numerusform>%n скрытых достижения</numerusform>
+            <numerusform>%n скрытых достижений</numerusform>
+        </translation>
     </message>
     <message>
         <source>No supported achievement save was found.</source>

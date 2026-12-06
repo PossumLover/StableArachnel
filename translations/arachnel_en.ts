@@ -3898,9 +3898,19 @@
         <source>Show all (%1)</source>
         <translation>Show all (%1)</translation>
     </message>
-    <message>
-        <source>%1 achievements</source>
-        <translation>%1 achievements</translation>
+    <message numerus="yes">
+        <source>%n achievement(s)</source>
+        <translation>
+            <numerusform>%n achievement</numerusform>
+            <numerusform>%n achievements</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n hidden achievement(s)</source>
+        <translation>
+            <numerusform>%n hidden achievement</numerusform>
+            <numerusform>%n hidden achievements</numerusform>
+        </translation>
     </message>
     <message>
         <source>No supported achievement save was found.</source>

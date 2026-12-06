@@ -720,7 +720,7 @@ private slots:
         QTemporaryDir dir;
         FakeNetwork network;
         network.handler = [](const auto&, const auto&) {
-            const QJsonObject achievement{{"name", "FirstUnlock"}, {"displayName", "First step"},
+            const QJsonObject achievement{{"name", "FirstUnlock"}, {"displayName", "First step"}, {"hidden", true},
                 {"icon", "https://icons.example/color"}, {"icongray", "https://icons.example/gray"}};
             return Response{QJsonDocument(QJsonArray{achievement}).toJson()};
         };
@@ -741,15 +741,17 @@ private slots:
         QTRY_VERIFY(!service.info(QStringLiteral("game")).value(QStringLiteral("loading")).toBool());
         QCOMPARE(service.info(QStringLiteral("game")).value(QStringLiteral("unlocked")).toInt(), 0);
         QVERIFY(!service.info(QStringLiteral("game")).value(QStringLiteral("localFileFound")).toBool());
-        QCOMPARE(service.info(QStringLiteral("game")).value(QStringLiteral("rows")).toList().first()
-                     .toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("https://icons.example/color"));
+        const auto locked = service.info(QStringLiteral("game")).value(QStringLiteral("rows")).toList().first().toMap();
+        QCOMPARE(locked.value(QStringLiteral("icon")).toString(), QStringLiteral("https://icons.example/color"));
+        QCOMPARE(locked.value(QStringLiteral("hidden")), QVariant(true));
         write(QStringLiteral("/steam_settings/123/achievements.json"));
         service.refresh(QStringLiteral("game"), QStringLiteral("123"), QStringLiteral("en"), locations, false, true);
         const auto info = service.info(QStringLiteral("game"));
         QVERIFY(info.value(QStringLiteral("localFileFound")).toBool());
         QCOMPARE(info.value(QStringLiteral("unlocked")).toInt(), 1);
-        QCOMPARE(info.value(QStringLiteral("rows")).toList().first().toMap()
-            .value(QStringLiteral("unlockedAt")).toLongLong(), 1700000000000LL);
+        const auto unlocked = info.value(QStringLiteral("rows")).toList().first().toMap();
+        QCOMPARE(unlocked.value(QStringLiteral("hidden")), QVariant(false));
+        QCOMPARE(unlocked.value(QStringLiteral("unlockedAt")).toLongLong(), 1700000000000LL);
         QCOMPARE(notifications.count(), 1);
         QCOMPARE(notifications.first().last().toString(), QStringLiteral("First step"));
         QCOMPARE(network.requests.size(), 1);

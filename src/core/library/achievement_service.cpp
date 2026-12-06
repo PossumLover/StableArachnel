@@ -182,6 +182,7 @@ QVariantMap AchievementService::info(const QString& gameId) const
         const QString icon = object.value(!state.localFileFound || unlocked
             ? QStringLiteral("icon") : QStringLiteral("icongray")).toString();
         rows.append(QVariantMap{{QStringLiteral("name"), name},
+            {QStringLiteral("hidden"), hidden},
             {QStringLiteral("title"), hidden ? QCoreApplication::translate("Core", "Hidden achievement")
                 : object.value(QStringLiteral("displayName")).toString(name)},
             {QStringLiteral("description"), hidden ? QString() : object.value(QStringLiteral("description")).toString()},

@@ -14,8 +14,10 @@ MD.Pane {
     readonly property bool progressKnown: info.localFileFound ?? false
     onProgressKnownChanged: { if (!progressKnown) filterIndex = 0 }
     property string search: ""
-    readonly property bool searchable: rows.length > 5
-    readonly property var filteredRows: !searchable ? rows : rows.filter(row =>
+    readonly property var visibleRows: rows.filter(row => !row.hidden)
+    readonly property int hiddenCount: rows.length - visibleRows.length
+    readonly property bool searchable: visibleRows.length > 5
+    readonly property var filteredRows: !searchable ? visibleRows : visibleRows.filter(row =>
         (filterIndex === 0 || (filterIndex === 1 ? row.unlocked : !row.unlocked))
         && (row.title + " " + row.description).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     readonly property var info: {
@@ -61,7 +63,7 @@ MD.Pane {
                 visible: root.rows.length > 0
                 objectName: "achievementProgress"
                 text: root.progressKnown ? qsTr("%1/%2 unlocked").arg(root.info.unlocked ?? 0).arg(root.info.total ?? 0)
-                                         : qsTr("%1 achievements").arg(root.rows.length)
+                                         : qsTr("%n achievement(s)", "", root.rows.length)
                 typescale: MD.Token.typescale.body_medium
             }
             MD.Button {
@@ -146,7 +148,7 @@ MD.Pane {
         }
         MD.Label {
             Layout.fillWidth: true
-            visible: root.rows.length > 0 && root.filteredRows.length === 0
+            visible: root.visibleRows.length > 0 && root.filteredRows.length === 0
             text: qsTr("No achievements match your search or filter.")
             typescale: MD.Token.typescale.body_small
             color: MD.Token.color.on_surface_variant
@@ -215,6 +217,22 @@ MD.Pane {
             text: root.expanded ? qsTr("Show less") : qsTr("Show all (%1)").arg(root.filteredRows.length)
             mdState.type: MD.Enum.BtText
             onClicked: root.expanded = !root.expanded
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignLeft
+            visible: root.hiddenCount > 0 && (!root.searchable || root.filterIndex !== 1)
+            spacing: MD.Token.spacing.small
+            MD.Icon {
+                name: MD.Token.icon.lock
+                size: 16
+                color: MD.Token.color.on_surface_variant
+            }
+            MD.Label {
+                objectName: "hiddenAchievements"
+                text: qsTr("%n hidden achievement(s)", "", root.hiddenCount)
+                typescale: MD.Token.typescale.body_small
+                color: MD.Token.color.on_surface_variant
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ endif()
 set(ENV{QT_QPA_PLATFORM} "offscreen")
 set(ENV{QSG_RHI_BACKEND} "software")
 execute_process(COMMAND "${runner}" -input "${test_dir}"
+    -translation "${SPROUT_BUILD_DIR}/arachnel_en.qm"
     -import "${SPROUT_BUILD_DIR}/qml_modules" -import "${test_dir}"
     -o "${test_dir}/results.txt,txt" RESULT_VARIABLE result)
 if(EXISTS "${test_dir}/results.txt")
