@@ -37,11 +37,19 @@ void CoreFlowTests::detectVrGameMetadata()
     };
     QCOMPARE(detect({}, "Game VR", {}).vrMode, VrMode::NotVr);
     const auto explicitLaunch = detect({}, {}, {}, {}, {}, {" /VRMODE=foo "});
-    QCOMPARE(explicitLaunch.vrMode, VrMode::NotVr);
-    QCOMPARE(explicitLaunch.runtime, VrRuntimeKind::None);
+    // Asking for VR at launch gives the game a VR mode and a runtime.
+    QCOMPARE(explicitLaunch.vrMode, VrMode::VrOptional);
+    QCOMPARE(explicitLaunch.runtime, VrRuntimeKind::OpenVR);
     QVERIFY(explicitLaunch.isCurrentLaunchVr);
     QCOMPARE(explicitLaunch.suggestedArgs, QStringList{"-vr"});
-    QVERIFY(detect({}, {}, {}, "Dvr.exe").isCurrentLaunchVr);
+    // A lowercase "vr" ending is part of a word, not a VR build.
+    const auto dvr = detect({}, {}, {}, "Dvr.exe");
+    QVERIFY(!dvr.isCurrentLaunchVr);
+    QCOMPARE(dvr.vrMode, VrMode::NotVr);
+    const auto vrBuild = detect({}, {}, {}, "GameVR.exe");
+    QVERIFY(vrBuild.isCurrentLaunchVr);
+    QCOMPARE(vrBuild.vrMode, VrMode::VrOptional);
+    QVERIFY(detect({}, {}, {}, "Game_vr.exe").isCurrentLaunchVr);
 
     GameLaunchOption desktop;
     desktop.id = "desktop";
@@ -68,8 +76,10 @@ void CoreFlowTests::detectVrGameFiles_data()
     QTest::addColumn<QString>("library");
     QTest::addColumn<bool>("hasLibraries");
     QTest::addColumn<QStringList>("args");
+    // Every row launches with -vr, so even a game with no VR files gets a VR mode;
+    // what this row checks is that neither file is picked up.
     QTest::newRow("ignored paths") << QStringList{"Saved/GameVR.exe", "a/b/c/d/e/f/g/openxr.dll"}
-        << VrMode::NotVr << VrRuntimeKind::None << QString() << false << QStringList{"-vr"};
+        << VrMode::VrOptional << VrRuntimeKind::OpenVR << QString() << false << QStringList{"-vr"};
     QTest::newRow("both executables") << QStringList{"Game.exe", "GameVR.exe"}
         << VrMode::VrOptional << VrRuntimeKind::OpenVR << QString() << false << QStringList{"-vr"};
     QTest::newRow("unadvertised OpenVR") << QStringList{"openvr_api.dll"}
@@ -246,9 +256,9 @@ void CoreFlowTests::commitInstallRefreshesExistingGame_data()
     QTest::addColumn<QString>("discovered");
     QTest::addColumn<QString>("expectedOverride");
     QTest::addColumn<bool>("lookup");
-    QTest::newRow("keeps missing forward-slash override")
+    QTest::newRow("missing override is found again")
         << QString("game") << QString("game/missing.exe") << QString("game") << QString("game")
-        << QString("game/found.exe") << QString("game/missing.exe") << false;
+        << QString("game/found.exe") << QString("game/found.exe") << true;
     QTest::newRow("changed install reprobes override")
         << QString("old") << QString("game/missing.exe") << QString("game") << QString("outside.zip")
         << QString("game/found.exe") << QString("game/found.exe") << true;

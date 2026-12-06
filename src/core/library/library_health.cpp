@@ -255,6 +255,8 @@ InventoryScan scanInventory(const QDir& root, const QJsonValue& depots, const QS
             const qint64 expected = entry.value(QStringLiteral("size")).toInteger(-1);
             if (!scan.wrongSize && expected >= 0 && sizesLeft > 0) {
                 --sizesLeft;
+                // A listed file that is absent is not reported: the inventory keeps
+                // depots the user deselected (DLC) and files Online Fix removes on purpose.
                 const QFileInfo actual(root.filePath(path));
                 scan.wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected
                     && !hasSteamStubBackup(actual.filePath(), expected);

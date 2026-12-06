@@ -123,6 +123,8 @@ private slots:
         QVERIFY(stale.value(QStringLiteral("minimum")).toBool());
     }
 
+    // Missing files are not issues: the inventory also lists deselected DLC depots
+    // and overlay DLLs Online Fix deletes.
     void inventoryIgnoresTopLevelPaksAndMissingFiles()
     {
         QTemporaryDir root;

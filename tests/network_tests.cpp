@@ -596,10 +596,10 @@ private slots:
 
         filters.setSizeFilter(4);
         filters.applyFilter({});
-        QTRY_COMPARE(model.count(), 3); // Unknown size passes even the largest size filter.
+        QTRY_COMPARE(model.count(), 0); // No entry has a known size, so none fits a size range.
         filters.setHiddenSourceIds({QStringLiteral("first"), QStringLiteral("second")});
-        QTRY_COMPARE(model.count(), 0);
-        QCOMPARE(filters.genreCounts().value(QString()).toInt(), 0);
+        QTRY_COMPARE(filters.genreCounts().value(QString()).toInt(), 0);
+        QCOMPARE(model.count(), 0);
 
         filters.clearFilters();
         QTRY_COMPARE(model.count(), 3);

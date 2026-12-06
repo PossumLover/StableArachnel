@@ -42,9 +42,10 @@ private slots:
         QTest::addColumn<QByteArray>("manifestData");
         QTest::addColumn<bool>("invalidLibrary");
         QTest::addColumn<QString>("reason");
-        QTest::newRow("invalid JSON") << QByteArray("{") << false << QString();
+        QTest::newRow("invalid JSON") << QByteArray("{") << false << QString("is not valid JSON");
+        QTest::newRow("not an object") << QByteArray("[]") << false << QString("must hold a JSON object");
         QTest::newRow("missing library field") << QByteArray(R"({"id":"fixture","apiVersion":4})")
-            << false << QString();
+            << false << QString("needs both \"id\" and \"library\"");
         QTest::newRow("default API") << QByteArray(R"({"id":"fixture","library":"fixture"})")
             << false << QString("plugin=1");
         QTest::newRow("API too new") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":999})")
@@ -56,7 +57,7 @@ private slots:
         QTest::newRow("app too new") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4,"maxArachnel":"1.0.0"})")
             << false << QString("only supports Sprout up to 1.0.0");
         QTest::newRow("library absent") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4})")
-            << false << QString();
+            << false << QString("has no fixture library");
         QTest::newRow("library cannot load") << QByteArray(R"({"id":"fixture","library":"fixture","apiVersion":4})")
             << true << QString("Could not load fixture:");
     }

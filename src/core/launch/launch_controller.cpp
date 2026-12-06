@@ -1108,10 +1108,14 @@ void LaunchController::startSteamIfFixNeedsIt(const LibraryGame& game, const Lau
 
 void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info)
 {
+    // Judge the executable and arguments the launch will really use, as the Steam
+    // shortcut does: an override wins over the plugin's executable, and global
+    // launch arguments count as much as the game's own.
     const VrGameDetection vrDetection =
-        detectVrGame(game.installPath, info.executable, game.genres, game.title,
+        detectVrGame(game.installPath, chooseLaunchExecutable(info, game), game.genres, game.title,
                      availableLaunchOptions(game.id), game.selectedLaunchOptionId,
-                     info.arguments + parseLaunchOptions(game.launchArgs).arguments);
+                     info.arguments + parseLaunchOptions(game.launchArgs).arguments
+                         + parseLaunchOptions(m_settings->globalLaunchArgs()).arguments);
     if (vrDetection.vrMode == VrMode::VrOptional && !vrDetection.isCurrentLaunchVr) {
         logLine(QCoreApplication::translate("Core", "Hybrid VR/Desktop game detected - launching in 2D Desktop mode"));
         return;
@@ -1133,7 +1137,8 @@ void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& in
                 "Could not start SteamVR automatically. Make sure SteamVR is installed and running."));
         }
     }
-    if (addVrArguments(info, game.launchArgs, vrDetection.suggestedArgs)) {
+    const QString userArgs = game.launchArgs + QLatin1Char(' ') + m_settings->globalLaunchArgs();
+    if (addVrArguments(info, userArgs, vrDetection.suggestedArgs)) {
         logLine(QCoreApplication::translate("Core", "Applied VR launch arguments: %1")
                     .arg(vrDetection.suggestedArgs.join(QLatin1Char(' '))));
     }

@@ -381,7 +381,18 @@ bool PluginHost::loadPluginDir(const QString& dirPath)
     if (!manifestFile.open(QIODevice::ReadOnly))
         return false;
 
-    const QJsonObject manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(manifestFile.readAll(), &parseError);
+    if (!document.isObject()) {
+        const QString path = QDir::toNativeSeparators(manifestPath);
+        setLoadRejectReason(
+            parseError.error == QJsonParseError::NoError
+                ? QCoreApplication::translate("Core", "%1 must hold a JSON object").arg(path)
+                : QCoreApplication::translate("Core", "%1 is not valid JSON: %2")
+                      .arg(path, parseError.errorString()));
+        return false;
+    }
+    const QJsonObject manifest = document.object();
     const QString id = manifest.value(QStringLiteral("id")).toString();
     const QString libraryBase = manifest.value(QStringLiteral("library")).toString();
     const int apiVersion = manifest.value(QStringLiteral("apiVersion")).toInt(1);
@@ -396,8 +407,12 @@ bool PluginHost::PluginLoad::run()
         return false;
 
     libraryPath = resolveLibraryFile(dirPath, libraryBase);
-    if (libraryPath.isEmpty())
+    if (libraryPath.isEmpty()) {
+        host.setLoadRejectReason(QCoreApplication::translate("Core", "%1 has no %2 library in %3")
+                                     .arg(displayName, libraryBase,
+                                          QDir::toNativeSeparators(dirPath)));
         return false;
+    }
 
     loaded = new LoadedPlugin();
     loaded->rootPath = dirPath;
@@ -436,8 +451,12 @@ bool PluginHost::PluginLoad::run()
 
 bool PluginHost::PluginLoad::validateManifest()
 {
-    if (id.isEmpty() || libraryBase.isEmpty())
+    if (id.isEmpty() || libraryBase.isEmpty()) {
+        host.setLoadRejectReason(QCoreApplication::translate(
+            "Core", "%1/plugin.json needs both \"id\" and \"library\"")
+                                     .arg(QDir::toNativeSeparators(dirPath)));
         return false;
+    }
     if (apiVersion < ARACHNEL_PLUGIN_API_VERSION_MIN || apiVersion > ARACHNEL_PLUGIN_API_VERSION) {
         host.setLoadRejectReason(QCoreApplication::translate(
             "Core",

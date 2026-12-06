@@ -90,7 +90,10 @@ bool CatalogFilterService::rowMatches(const CatalogFilterRow& row, const FilterS
         }
     }
 
-    if (snap.sizeFilter > 0 && row.sizeBytes > 0) {
+    if (snap.sizeFilter > 0) {
+        // An entry with no known size cannot be said to fit any size range.
+        if (row.sizeBytes <= 0)
+            return false;
         constexpr qint64 kGb = 1024LL * 1024 * 1024;
         switch (snap.sizeFilter) {
         case 1:

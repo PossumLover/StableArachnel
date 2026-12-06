@@ -50,12 +50,14 @@ bool hasExplicitVrArgument(const QStringList& args)
     return false;
 }
 
+// A VR build is named like GameVR, Game_VR, Game-VR or Game_VR_Win64. A plain
+// lowercase "vr" ending is not enough: it also matches names such as Dvr.exe.
 bool isVrExecutableStem(const QString& stem)
 {
     const QString lower = stem.toLower();
     return lower.endsWith(QStringLiteral("_vr")) || lower.endsWith(QStringLiteral("-vr"))
         || lower == QStringLiteral("vr") || lower == QStringLiteral("hlvr")
-        || lower.contains(QStringLiteral("_vr_")) || lower.endsWith(QStringLiteral("vr"));
+        || lower.contains(QStringLiteral("_vr_")) || stem.endsWith(QStringLiteral("VR"));
 }
 
 } // namespace
@@ -359,7 +361,7 @@ struct ScannedExecutables {
 void inspectVrFile(const QFileInfo& fi, VrGameDetection& detection, ScannedExecutables& executables)
 {
     const QString fileName = fi.fileName().toLower();
-    const QString stem = fi.completeBaseName().toLower();
+    const QString stem = fi.completeBaseName();
     if (fileName.endsWith(QStringLiteral(".exe"))) {
         if (isVrExecutableStem(stem))
             executables.vr.append(fi.absoluteFilePath());
@@ -453,8 +455,7 @@ void setCurrentVrLaunch(bool explicitVrInArgs, const QString& executablePath,
     if (explicitVrInArgs) {
         detection.isCurrentLaunchVr = true;
     } else if (!executablePath.isEmpty()) {
-        const QString stem = QFileInfo(executablePath).completeBaseName().toLower();
-        const bool exeIsVr = isVrExecutableStem(stem);
+        const bool exeIsVr = isVrExecutableStem(QFileInfo(executablePath).completeBaseName());
 
         if (exeIsVr) {
             detection.isCurrentLaunchVr = true;
@@ -514,6 +515,13 @@ VrGameDetection detectVrGame(const QString& installPath, const QString& executab
     const auto executables = scanVrInstall(installPath, detection);
     setVrMode(metadata, executables, detection);
     setCurrentVrLaunch(explicitVrInArgs, executablePath, options, selectedOptionId, detection);
+    if (detection.isCurrentLaunchVr && detection.vrMode == VrMode::NotVr) {
+        // The launch asks for VR (its arguments or a VR executable), so the game has a VR
+        // mode even though nothing else showed it.
+        detection.vrMode = VrMode::VrOptional;
+        if (detection.runtime == VrRuntimeKind::None)
+            detection.runtime = VrRuntimeKind::OpenVR;
+    }
     setSuggestedVrArgs(detection);
     return detection;
 }

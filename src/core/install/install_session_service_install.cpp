@@ -212,7 +212,8 @@ void InstallSessionService::updateInstallLocation(LibraryGame& game, const QStri
     const QString previousInstall = game.installPath;
     game.installPath = installPath;
     QString override = game.executableOverride.trimmed();
-    if (override.contains(QLatin1Char('\\'))) {
+    if (!override.isEmpty()) {
+        // An override that no longer exists would launch nothing; drop it so it is found again.
         override.replace(QLatin1Char('\\'), QLatin1Char('/'));
         game.executableOverride = QFileInfo::exists(override) ? override : QString();
         override = game.executableOverride;
