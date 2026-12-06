@@ -32,8 +32,8 @@ QtObject {
     property string catalogGenreFilter: ""
     property int catalogPlayModeFilter: 0
     property var hiddenCatalogSourceIds: []
-    property var availableCatalogGenres: ["Action", "Strategy", "Platformer"]
-    property var catalogGenreCounts: ({"": 1200, Action: 900, Strategy: 30, Platformer: 2})
+    property var availableCatalogGenres: ["Action", "Strategy", "Puzzle"]
+    property var catalogGenreCounts: ({"": 1200, Action: 900, Strategy: 30, Puzzle: 2})
     property bool catalogLoading: false
     property bool catalogPartial: false
     property QtObject catalog: QtObject {

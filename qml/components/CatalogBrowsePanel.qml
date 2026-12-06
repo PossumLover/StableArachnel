@@ -47,8 +47,12 @@ Rectangle {
             return MD.Token.icon.sports_motorsports
         case "Puzzle":
             return MD.Token.icon.extension
-        case "Platformer":
-            return MD.Token.icon.sports_gymnastics
+        case "Open World":
+            return MD.Token.icon.map
+        case "Stealth":
+            return MD.Token.icon.visibility_off
+        case "Rhythm":
+            return MD.Token.icon.music_note
         case "Fighting":
             return MD.Token.icon.sports_mma
         case "Survival":

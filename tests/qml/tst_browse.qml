@@ -40,8 +40,8 @@ MD.Pane {
         function test_small_catalog_and_pending_counts() {
             const list = findChild(panel, "genreList")
             const saved = Core.catalogGenreCounts
-            Core.catalogGenreCounts = {"": 12, Action: 8, Strategy: 3, Platformer: 1}
-            compare(list.model, ["", "Action", "Strategy", "Platformer"])
+            Core.catalogGenreCounts = {"": 12, Action: 8, Strategy: 3, Puzzle: 1}
+            compare(list.model, ["", "Action", "Strategy", "Puzzle"])
             Core.catalogPartial = true
             Core.catalogGenreCounts = {}
             tryVerify(() => list.itemAtIndex(0)?.countLabel === "")
@@ -92,19 +92,19 @@ MD.Pane {
             }
             search.text = ""
             mouseClick(findChild(panel, "moreGenres"))
-            compare(list.model, ["", "Action", "Strategy", "Platformer"])
+            compare(list.model, ["", "Action", "Strategy", "Puzzle"])
             mouseClick(findChild(panel, "moreGenres"))
-            search.text = "PLAT"
+            search.text = "PUZZ"
             tryCompare(list, "count", 1)
             tryVerify(() => !!list.itemAtIndex(0))
             mouseClick(list.itemAtIndex(0))
-            compare(Core.catalogGenreFilter, "Platformer")
+            compare(Core.catalogGenreFilter, "Puzzle")
             compare(dismissed.count, 1)
 
             panel.compact = false
             search.text = ""
-            compare(list.model, ["", "Action", "Strategy", "Platformer"])
-            Core.catalogGenreCounts = {"": 1200, Action: 901, Strategy: 30, Platformer: 2}
+            compare(list.model, ["", "Action", "Strategy", "Puzzle"])
+            Core.catalogGenreCounts = {"": 1200, Action: 901, Strategy: 30, Puzzle: 2}
             tryVerify(() => list.itemAtIndex(1)?.countLabel === "901")
             tryVerify(() => list.itemAtIndex(0) && list.itemAtIndex(0).text === "All games")
             mouseClick(list.itemAtIndex(0))

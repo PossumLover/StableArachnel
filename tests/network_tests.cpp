@@ -488,6 +488,15 @@ private slots:
         QCOMPARE(browseGenreKey(QStringLiteral("JRPG")), QStringLiteral("RPG"));
         QCOMPARE(browseGenreKey(QStringLiteral("FPS")), QStringLiteral("Shooter"));
         QVERIFY(browseGenreKey(QStringLiteral("Free to Play")).isEmpty());
+        QVERIFY(browseGenreKey(QStringLiteral("Platformer")).isEmpty());
+        QCOMPARE(browseGenreKey(QStringLiteral("Puzzle")), QStringLiteral("Puzzle"));
+        QCOMPARE(browseGenreKey(QStringLiteral("Open World")), QStringLiteral("Open World"));
+        QCOMPARE(browseGenreKey(QStringLiteral("стелс")), QStringLiteral("Stealth"));
+        for (const auto& alias : {"music", "rhythm game", "ритм", "музыкальные"})
+            QCOMPARE(browseGenreKey(QString::fromUtf8(alias)), QStringLiteral("Rhythm"));
+        QCOMPARE(curatedGenreBitIndex(QStringLiteral("Platformer")), 12);
+        QCOMPARE(curatedGenreBitIndex(QStringLiteral("Stealth")), 23);
+        QCOMPARE(curatedGenreBitIndex(QStringLiteral("Rhythm")), 24);
         QVERIFY(!genreLabelsFromBits(game.genreBits).contains(QStringLiteral("Free to Play")));
         filters.setFilters(-1, 2, 0, false, QStringLiteral("Early Access"));
         QVERIFY(filters.genreFilter().isEmpty());
@@ -711,7 +720,9 @@ private slots:
         QTemporaryDir dir;
         FakeNetwork network;
         network.handler = [](const auto&, const auto&) {
-            return Response{R"([{"name":"FirstUnlock","displayName":"First step"}])"};
+            const QJsonObject achievement{{"name", "FirstUnlock"}, {"displayName", "First step"},
+                {"icon", "https://icons.example/color"}, {"icongray", "https://icons.example/gray"}};
+            return Response{QJsonDocument(QJsonArray{achievement}).toJson()};
         };
         AchievementLocations locations;
         locations.installPath = dir.path() + QStringLiteral("/game");
@@ -730,6 +741,8 @@ private slots:
         QTRY_VERIFY(!service.info(QStringLiteral("game")).value(QStringLiteral("loading")).toBool());
         QCOMPARE(service.info(QStringLiteral("game")).value(QStringLiteral("unlocked")).toInt(), 0);
         QVERIFY(!service.info(QStringLiteral("game")).value(QStringLiteral("localFileFound")).toBool());
+        QCOMPARE(service.info(QStringLiteral("game")).value(QStringLiteral("rows")).toList().first()
+                     .toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("https://icons.example/color"));
         write(QStringLiteral("/steam_settings/123/achievements.json"));
         service.refresh(QStringLiteral("game"), QStringLiteral("123"), QStringLiteral("en"), locations, false, true);
         const auto info = service.info(QStringLiteral("game"));
@@ -863,7 +876,8 @@ private slots:
         QTRY_VERIFY(!restored.info(QStringLiteral("game")).value(QStringLiteral("loading")).toBool());
         QCOMPARE(network.requests.size(), 2);
         QCOMPARE(restored.info(QStringLiteral("game")).value(QStringLiteral("total")).toInt(), 2);
-        QVERIFY(!restored.info(QStringLiteral("game")).value(QStringLiteral("error")).toString().isEmpty());
+        QCOMPARE(restored.info(QStringLiteral("game")).value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Couldn't refresh achievement details. Showing the saved list."));
         restored.refresh(QStringLiteral("game"), QStringLiteral("123"), QStringLiteral("ru"), locations);
         QCOMPARE(network.requests.size(), 2);
     }

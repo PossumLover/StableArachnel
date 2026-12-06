@@ -14,17 +14,33 @@ MD.Pane {
         name: "GameActivity"
         when: windowShown
         function test_missing_save_keeps_progress_unknown() {
-            const rows = [{name: "A", title: "A", description: "", icon: "", unlocked: false}]
-            Core.achievementInfo = {rows: rows, total: 1, unlocked: 0, localFileFound: false,
+            const rows = Array.from({length: 6}, (_, i) =>
+                ({name: "A" + i, title: "A", description: "", icon: "", unlocked: false}))
+            Core.achievementInfo = {rows: rows, total: 6, unlocked: 0, localFileFound: false,
                                     checkedPaths: ["game/achievements.json"]}
             Core.gameAchievementsChanged("game")
-            tryCompare(findChild(panel, "achievementProgress"), "text", "Progress unknown · 1 listed")
+            tryCompare(findChild(panel, "achievementProgress"), "text", "6 achievements")
+            verify(findChild(panel, "achievementSearch").visible)
             verify(!findChild(panel, "achievementFilter").visible)
             panel.showLocations = true
-            Core.achievementInfo = {rows: rows, total: 1, unlocked: 0, localFileFound: true}
+            Core.achievementInfo = {rows: rows.slice(0, 5), total: 5, unlocked: 0, localFileFound: true}
             Core.gameAchievementsChanged("game")
-            tryCompare(findChild(panel, "achievementProgress"), "text", "0/1 unlocked")
-            verify(findChild(panel, "achievementFilter").visible)
+            tryCompare(findChild(panel, "achievementProgress"), "text", "0/5 unlocked")
+            verify(!findChild(panel, "achievementSearch").visible)
+            verify(!findChild(panel, "achievementFilter").visible)
+        }
+        function test_failed_refresh() {
+            const status = findChild(panel, "achievementStatus")
+            const cached = "Couldn't refresh achievement details. Showing the saved list."
+            const empty = "Could not load achievement details."
+            Core.achievementInfo = {rows: [{name: "A", title: "A", description: "", icon: ""}], error: cached}
+            Core.gameAchievementsChanged("game")
+            tryCompare(status, "text", cached)
+            verify(status.visible && findChild(panel, "achievement-A").visible)
+            Core.achievementInfo = {rows: [], error: empty}
+            Core.gameAchievementsChanged("game")
+            tryCompare(status, "text", empty)
+            verify(status.visible && findChild(panel, "refreshAchievements").enabled)
         }
         function test_playtime_and_achievements() {
             playtime.durationMs = 7260000
@@ -37,6 +53,9 @@ MD.Pane {
             Core.achievementInfo = {rows: rows, total: 8, unlocked: 2, localFileFound: true}
             Core.gameAchievementsChanged("game")
             wait(20)
+            const bar = findChild(panel, "achievementProgressBar")
+            verify(bar.visible && !bar.indeterminate)
+            compare(bar.value, 0.25)
             verify(findChild(panel, "achievement-A4") !== null)
             verify(findChild(panel, "achievement-A5") === null)
             mouseClick(findChild(panel, "expandAchievements"))

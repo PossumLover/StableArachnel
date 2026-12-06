@@ -50,6 +50,8 @@ const QHash<QString, QString>& genreAliasMap()
             {"vr", "virtual reality", "vr games", "vr only", "vr-only", "vr support", "vr supported",
              "valve index", "htc vive", "oculus", "виртуальная реальность", "поддержка vr",
              "только vr"});
+        add(QStringLiteral("Stealth"), {"stealth", "стелс"});
+        add(QStringLiteral("Rhythm"), {"rhythm", "music", "rhythm game", "ритм", "музыкальные"});
         return m;
     }();
     return map;
@@ -190,6 +192,8 @@ const QStringList& curatedGenreKeys()
         QStringLiteral("Free to Play"),
         QStringLiteral("Massively Multiplayer"),
         QStringLiteral("VR"),
+        QStringLiteral("Stealth"),
+        QStringLiteral("Rhythm"),
     };
     return keys;
 }
@@ -258,9 +262,10 @@ const QStringList& browseGenreKeys()
         QStringLiteral("Action"), QStringLiteral("Adventure"), QStringLiteral("RPG"),
         QStringLiteral("Strategy"), QStringLiteral("Simulation"), QStringLiteral("Shooter"),
         QStringLiteral("Horror"), QStringLiteral("Casual"), QStringLiteral("Sports"),
-        QStringLiteral("Racing"), QStringLiteral("Puzzle"), QStringLiteral("Platformer"),
+        QStringLiteral("Racing"), QStringLiteral("Puzzle"), QStringLiteral("Open World"),
         QStringLiteral("Fighting"), QStringLiteral("Survival"), QStringLiteral("Roguelike"),
-        QStringLiteral("Visual Novel"), QStringLiteral("Card")};
+        QStringLiteral("Visual Novel"), QStringLiteral("Card"), QStringLiteral("Stealth"),
+        QStringLiteral("Rhythm")};
     return keys;
 }
 
@@ -312,6 +317,8 @@ QString genreDisplayLabel(const QString& canonicalKey)
         {QStringLiteral("Massively Multiplayer"),
          QT_TRANSLATE_NOOP("Core", "Massively Multiplayer")},
         {QStringLiteral("VR"), QT_TRANSLATE_NOOP("Core", "VR")},
+        {QStringLiteral("Stealth"), QT_TRANSLATE_NOOP("Core", "Stealth")},
+        {QStringLiteral("Rhythm"), QT_TRANSLATE_NOOP("Core", "Rhythm")},
     };
     const auto it = trKeys.constFind(canonicalKey);
     if (it != trKeys.cend())

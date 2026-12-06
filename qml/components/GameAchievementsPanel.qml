@@ -14,7 +14,8 @@ MD.Pane {
     readonly property bool progressKnown: info.localFileFound ?? false
     onProgressKnownChanged: { if (!progressKnown) filterIndex = 0 }
     property string search: ""
-    readonly property var filteredRows: rows.filter(row =>
+    readonly property bool searchable: rows.length > 5
+    readonly property var filteredRows: !searchable ? rows : rows.filter(row =>
         (filterIndex === 0 || (filterIndex === 1 ? row.unlocked : !row.unlocked))
         && (row.title + " " + row.description).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     readonly property var info: {
@@ -60,7 +61,7 @@ MD.Pane {
                 visible: root.rows.length > 0
                 objectName: "achievementProgress"
                 text: root.progressKnown ? qsTr("%1/%2 unlocked").arg(root.info.unlocked ?? 0).arg(root.info.total ?? 0)
-                                         : qsTr("Progress unknown · %1 listed").arg(root.info.total ?? 0)
+                                         : qsTr("%1 achievements").arg(root.rows.length)
                 typescale: MD.Token.typescale.body_medium
             }
             MD.Button {
@@ -71,29 +72,49 @@ MD.Pane {
                 onClicked: root.refresh(true)
             }
         }
-        MD.Label {
+        MD.LinearIndicator {
+            objectName: "achievementProgressBar"
             Layout.fillWidth: true
-            visible: text.length > 0
-            text: {
-                if (root.info.loading ?? false)
-                    return qsTr("Loading achievements...")
-                if ((root.info.error ?? "").length)
-                    return root.info.error
-                if (!root.rows.length)
-                    return qsTr("No achievement details available for this game.")
-                if (!root.progressKnown)
-                    return qsTr("No supported achievement save was found.")
-                return ""
-            }
-            typescale: MD.Token.typescale.body_small
-            color: MD.Token.color.on_surface_variant
-            wrapMode: Text.WordWrap
+            visible: root.progressKnown && root.rows.length > 0
+            indeterminate: false
+            value: (root.info.unlocked ?? 0) / Math.max(1, root.rows.length)
         }
-        MD.Button {
-            visible: !root.progressKnown && (root.info.checkedPaths ?? []).length > 0
-            text: root.showLocations ? qsTr("Hide locations") : qsTr("Show locations checked")
-            mdState.type: MD.Enum.BtText
-            onClicked: root.showLocations = !root.showLocations
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !root.rows.length || !!root.info.error
+            MD.BusyIndicator {
+                visible: running
+                running: !!root.info.loading && !root.rows.length
+                indicatorSize: 20
+                Layout.preferredWidth: indicatorSize
+                Layout.preferredHeight: indicatorSize
+            }
+            MD.Label {
+                objectName: "achievementStatus"
+                Layout.fillWidth: true
+                text: root.info.error || (root.info.loading ? qsTr("Loading achievements...")
+                                                             : qsTr("No achievement details available for this game."))
+                typescale: MD.Token.typescale.body_small
+                color: MD.Token.color.on_surface_variant
+                wrapMode: Text.WordWrap
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !root.progressKnown && (root.rows.length > 0 || (root.info.checkedPaths ?? []).length > 0)
+            MD.Label {
+                Layout.fillWidth: true
+                text: qsTr("No supported achievement save was found.")
+                typescale: MD.Token.typescale.body_small
+                color: MD.Token.color.on_surface_variant
+                wrapMode: Text.WordWrap
+            }
+            MD.Button {
+                visible: (root.info.checkedPaths ?? []).length > 0
+                text: root.showLocations ? qsTr("Hide locations") : qsTr("Show locations checked")
+                mdState.type: MD.Enum.BtText
+                onClicked: root.showLocations = !root.showLocations
+            }
         }
         MD.Label {
             Layout.fillWidth: true
@@ -105,7 +126,7 @@ MD.Pane {
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: root.rows.length > 0
+            visible: root.searchable
             AppTextField {
                 objectName: "achievementSearch"
                 Layout.fillWidth: true
@@ -137,13 +158,25 @@ MD.Pane {
                 objectName: "achievement-" + modelData.name
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                Image {
+                Rectangle {
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    source: modelData.icon
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                    opacity: modelData.unlocked ? 1 : 0.6
+                    radius: MD.Token.shape.corner.small
+                    color: achievementIcon.status === Image.Ready ? "transparent" : MD.Token.color.surface_container_high
+                    MD.Icon {
+                        anchors.centerIn: parent
+                        visible: achievementIcon.status !== Image.Ready
+                        name: MD.Token.icon.emoji_events
+                        color: MD.Token.color.on_surface_variant
+                    }
+                    Image {
+                        id: achievementIcon
+                        anchors.fill: parent
+                        source: modelData.icon
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        opacity: root.progressKnown && !modelData.unlocked ? 0.6 : 1
+                    }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -177,6 +210,7 @@ MD.Pane {
         }
         MD.Button {
             objectName: "expandAchievements"
+            Layout.alignment: Qt.AlignHCenter
             visible: root.filteredRows.length > 5
             text: root.expanded ? qsTr("Show less") : qsTr("Show all (%1)").arg(root.filteredRows.length)
             mdState.type: MD.Enum.BtText

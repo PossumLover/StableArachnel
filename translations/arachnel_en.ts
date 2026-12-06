@@ -3216,6 +3216,18 @@
         <translation>Could not load achievement details.</translation>
     </message>
     <message>
+        <source>Couldn't refresh achievement details. Showing the saved list.</source>
+        <translation>Couldn't refresh achievement details. Showing the saved list.</translation>
+    </message>
+    <message>
+        <source>Stealth</source>
+        <translation>Stealth</translation>
+    </message>
+    <message>
+        <source>Rhythm</source>
+        <translation>Rhythm</translation>
+    </message>
+    <message>
         <location line="+24"/>
         <source>Hidden achievement</source>
         <translation>Hidden achievement</translation>
@@ -3887,8 +3899,8 @@
         <translation>Show all (%1)</translation>
     </message>
     <message>
-        <source>Progress unknown · %1 listed</source>
-        <translation>Progress unknown · %1 listed</translation>
+        <source>%1 achievements</source>
+        <translation>%1 achievements</translation>
     </message>
     <message>
         <source>No supported achievement save was found.</source>

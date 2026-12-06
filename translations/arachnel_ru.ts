@@ -3219,6 +3219,18 @@
         <translation>Не удалось загрузить сведения о достижениях.</translation>
     </message>
     <message>
+        <source>Couldn't refresh achievement details. Showing the saved list.</source>
+        <translation>Не удалось обновить сведения о достижениях. Показан сохранённый список.</translation>
+    </message>
+    <message>
+        <source>Stealth</source>
+        <translation>Стелс</translation>
+    </message>
+    <message>
+        <source>Rhythm</source>
+        <translation>Ритм-игры</translation>
+    </message>
+    <message>
         <location line="+24"/>
         <source>Hidden achievement</source>
         <translation>Скрытое достижение</translation>
@@ -3890,8 +3902,8 @@
         <translation>Показать все (%1)</translation>
     </message>
     <message>
-        <source>Progress unknown · %1 listed</source>
-        <translation>Прогресс неизвестен · Всего: %1</translation>
+        <source>%1 achievements</source>
+        <translation>Достижений: %1</translation>
     </message>
     <message>
         <source>No supported achievement save was found.</source>

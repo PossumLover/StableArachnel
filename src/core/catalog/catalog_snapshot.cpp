@@ -20,7 +20,7 @@ constexpr quint32 kMagic = 0x4E534341; // "ACSN" (host byte order: snapshots nev
 constexpr quint32 kEndMarker = 0xA11C0DED;
 // Bump when the layout below changes. Adding a field to CatalogEntry/CatalogComponent also
 // requires updating write/readEntry; the struct-size check in the header catches the rest.
-constexpr quint32 kFormatVersion = 2;
+constexpr quint32 kFormatVersion = 3;
 constexpr int kBlockCount = 16; // independent blocks: encoded and decoded in parallel
 
 QString snapshotPath(const QString& sourceId)

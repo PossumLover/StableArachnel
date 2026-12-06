@@ -132,7 +132,7 @@ void AchievementService::refresh(const QString& gameId, const QString& appId, co
     }
     state.loading = true;
     state.language = lang;
-    state.error.clear();
+    state.refreshFailed = false;
     const quint64 generation = state.generation = ++m_generation;
     QUrl url(QStringLiteral("https://hydra-api-us-east-1.losbroxas.org/games/steam/%1/achievements").arg(appId));
     QUrlQuery query;
@@ -157,7 +157,7 @@ void AchievementService::refresh(const QString& gameId, const QString& appId, co
             save(gameId);
         } else {
             state.retryAt = QDateTime::currentMSecsSinceEpoch() + 5 * 60 * 1000;
-            state.error = QCoreApplication::translate("Core", "Could not load achievement details.");
+            state.refreshFailed = true;
         }
         emit changed(gameId);
     });
@@ -179,7 +179,8 @@ QVariantMap AchievementService::info(const QString& gameId) const
         const QString unlockName = name.toUpper();
         const bool unlocked = state.unlocks.contains(unlockName);
         const bool hidden = object.value(QStringLiteral("hidden")).toBool() && !unlocked;
-        const QString icon = object.value(unlocked ? QStringLiteral("icon") : QStringLiteral("icongray")).toString();
+        const QString icon = object.value(!state.localFileFound || unlocked
+            ? QStringLiteral("icon") : QStringLiteral("icongray")).toString();
         rows.append(QVariantMap{{QStringLiteral("name"), name},
             {QStringLiteral("title"), hidden ? QCoreApplication::translate("Core", "Hidden achievement")
                 : object.value(QStringLiteral("displayName")).toString(name)},
@@ -195,10 +196,15 @@ QVariantMap AchievementService::info(const QString& gameId) const
             return left.value(QStringLiteral("unlocked")).toBool();
         return left.value(QStringLiteral("unlockedAt")).toLongLong() > right.value(QStringLiteral("unlockedAt")).toLongLong();
     });
+    QString error;
+    if (state.refreshFailed) {
+        error = rows.isEmpty() ? QCoreApplication::translate("Core", "Could not load achievement details.")
+            : QCoreApplication::translate("Core", "Couldn't refresh achievement details. Showing the saved list.");
+    }
     return {{QStringLiteral("rows"), rows}, {QStringLiteral("total"), rows.size()},
         {QStringLiteral("unlocked"), unlockedCount}, {QStringLiteral("loading"), state.loading},
         {QStringLiteral("checkedPaths"), state.checkedPaths},
-        {QStringLiteral("localFileFound"), state.localFileFound}, {QStringLiteral("error"), state.error}};
+        {QStringLiteral("localFileFound"), state.localFileFound}, {QStringLiteral("error"), error}};
 }
 
 } // namespace arachnel::core

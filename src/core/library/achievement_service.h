@@ -33,7 +33,7 @@ private:
         QStringList checkedPaths;
         bool scanned = false;
         bool localFileFound = false;
-        QString error;
+        bool refreshFailed = false;
     };
     QString cachePath(const QString& gameId) const;
     void save(const QString& gameId);
