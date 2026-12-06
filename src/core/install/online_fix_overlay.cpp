@@ -20,6 +20,8 @@
 #include <QStandardPaths>
 #include <QSet>
 
+#include <optional>
+
 #if defined(Q_OS_WIN)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -416,7 +418,7 @@ bool restoreValveSteamApiFiles(const QString& installPath)
     return wrote;
 }
 
-bool shouldSkipOverlayScanDir(const QString& name)
+bool shouldSkipOverlayScanSegment(const QString& name)
 {
     const QString lower = name.toLower();
     return lower == QLatin1String(".depotdownloader") || lower == QLatin1String("staging")
@@ -424,56 +426,53 @@ bool shouldSkipOverlayScanDir(const QString& name)
         || lower == QLatin1String("saved") || lower == QLatin1String("thirdparty");
 }
 
-void collectOverlayDir(const QDir& root, const QFileInfo& fi, QStringList& dirs)
+bool isOverlayScanPath(const QString& relativePath)
 {
-    const QString rel = root.relativeFilePath(fi.absoluteFilePath());
-    const int depth = rel.count(QLatin1Char('/')) + rel.count(QLatin1Char('\\'));
+    const int depth = relativePath.count(QLatin1Char('/')) + relativePath.count(QLatin1Char('\\'));
     if (depth > 6)
-        return;
+        return false;
     // Skip known non-game trees by path segment.
     static const QRegularExpression pathSeparator(QStringLiteral("[/\\\\]"));
-    const QStringList parts = rel.split(pathSeparator, Qt::SkipEmptyParts);
-    bool skip = false;
+    const QStringList parts = relativePath.split(pathSeparator, Qt::SkipEmptyParts);
     for (const QString& part : parts) {
-        if (shouldSkipOverlayScanDir(part)) {
-            skip = true;
-            break;
-        }
+        if (shouldSkipOverlayScanSegment(part))
+            return false;
     }
-    if (skip)
+    return true;
+}
+
+bool isOverlayScanFile(const QString& name)
+{
+    // Discovery triggers are a narrower set than the files recognized by dirLooksLikeOverlay.
+    static const QSet<QString> names{
+        QStringLiteral("winmm.dll"), QStringLiteral("SteamFix64.dll"), QStringLiteral("SteamFix32.dll"),
+        QStringLiteral("OnlineFix64.dll"), QStringLiteral("OnlineFix.dll"), QStringLiteral("OnlineFix32.dll"),
+        QStringLiteral("SteamOverlay32.dll"), QStringLiteral("SteamOverlay64.dll"), QStringLiteral("StubDRM32.dll"),
+        QStringLiteral("SteamFix.ini"), QStringLiteral("OnlineFix.ini"),
+        QStringLiteral("dlllist.txt"), QStringLiteral("winmm.txt"),
+    };
+    return names.contains(name) || name.endsWith(QLatin1String(kDisabledSuffix));
+}
+
+void collectOverlayDir(const QDir& root, const QFileInfo& fi, QStringList& dirs)
+{
+    if (!isOverlayScanPath(root.relativeFilePath(fi.absoluteFilePath())))
         return;
+    QDir candidate;
     if (fi.isDir()) {
         const QString name = fi.fileName();
-        if ((name == QLatin1String("Win64") || name == QLatin1String("Win32"))
-            && fi.dir().dirName() == QLatin1String("Binaries")) {
-            const QDir shipping(fi.absoluteFilePath());
-            if (dirLooksLikeOverlay(shipping)
-                && !dirs.contains(shipping.absolutePath(), Qt::CaseInsensitive))
-                dirs.append(shipping.absolutePath());
-        }
-        return;
+        if ((name != QLatin1String("Win64") && name != QLatin1String("Win32"))
+            || fi.dir().dirName() != QLatin1String("Binaries"))
+            return;
+        candidate = QDir(fi.absoluteFilePath());
+    } else {
+        if (!isOverlayScanFile(fi.fileName()))
+            return;
+        candidate = fi.dir();
     }
-    const QString fileName = fi.fileName();
-    const bool match = fileName == QLatin1String("winmm.dll")
-        || fileName == QLatin1String("SteamFix64.dll")
-        || fileName == QLatin1String("SteamFix32.dll")
-        || fileName == QLatin1String("OnlineFix64.dll")
-        || fileName == QLatin1String("OnlineFix.dll")
-        || fileName == QLatin1String("OnlineFix32.dll")
-        || fileName == QLatin1String("SteamOverlay32.dll")
-        || fileName == QLatin1String("SteamOverlay64.dll")
-        || fileName == QLatin1String("StubDRM32.dll")
-        || fileName == QLatin1String("SteamFix.ini")
-        || fileName == QLatin1String("OnlineFix.ini")
-        || fileName == QLatin1String("dlllist.txt")
-        || fileName == QLatin1String("winmm.txt")
-        || fileName.endsWith(QLatin1String(kDisabledSuffix));
-    if (!match)
-        return;
-    const QDir parent = fi.dir();
-    if (dirLooksLikeOverlay(parent)
-        && !dirs.contains(parent.absolutePath(), Qt::CaseInsensitive))
-        dirs.append(parent.absolutePath());
+    if (dirLooksLikeOverlay(candidate)
+        && !dirs.contains(candidate.absolutePath(), Qt::CaseInsensitive))
+        dirs.append(candidate.absolutePath());
 }
 
 struct LayoutWalker {
@@ -882,6 +881,171 @@ bool steamFixKitAvailable()
     return kit.exists(QStringLiteral("SteamFix64.dll")) && kit.exists(QStringLiteral("winmm.dll"));
 }
 
+namespace {
+
+std::optional<QString> collectConversionTargets(const FixLayoutScan& scan, const QString& executablePath,
+                                                QStringList& dirs, QString& appId)
+{
+    for (const QString& path : fixDirsWithExecutable(scan, executablePath)) {
+        const QDir dir(path);
+        if (!canConvertOnlineFix(dir))
+            continue;
+        const QString relative = QDir(scan.install.path).relativeFilePath(dir.absolutePath());
+        if (relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))
+            || QDir::isAbsolutePath(relative))
+            return QCoreApplication::translate("Core", "Fix directory outside install: %1").arg(path);
+        dirs.append(path);
+        if (appId.isEmpty())
+            appId = readIniAppId(dir.filePath(QStringLiteral("OnlineFix.ini")), QStringLiteral("RealAppId"));
+    }
+    if (dirs.isEmpty())
+        return QCoreApplication::translate("Core", "No active Online Fix to convert");
+    if (appId.isEmpty())
+        return QCoreApplication::translate("Core", "Unknown Steam app id for this game");
+    return {};
+}
+
+const QStringList& onlineFixFilesToBackUp()
+{
+    // Move - never delete - every Online Fix file, active or parked, out of the
+    // install. Leaving them in a subfolder is not enough: the layout healer copies
+    // missing fix files from any folder holding winmm.dll + dlllist.txt.
+    // overlayDllNames() minus SteamFix/EpicFix (not Online Fix), plus Online Fix's own
+    // ini and load list - derived, so a DLL added there is moved here too.
+    static const QStringList files = []() {
+        QStringList files{QStringLiteral("OnlineFix.ini"), QStringLiteral("dlllist.txt"),
+                          QStringLiteral("SteamFix.ini"), QStringLiteral("winmm.txt")};
+        for (const QString& name : overlayDllNames()) {
+            if (!name.startsWith(QStringLiteral("SteamFix")) && !name.startsWith(QStringLiteral("EpicFix")))
+                files.append(name);
+        }
+        return files;
+    }();
+    return files;
+}
+
+bool writeConversionFile(const QString& path, const QString& text)
+{
+    QSaveFile file(path);
+    const QByteArray data = text.toUtf8();
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+}
+
+class SteamFixConversion {
+public:
+    explicit SteamFixConversion(QTemporaryDir& backup)
+        : m_backup(backup), m_manifest(QDir(backup.path()).filePath(QStringLiteral("RESTORE.txt")))
+    {
+    }
+
+    std::optional<QString> convertFolder(const QDir& src, const QString& backupPath,
+                                         const QDir& kit, const QString& appId)
+    {
+        if (!QDir().mkpath(backupPath))
+            return QCoreApplication::translate("Core", "Could not create %1").arg(backupPath);
+        QString fakeAppId = readIniAppId(src.filePath(QStringLiteral("OnlineFix.ini")), QStringLiteral("FakeAppId"));
+        if (fakeAppId.isEmpty())
+            fakeAppId = QStringLiteral("480");
+        const QDir dst(backupPath);
+        if (const auto why = backUpOnlineFix(src, dst))
+            return why;
+        return installSteamFix(src, dst, kit, appId, fakeAppId);
+    }
+
+    QString rollback(QString why)
+    {
+        bool restored = true;
+        for (auto it = m_written.crbegin(); it != m_written.crend(); ++it) {
+            if (!QFile::remove(*it)) {
+                restored = false;
+                why += QCoreApplication::translate("Core", "\nCould not remove %1").arg(*it);
+            }
+        }
+        for (auto it = m_moves.crbegin(); it != m_moves.crend(); ++it) {
+            if (!QFile::rename(it->second, it->first)) {
+                why += QCoreApplication::translate("Core", "\nCould not restore %1 from %2")
+                           .arg(it->first, it->second);
+                restored = false;
+            }
+        }
+        if (restored)
+            m_backup.remove();
+        return why;
+    }
+
+private:
+    // Journal the next operation first so a crash between a rename and a manifest
+    // update cannot leave an unlisted backup.
+    bool record(const QString& line)
+    {
+        m_journal += line + QLatin1Char('\n');
+        return writeConversionFile(m_manifest, m_journal);
+    }
+
+    std::optional<QString> backUpOnlineFix(const QDir& src, const QDir& dst)
+    {
+        for (const QString& name : onlineFixFilesToBackUp()) {
+            for (const QString& variant : {name, name + QLatin1String(kDisabledSuffix)}) {
+                // Disabled Unsteam keeps its own proxy beside the active Online Fix.
+                if (variant == QStringLiteral("winmm.dll.arachnel-off") && winmmBelongsToUnsteam(src))
+                    continue;
+                const QString from = src.filePath(variant);
+                const QFileInfo file(from);
+                if (!file.exists() && !file.isSymLink())
+                    continue;
+                const QString to = dst.filePath(variant);
+                if (!record(to + QStringLiteral("  ->  ") + from))
+                    return QCoreApplication::translate("Core", "Could not write %1").arg(m_manifest);
+                if (!file.isFile() || !QFile::rename(from, to))
+                    return QCoreApplication::translate("Core", "Could not back up %1").arg(from);
+                m_moves.append({from, to});
+            }
+        }
+        return {};
+    }
+
+    std::optional<QString> installSteamFix(const QDir& src, const QDir& dst, const QDir& kit,
+                                           const QString& appId, const QString& fakeAppId)
+    {
+        const QString ini = QStringLiteral("[Main]\nRealAppId=%1\nFakeAppId=%2\nBuildId=0\n\n"
+                             "[Misc]\nOverlay=true\nFilterLobby=false\n\n"
+                             "[Interfaces]\nApps=true\nFriends=true\nUser=true\nInventory=true\n"
+                             "Stats=true\nStorage=true\nUtils=true\nWorkshop=false\n\n"
+                             "[DLC]\n0=dlc\n")
+                           .arg(appId, fakeAppId);
+        for (const QString& name : {QStringLiteral("SteamFix64.dll"), QStringLiteral("winmm.dll"),
+                                    QStringLiteral("winmm.txt"), QStringLiteral("SteamFix.ini")}) {
+            const QString to = src.filePath(name);
+            const QString original = dst.filePath(name);
+            const QString undo = QFileInfo::exists(original)
+                ? QStringLiteral("If %1 still exists, delete %2").arg(original, to)
+                : QStringLiteral("Delete if present: ") + to;
+            if (QFileInfo::exists(to) || QFileInfo(to).isSymLink())
+                return QCoreApplication::translate("Core", "Could not prepare %1").arg(to);
+            if (!record(undo))
+                return QCoreApplication::translate("Core", "Could not write %1").arg(m_manifest);
+            bool ok;
+            if (name.endsWith(QStringLiteral(".dll")))
+                ok = QFile::copy(kit.filePath(name), to);
+            else
+                ok = writeConversionFile(to, name == QStringLiteral("winmm.txt") ? QStringLiteral("SteamFix64.dll\n") : ini);
+            if (!ok)
+                return QCoreApplication::translate("Core", "Could not install %1").arg(to);
+            m_written.append(to);
+        }
+        return {};
+    }
+
+    QTemporaryDir& m_backup;
+    const QString m_manifest;
+    QString m_journal = QStringLiteral("Undo in reverse order, from the last line up. Move a backup "
+                                      "back only if it exists.\n\n");
+    QList<QPair<QString, QString>> m_moves;
+    QStringList m_written;
+};
+
+} // namespace
+
 bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan,
                                 const QString& executablePath, const QString& realAppId,
                                 QString* summaryOut, QString* error)
@@ -907,37 +1071,9 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
 
     QStringList dirs;
     QString appId = realAppId.trimmed();
-    for (const QString& path : fixDirsWithExecutable(scan, executablePath)) {
-        const QDir dir(path);
-        if (!canConvertOnlineFix(dir))
-            continue;
-        const QString relative = QDir(installPath).relativeFilePath(dir.absolutePath());
-        if (relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))
-            || QDir::isAbsolutePath(relative))
-            return fail(QCoreApplication::translate("Core", "Fix directory outside install: %1").arg(path));
-        dirs.append(path);
-        if (appId.isEmpty())
-            appId = readIniAppId(dir.filePath(QStringLiteral("OnlineFix.ini")), QStringLiteral("RealAppId"));
-    }
-    if (dirs.isEmpty())
-        return fail(QCoreApplication::translate("Core", "No active Online Fix to convert"));
-    if (appId.isEmpty())
-        return fail(QCoreApplication::translate("Core", "Unknown Steam app id for this game"));
+    if (const auto why = collectConversionTargets(scan, executablePath, dirs, appId))
+        return fail(*why);
 
-    // Move - never delete - every Online Fix file, active or parked, out of the
-    // install. Leaving them in a subfolder is not enough: the layout healer copies
-    // missing fix files from any folder holding winmm.dll + dlllist.txt.
-    // overlayDllNames() minus SteamFix/EpicFix (not Online Fix), plus Online Fix's own
-    // ini and load list - derived, so a DLL added there is moved here too.
-    static const QStringList kOnlineFixFiles = []() {
-        QStringList files{QStringLiteral("OnlineFix.ini"), QStringLiteral("dlllist.txt"),
-                          QStringLiteral("SteamFix.ini"), QStringLiteral("winmm.txt")};
-        for (const QString& name : overlayDllNames()) {
-            if (!name.startsWith(QStringLiteral("SteamFix")) && !name.startsWith(QStringLiteral("EpicFix")))
-                files.append(name);
-        }
-        return files;
-    }();
     const QString backups = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                             + QStringLiteral("/backups");
     if (!QDir().mkpath(backups))
@@ -946,96 +1082,13 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
     if (!backup.isValid())
         return fail(backup.errorString());
     backup.setAutoRemove(false);
-    QList<QPair<QString, QString>> moves;
-    QStringList written;
-    auto rollback = [&](QString why) {
-        bool restored = true;
-        for (auto it = written.crbegin(); it != written.crend(); ++it) {
-            if (!QFile::remove(*it)) {
-                restored = false;
-                why += QCoreApplication::translate("Core", "\nCould not remove %1").arg(*it);
-            }
-        }
-        for (auto it = moves.crbegin(); it != moves.crend(); ++it) {
-            if (!QFile::rename(it->second, it->first)) {
-                why += QCoreApplication::translate("Core", "\nCould not restore %1 from %2")
-                           .arg(it->first, it->second);
-                restored = false;
-            }
-        }
-        if (restored)
-            backup.remove();
-        return fail(why);
-    };
 
-    QString journal = QStringLiteral("Undo in reverse order, from the last line up. Move a backup "
-                                     "back only if it exists.\n\n");
-    auto writeAtomic = [](const QString& path, const QString& text) {
-        QSaveFile file(path);
-        const QByteArray data = text.toUtf8();
-        return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
-    };
-    // Journal the next operation first so a crash between a rename and a manifest
-    // update cannot leave an unlisted backup.
-    const QString manifest = QDir(backup.path()).filePath(QStringLiteral("RESTORE.txt"));
-    auto record = [&](const QString& line) {
-        journal += line + QLatin1Char('\n');
-        return writeAtomic(manifest, journal);
-    };
-
+    SteamFixConversion conversion(backup);
     const QDir kit(steamFixKitDir());
     for (const QString& path : dirs) {
-        const QDir src(path);
         const QString dst = QDir(backup.path()).filePath(QDir(installPath).relativeFilePath(path));
-        if (!QDir().mkpath(dst))
-            return rollback(QCoreApplication::translate("Core", "Could not create %1").arg(dst));
-        QString fakeAppId = readIniAppId(src.filePath(QStringLiteral("OnlineFix.ini")), QStringLiteral("FakeAppId"));
-        if (fakeAppId.isEmpty())
-            fakeAppId = QStringLiteral("480");
-        for (const QString& name : kOnlineFixFiles) {
-            for (const QString& variant : {name, name + QLatin1String(kDisabledSuffix)}) {
-                // Disabled Unsteam keeps its own proxy beside the active Online Fix.
-                if (variant == QStringLiteral("winmm.dll.arachnel-off") && winmmBelongsToUnsteam(src))
-                    continue;
-                const QString from = src.filePath(variant);
-                const QFileInfo file(from);
-                if (!file.exists() && !file.isSymLink())
-                    continue;
-                const QString to = QDir(dst).filePath(variant);
-                if (!record(to + QStringLiteral("  ->  ") + from))
-                    return rollback(QCoreApplication::translate("Core", "Could not write %1").arg(manifest));
-                if (!file.isFile() || !QFile::rename(from, to))
-                    return rollback(QCoreApplication::translate("Core", "Could not back up %1").arg(from));
-                moves.append({from, to});
-            }
-        }
-
-        const QString ini = QStringLiteral("[Main]\nRealAppId=%1\nFakeAppId=%2\nBuildId=0\n\n"
-                             "[Misc]\nOverlay=true\nFilterLobby=false\n\n"
-                             "[Interfaces]\nApps=true\nFriends=true\nUser=true\nInventory=true\n"
-                             "Stats=true\nStorage=true\nUtils=true\nWorkshop=false\n\n"
-                             "[DLC]\n0=dlc\n")
-                           .arg(appId, fakeAppId);
-        for (const QString& name : {QStringLiteral("SteamFix64.dll"), QStringLiteral("winmm.dll"),
-                                    QStringLiteral("winmm.txt"), QStringLiteral("SteamFix.ini")}) {
-            const QString to = src.filePath(name);
-            const QString original = QDir(dst).filePath(name);
-            const QString undo = QFileInfo::exists(original)
-                ? QStringLiteral("If %1 still exists, delete %2").arg(original, to)
-                : QStringLiteral("Delete if present: ") + to;
-            if (QFileInfo::exists(to) || QFileInfo(to).isSymLink())
-                return rollback(QCoreApplication::translate("Core", "Could not prepare %1").arg(to));
-            if (!record(undo))
-                return rollback(QCoreApplication::translate("Core", "Could not write %1").arg(manifest));
-            bool ok;
-            if (name.endsWith(QStringLiteral(".dll")))
-                ok = QFile::copy(kit.filePath(name), to);
-            else
-                ok = writeAtomic(to, name == QStringLiteral("winmm.txt") ? QStringLiteral("SteamFix64.dll\n") : ini);
-            if (!ok)
-                return rollback(QCoreApplication::translate("Core", "Could not install %1").arg(to));
-            written.append(to);
-        }
+        if (const auto why = conversion.convertFolder(QDir(path), dst, kit, appId))
+            return fail(conversion.rollback(*why));
     }
     if (summaryOut)
         *summaryOut = QCoreApplication::translate("Core", "Switched to SteamFix in %1 folder(s). Backup: %2")
@@ -1184,37 +1237,34 @@ void applyOnlineFixLaunchInfo(const QString& installPath, LaunchInfo* info,
     applyOnlineFixLaunchInfo(scanFixLayout(installPath), info, realAppId);
 }
 
-void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const QString& realAppId,
-                              const QString& launchExecutable)
+namespace {
+
+OnlineFixOverlayState selectLaunchOverlay(const OnlineFixOverlayState& installState,
+                                         const QString& installPath, const QString& workingDirectory)
 {
-    const QString& installPath = scan.install.path;
-    if (!info || installPath.isEmpty())
-        return;
+    if (installState.enabled || workingDirectory.isEmpty() || workingDirectory == installPath)
+        return installState;
+    const OnlineFixOverlayState workingState = detectOnlineFixOverlay(workingDirectory);
+    return workingState.enabled ? workingState : installState;
+}
 
-    const OnlineFixOverlayState installState = detectOnlineFixOverlay(scan);
-    OnlineFixOverlayState state = installState;
-    if (!state.enabled && !info->workingDirectory.isEmpty()
-        && info->workingDirectory != installPath) {
-        const OnlineFixOverlayState wd = detectOnlineFixOverlay(info->workingDirectory);
-        if (wd.enabled)
-            state = wd;
-    }
-    if (!state.enabled)
-        return;
+QString executableDirectory(const QString& executable)
+{
+    return executable.isEmpty() ? QString() : QFileInfo(executable).absolutePath();
+}
 
-    QString overlayDir = state.overlayDir;
-    if (overlayDir.isEmpty())
-        overlayDir = info->workingDirectory.isEmpty() ? installPath : info->workingDirectory;
+QStringList launchPreparationDirs(const QString& overlayDir, const LaunchInfo& info)
+{
+    QStringList dirs{overlayDir};
+    if (!info.workingDirectory.isEmpty())
+        dirs.append(info.workingDirectory);
+    if (!info.executable.isEmpty())
+        dirs.append(executableDirectory(info.executable));
+    return dirs;
+}
 
-    // winmm.dll reads winmm.txt for the SteamFix DLL name. The kit default is
-    // SteamFix64.dll; 32-bit games then fail with "failed to load SteamFix64.dll".
-    const int bits = peImageBits(info->executable);
-    ensureSteamFixWinmmTxt(overlayDir, bits);
-    if (!info->workingDirectory.isEmpty())
-        ensureSteamFixWinmmTxt(info->workingDirectory, bits);
-    if (!info->executable.isEmpty())
-        ensureSteamFixWinmmTxt(QFileInfo(info->executable).absolutePath(), bits);
-
+void mergeOverlayWineDllOverrides(const QString& overlayDir, QString& wineDllOverrides)
+{
     QString overrides = buildOverlayWineDllOverrides(overlayDir);
     if (overrides.isEmpty()) {
         overrides = QStringLiteral(
@@ -1222,19 +1272,20 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
             "winmm=n,b;dnet=n,b;steam_api64=n,b;steam_api=n,b;winhttp=n,b");
     }
 
-    if (info->wineDllOverrides.trimmed().isEmpty()) {
-        info->wineDllOverrides = overrides;
-    } else {
-        for (const QString& token : overrides.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-            const QString stem = token.section(QLatin1Char('='), 0, 0).trimmed();
-            const QString mode = QLatin1Char('=') + token.section(QLatin1Char('='), 1).trimmed();
-            if (!stem.isEmpty())
-                info->wineDllOverrides = appendDllOverride(info->wineDllOverrides, stem, mode);
-        }
+    if (wineDllOverrides.trimmed().isEmpty()) {
+        wineDllOverrides = overrides;
+        return;
     }
+    for (const QString& token : overrides.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QString stem = token.section(QLatin1Char('='), 0, 0).trimmed();
+        const QString mode = QLatin1Char('=') + token.section(QLatin1Char('='), 1).trimmed();
+        if (!stem.isEmpty())
+            wineDllOverrides = appendDllOverride(wineDllOverrides, stem, mode);
+    }
+}
 
-    const bool forceOverlay = installShipsOwnOverlay(installState.overlayDir);
-
+void setSteamRuntimeEnvironment(LaunchInfo* info, bool forceOverlay)
+{
     // Plain Proton is enough for Online Fix. The Valve overlay, when forced, needs the
     // modern Steam Linux Runtime ("1"): pressure-vessel copies gameoverlayrenderer.so
     // into the container and rewrites LD_PRELOAD with the ${LIB} token, and a preload
@@ -1252,7 +1303,11 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
     // through XWayland. Valve's gameoverlayrenderer hooks the X11/GL/Vulkan
     // presentation path, so turning the Wayland backend on is a plausible way to
     // lose the overlay. Setting it to "1" was a misreading of that config.
+}
 
+void updateLaunchRealAppId(const FixLayoutScan& scan, const QString& overlayDir,
+                           const QString& workingDirectory, const QString& realAppId)
+{
     // Let the fix layer do the translating rather than doing it from outside. A SteamFix
     // repack ships RealAppId alongside FakeAppId and presents the real id to the game
     // while Steam only ever sees the fake one; an OnlineFix repack ships FakeAppId alone,
@@ -1263,21 +1318,30 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
     // Every copy of the ini needs it, not just overlayDir: in a nested repack the layer
     // that loads reads the copy healOnlineFixLayoutForExecutable() put beside the
     // executable, which is never overwritten afterwards.
-    if (const QString id = realAppId.trimmed(); !id.isEmpty()) {
-        ensureRealAppIdInIni(overlayDir, id);
-        for (const QString& dir : scan.install.fixDirs)
-            ensureRealAppIdInIni(dir, id);
-        if (!info->workingDirectory.isEmpty())
-            ensureRealAppIdInIni(info->workingDirectory, id);
-    }
-    const QString& executable = launchExecutable.isEmpty() ? info->executable : launchExecutable;
-    const QString exeDir = executable.isEmpty() ? QString() : QFileInfo(executable).absolutePath();
-    const auto hasOnlineFixDll = [](const QDir& dir) {
-        return dir.exists(QStringLiteral("OnlineFix.dll"))
-            || dir.exists(QStringLiteral("OnlineFix32.dll"))
-            || dir.exists(QStringLiteral("OnlineFix64.dll"));
-    };
+    const QString id = realAppId.trimmed();
+    if (id.isEmpty())
+        return;
+    ensureRealAppIdInIni(overlayDir, id);
+    for (const QString& dir : scan.install.fixDirs)
+        ensureRealAppIdInIni(dir, id);
+    if (!workingDirectory.isEmpty())
+        ensureRealAppIdInIni(workingDirectory, id);
+}
 
+bool hasOnlineFixDll(const QDir& dir)
+{
+    return dir.exists(QStringLiteral("OnlineFix.dll"))
+        || dir.exists(QStringLiteral("OnlineFix32.dll"))
+        || dir.exists(QStringLiteral("OnlineFix64.dll"));
+}
+
+struct LaunchFixLayer {
+    bool steamFix;
+    QString fakeAppId;
+};
+
+LaunchFixLayer readLaunchFixLayer(const QString& overlayDir, const QString& exeDir)
+{
     // A repack can ship a different fix for its launcher and its game executable.
     QDir layerDir(overlayDir);
     if (!exeDir.isEmpty()) {
@@ -1300,7 +1364,12 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
     QString fakeAppId = readIniAppId(appIdIni, QStringLiteral("FakeAppId"));
     if (fakeAppId.isEmpty())
         fakeAppId = QStringLiteral("480");
+    return {steamFix, fakeAppId};
+}
 
+void writeLaunchAppIdFiles(const QString& installPath, const QString& overlayDir,
+                           const LaunchInfo& info, const QString& exeDir, const LaunchFixLayer& layer)
+{
     const QString canonicalInstall = QFileInfo(installPath).canonicalFilePath();
     const auto insideInstall = [&canonicalInstall](const QString& path) {
         if (canonicalInstall.isEmpty() || path.isEmpty())
@@ -1323,53 +1392,52 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
         const QString target = destination.exists() || destination.isSymLink()
             ? destination.canonicalFilePath() : path;
         if (insideInstall(target))
-            writeTextFile(target, fakeAppId + QLatin1Char('\n'));
+            writeTextFile(target, layer.fakeAppId + QLatin1Char('\n'));
     };
     ensureSteamAppIdFile(overlayDir);
-    if (!info->workingDirectory.isEmpty()
-        && QFileInfo(info->workingDirectory).absoluteFilePath()
+    if (!info.workingDirectory.isEmpty()
+        && QFileInfo(info.workingDirectory).absoluteFilePath()
             != QFileInfo(overlayDir).absoluteFilePath())
-        ensureSteamAppIdFile(info->workingDirectory);
-    const QString appIdExeDir = steamFix ? exeDir
-        : (info->executable.isEmpty() ? QString() : QFileInfo(info->executable).absolutePath());
+        ensureSteamAppIdFile(info.workingDirectory);
+    const QString appIdExeDir = layer.steamFix ? exeDir : executableDirectory(info.executable);
     if (!appIdExeDir.isEmpty()
         && QFileInfo(appIdExeDir).absoluteFilePath() != QFileInfo(overlayDir).absoluteFilePath())
         ensureSteamAppIdFile(appIdExeDir);
+}
 
-    // Windows + Proton: block FreeTP promo browser (path-local .hash / noop cmd.exe).
-    plantFreetpPromoBlock(overlayDir);
-    if (!info->workingDirectory.isEmpty())
-        plantFreetpPromoBlock(info->workingDirectory);
-    if (!info->executable.isEmpty())
-        plantFreetpPromoBlock(QFileInfo(info->executable).absolutePath());
-
+void plantOverlayAlias(const QString& dir)
+{
     // Proton Steam client LoadLibrary("GameOverlayRenderer.dll") for Spacewar - many
     // prefixes only have the x64 renderer. Alias FreeTP SteamOverlay* to that name.
     // Do NOT plant the alias next to OF.me: an extra GameOverlayRenderer.dll trips
     // Self-protection (error 4). Valve overlay is already disabled for OF.me above.
-    auto plantOverlayAlias = [](const QString& dir) {
-        if (dir.isEmpty() || !QDir(dir).exists())
+    if (dir.isEmpty() || !QDir(dir).exists())
+        return;
+    const QString ov32 = dir + QStringLiteral("/SteamOverlay32.dll");
+    const QString ov64 = dir + QStringLiteral("/SteamOverlay64.dll");
+    auto copyAlias = [](const QString& src, const QString& dst) {
+        if (!QFileInfo::exists(src))
             return;
-        const QString ov32 = dir + QStringLiteral("/SteamOverlay32.dll");
-        const QString ov64 = dir + QStringLiteral("/SteamOverlay64.dll");
-        auto copyAlias = [](const QString& src, const QString& dst) {
-            if (!QFileInfo::exists(src))
-                return;
-            if (QFileInfo::exists(dst))
-                QFile::remove(dst);
-            QFile::copy(src, dst);
-        };
-        if (QFileInfo::exists(ov32))
-            copyAlias(ov32, dir + QStringLiteral("/GameOverlayRenderer.dll"));
-        if (QFileInfo::exists(ov64))
-            copyAlias(ov64, dir + QStringLiteral("/GameOverlayRenderer64.dll"));
+        if (QFileInfo::exists(dst))
+            QFile::remove(dst);
+        QFile::copy(src, dst);
     };
-    auto stripOfMeOverlayAlias = [](const QString& dir) {
-        if (dir.isEmpty() || !QDir(dir).exists())
-            return;
-        QFile::remove(dir + QStringLiteral("/GameOverlayRenderer.dll"));
-        QFile::remove(dir + QStringLiteral("/GameOverlayRenderer64.dll"));
-    };
+    if (QFileInfo::exists(ov32))
+        copyAlias(ov32, dir + QStringLiteral("/GameOverlayRenderer.dll"));
+    if (QFileInfo::exists(ov64))
+        copyAlias(ov64, dir + QStringLiteral("/GameOverlayRenderer64.dll"));
+}
+
+void stripOfMeOverlayAlias(const QString& dir)
+{
+    if (dir.isEmpty() || !QDir(dir).exists())
+        return;
+    QFile::remove(dir + QStringLiteral("/GameOverlayRenderer.dll"));
+    QFile::remove(dir + QStringLiteral("/GameOverlayRenderer64.dll"));
+}
+
+void applyOverlayAliasPolicy(const QString& overlayDir, const QStringList& prepDirs)
+{
     const QDir ovDir(overlayDir);
     const bool onlineFixMe = ovDir.exists(QStringLiteral("OnlineFix.ini"))
                              || ovDir.exists(QStringLiteral("OnlineFix.dll"))
@@ -1378,22 +1446,57 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const
     // SteamOverlay DLL. It is unrelated to LD_PRELOADing Valve's Linux
     // gameoverlayrenderer.so, and SOFL plants no such alias. Forcing the Valve
     // overlay must not change this policy.
-    auto applyAliasPolicy = [&](const QString& dir) {
+    for (const QString& dir : prepDirs) {
         if (onlineFixMe)
             stripOfMeOverlayAlias(dir);
         else
             plantOverlayAlias(dir);
-    };
-    applyAliasPolicy(overlayDir);
-    if (!info->workingDirectory.isEmpty())
-        applyAliasPolicy(info->workingDirectory);
-    if (!info->executable.isEmpty())
-        applyAliasPolicy(QFileInfo(info->executable).absolutePath());
+    }
+}
+
+} // namespace
+
+void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info, const QString& realAppId,
+                              const QString& launchExecutable)
+{
+    const QString& installPath = scan.install.path;
+    if (!info || installPath.isEmpty())
+        return;
+
+    const OnlineFixOverlayState installState = detectOnlineFixOverlay(scan);
+    const OnlineFixOverlayState state = selectLaunchOverlay(installState, installPath, info->workingDirectory);
+    if (!state.enabled)
+        return;
+
+    QString overlayDir = state.overlayDir;
+    if (overlayDir.isEmpty())
+        overlayDir = info->workingDirectory.isEmpty() ? installPath : info->workingDirectory;
+
+    // winmm.dll reads winmm.txt for the SteamFix DLL name. The kit default is
+    // SteamFix64.dll; 32-bit games then fail with "failed to load SteamFix64.dll".
+    const int bits = peImageBits(info->executable);
+    const QStringList prepDirs = launchPreparationDirs(overlayDir, *info);
+    for (const QString& dir : prepDirs)
+        ensureSteamFixWinmmTxt(dir, bits);
+
+    mergeOverlayWineDllOverrides(overlayDir, info->wineDllOverrides);
+    const bool forceOverlay = installShipsOwnOverlay(installState.overlayDir);
+    setSteamRuntimeEnvironment(info, forceOverlay);
+    updateLaunchRealAppId(scan, overlayDir, info->workingDirectory, realAppId);
+
+    const QString exeDir = executableDirectory(launchExecutable.isEmpty() ? info->executable : launchExecutable);
+    const LaunchFixLayer layer = readLaunchFixLayer(overlayDir, exeDir);
+    writeLaunchAppIdFiles(installPath, overlayDir, *info, exeDir, layer);
+
+    // Windows + Proton: block FreeTP promo browser (path-local .hash / noop cmd.exe).
+    for (const QString& dir : prepDirs)
+        plantFreetpPromoBlock(dir);
+    applyOverlayAliasPolicy(overlayDir, prepDirs);
 
 #if defined(Q_OS_LINUX)
     // Valve LD_PRELOAD only when the install does not already ship OF.me overlay
     // DLLs - unless this game is opted in to the overlay, SOFL-style.
-    appendSteamOverlayEnvironment(info, fakeAppId, overlayDir, forceOverlay, steamFix);
+    appendSteamOverlayEnvironment(info, layer.fakeAppId, overlayDir, forceOverlay, layer.steamFix);
 
     // SOFL refuses to launch at all without the Steam client ("STEAMNOTSTARTED"):
     // the preloaded overlay has nothing to attach to otherwise.

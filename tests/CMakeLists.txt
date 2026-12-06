@@ -80,6 +80,14 @@ target_include_directories(online_fix_package_tests PRIVATE ${core}/install)
 target_link_libraries(online_fix_package_tests PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
 
+add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
+    ${core}/install/online_fix_overlay.cpp ${core}/util/file_utils.cpp)
+target_include_directories(online_fix_overlay_tests PRIVATE
+    ${core}/install ${core}/util ${core}/platform ${core}/plugins ${core}/catalog
+    ${core}/library ${core}/settings)
+target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)
+
 if(WIN32)
     target_sources(reliability_tests PRIVATE
         ${core}/launch/process_launcher.cpp ${core}/launch/process_tracker.cpp)
