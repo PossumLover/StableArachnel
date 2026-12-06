@@ -51,8 +51,16 @@ private slots:
     void gameExecutableScoring_data();
     void gameExecutableScoring();
     void gameExecutableEntryLimit();
+    void splitLaunchArguments_data();
+    void splitLaunchArguments();
     void resolveNativeLaunch();
     void resolveProtonLaunch();
+#ifdef Q_OS_WIN
+    void steamShimBypassesWrapper();
+#endif
+    void refuseDifferentGameWhileRunning();
+    void detailsUseStoredLaunchOption_data();
+    void detailsUseStoredLaunchOption();
     void clearRunning_data();
     void clearRunning();
     void pollRunningGame();
@@ -754,6 +762,33 @@ void CoreFlowTests::gameExecutableEntryLimit()
     QCOMPARE(QFileInfo(findGameExecutableInTree(root.path(), {})).fileName(), QStringLiteral("Game.exe"));
 }
 
+void CoreFlowTests::splitLaunchArguments_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QStringList>("arguments");
+    QTest::newRow("empty double quotes") << QString("--profile \"\" --fullscreen")
+        << QStringList{"--profile", "", "--fullscreen"};
+    QTest::newRow("empty single quotes") << QString("--profile ''")
+        << QStringList{"--profile", ""};
+    QTest::newRow("spaces and tabs") << QString("  one \t two \"  three  \"  ")
+        << QStringList{"one", "two", "  three  "};
+    QTest::newRow("quotes inside words") << QString("pre\"with space\"post tail\"\" \"''\"")
+        << QStringList{"prewith spacepost", "tail", "''"};
+    QTest::newRow("literal apostrophes") << QString("it's 'two words' a''")
+        << QStringList{"it's", "'two", "words'", "a''"};
+    // The splitter treats backslashes literally; they do not escape quotes.
+    QTest::newRow("backslash before quote") << QString(R"(one\"two three")")
+        << QStringList{"one\\two three"};
+    QTest::newRow("unmatched quote") << QString("\"") << QStringList{};
+}
+
+void CoreFlowTests::splitLaunchArguments()
+{
+    QFETCH(QString, text);
+    QFETCH(QStringList, arguments);
+    QCOMPARE(arachnel::core::splitLaunchArguments(text), arguments);
+}
+
 void CoreFlowTests::resolveNativeLaunch()
 {
     QTemporaryDir files;
@@ -844,7 +879,137 @@ void CoreFlowTests::resolveProtonLaunch()
     // Plugin extras, the launch's overrides, then the user's, as on native Linux.
     QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;wine=n;game=n"));
     QCOMPARE(resolved.environment.value("WINEDEBUG"), QStringLiteral("-all,+msgbox"));
+
+    game.launchArgs = "/usr/bin/mangohud %command% game";
+    const auto wrapped = resolveLaunch(info, game, settings, &manager);
+    QVERIFY(wrapped.viaProton);
+    QCOMPARE(wrapped.program, QStringLiteral("/usr/bin/mangohud"));
+    QCOMPARE(wrapped.arguments, QStringList{proton.fileName()} + resolved.arguments);
+    QCOMPARE(wrapped.protonProgram, proton.fileName());
 #endif
+}
+
+#ifdef Q_OS_WIN
+void CoreFlowTests::steamShimBypassesWrapper()
+{
+    // Use a test child in place of Proton. On Linux the real shim startup also
+    // cleans up stray Wine shims, so resolveProtonLaunch covers wrapping there.
+    QTemporaryDir prefix;
+    QVERIFY(prefix.isValid());
+    QVERIFY(QDir(prefix.path()).mkpath("pfx/drive_c"));
+    const QDir appData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    QVERIFY(appData.mkpath("steam-shim"));
+    QFile stub(appData.filePath("steam-shim/steam.exe"));
+    QVERIFY(stub.open(QIODevice::WriteOnly));
+    stub.close();
+
+    const QString proton = QCoreApplication::applicationFilePath();
+    ResolvedLaunch resolved;
+    resolved.viaProton = true;
+    resolved.program = prefix.filePath("missing-wrapper.exe");
+    resolved.protonProgram = proton;
+    resolved.arguments = {proton, "waitforexitandrun", "Game.exe"};
+    resolved.environment = QProcessEnvironment::systemEnvironment();
+
+    LaunchController controller(nullptr, nullptr, nullptr, nullptr, nullptr, {});
+    controller.startSteamShim(prefix.path(), resolved);
+    QVERIFY2(controller.m_steamShim, "The shim did not start through the unwrapped Proton command");
+    QCOMPARE(controller.m_steamShim->program(), proton);
+    QCOMPARE(controller.m_steamShim->arguments(), (QStringList{"run", "C:\\arachnel\\steam.exe"}));
+    QTRY_COMPARE(controller.m_steamShim->state(), QProcess::NotRunning);
+}
+#endif
+
+void CoreFlowTests::refuseDifferentGameWhileRunning()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame running;
+    running.id = "running-game";
+    running.title = "Running Game";
+    running.installPath = install.path();
+    LibraryGame other = running;
+    other.id = "other-game";
+    LibraryModel library;
+    library.setGames({running, other});
+
+    QStringList notices;
+    QString checkpointId;
+    LaunchController::Hooks hooks;
+    hooks.notice = [&](const QString& notice) { notices.append(notice); };
+    hooks.playtimeProgress = [&](const QString& id, qint64, qint64, bool ended) {
+        if (ended)
+            checkpointId = id;
+    };
+    LaunchController controller(&library, nullptr, nullptr, nullptr, nullptr, std::move(hooks));
+    QSignalSpy ended(&controller, &LaunchController::launchSessionEnded);
+    controller.markRunning(running, 0, false, {});
+
+    const QString blocked = QStringLiteral("Stop Running Game before starting another game");
+    controller.launchGame(running.id);
+    QVERIFY(!controller.m_launchPending);
+    QVERIFY(!notices.contains(blocked));
+
+    controller.launchGame(other.id);
+    QVERIFY(!controller.m_launchPending);
+    QVERIFY(notices.contains(blocked));
+    QCOMPARE(controller.runningGameId(), running.id);
+    QVERIFY(ended.isEmpty());
+
+    controller.stopRunningGame();
+    QCOMPARE(checkpointId, running.id);
+    QCOMPARE(ended.size(), 1);
+    QCOMPARE(ended.first().first().toString(), running.id);
+}
+
+void CoreFlowTests::detailsUseStoredLaunchOption_data()
+{
+    QTest::addColumn<QString>("selectedName");
+    QTest::addColumn<bool>("selectedExists");
+    QTest::addColumn<bool>("expectSelected");
+    QTest::newRow("selected executable exists") << "Alternative.bin" << true << true;
+    QTest::newRow("selected executable missing") << "Alternative.bin" << false << false;
+    // Play never runs excluded helpers such as dowser.exe, so details must not name one.
+    QTest::newRow("selected executable excluded") << "dowser.exe" << true << false;
+}
+
+void CoreFlowTests::detailsUseStoredLaunchOption()
+{
+    QFETCH(QString, selectedName);
+    QFETCH(bool, selectedExists);
+    QFETCH(bool, expectSelected);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    QFile scanned(install.filePath("Game.exe"));
+    QVERIFY(scanned.open(QIODevice::WriteOnly));
+    scanned.close();
+    QFile selected(install.filePath(selectedName));
+    if (selectedExists) {
+        QVERIFY(selected.open(QIODevice::WriteOnly));
+        selected.close();
+    }
+    LibraryGame game;
+    game.id = "stored-launch-option-game";
+    game.title = "Game";
+    game.installPath = install.path();
+    GameLaunchOption option;
+    option.id = "alternate";
+    option.executable = selected.fileName();
+    game.launchOptions = {option};
+    game.selectedLaunchOptionId = option.id;
+
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    const QString expected = expectSelected ? selected.fileName() : scanned.fileName();
+    if (selectedExists == expectSelected) {
+        const auto launch = core.m_launchController->buildLaunchInfo(game);
+        QVERIFY(launch);
+        QCOMPARE(launch->executable, expected);
+    }
+    const QVariantMap details = core.entryDetails(game.id);
+    QCOMPARE(details.value("defaultExecutable").toString(), expected);
+    QCOMPARE(details.value("defaultExecutableName").toString(), QFileInfo(expected).fileName());
 }
 
 void CoreFlowTests::clearRunning_data()
@@ -1302,6 +1467,10 @@ void CoreFlowTests::completionUsesJobMarkers()
 
 int main(int argc, char* argv[])
 {
+#ifdef Q_OS_WIN
+    if (argc == 3 && QByteArray(argv[1]) == "run" && QByteArray(argv[2]) == "C:\\arachnel\\steam.exe")
+        return 0;
+#endif
     QCoreApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
 

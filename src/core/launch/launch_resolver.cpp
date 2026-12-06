@@ -17,25 +17,38 @@ QStringList splitLaunchArguments(const QString& text)
     QStringList result;
     QString current;
     bool inQuotes = false;
+    bool tokenStarted = false;
 
     const QString trimmed = text.trimmed();
     for (int i = 0; i < trimmed.size(); ++i) {
         const QChar ch = trimmed.at(i);
         if (ch == QLatin1Char('"')) {
+            tokenStarted = tokenStarted || inQuotes;
             inQuotes = !inQuotes;
             continue;
         }
+        // Apostrophes are otherwise literal: only a standalone '' is an empty argument.
+        if (!inQuotes && !tokenStarted && ch == QLatin1Char('\'')
+            && i + 1 < trimmed.size() && trimmed.at(i + 1) == ch
+            && (i + 2 == trimmed.size() || trimmed.at(i + 2) == QLatin1Char(' ')
+                || trimmed.at(i + 2) == QLatin1Char('\t'))) {
+            tokenStarted = true;
+            ++i;
+            continue;
+        }
         if ((ch == QLatin1Char(' ') || ch == QLatin1Char('\t')) && !inQuotes) {
-            if (!current.isEmpty()) {
+            if (tokenStarted) {
                 result.append(current);
                 current.clear();
+                tokenStarted = false;
             }
             continue;
         }
         current.append(ch);
+        tokenStarted = true;
     }
 
-    if (!current.isEmpty())
+    if (tokenStarted)
         result.append(current);
     return result;
 }
@@ -337,6 +350,7 @@ bool prepareProtonLaunch(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
     if (proton.isEmpty())
         return false;
 
+    resolved.protonProgram = proton;
     QStringList protonArgs = pluginInfo.argumentsPrefix;
     // Protonfixes needs Steam's `waitforexitandrun` verb for game fixes and -pf_*
     // launch options. It also waits for the prefix's wineserver to go idle first

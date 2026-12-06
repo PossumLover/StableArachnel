@@ -848,6 +848,17 @@ void LaunchController::setGameSelectedLaunchOption(const QString& gameId, const 
         m_hooks.setSelectedLaunchOption(gameId, optionId);
 }
 
+bool LaunchController::rejectLaunchWhileRunning(const QString& gameId) const
+{
+    if (!gameRunning())
+        return false;
+    if (m_gameId != gameId && m_hooks.notice) {
+        m_hooks.notice(QCoreApplication::translate("Core", "Stop %1 before starting another game")
+                           .arg(m_gameTitle.isEmpty() ? m_gameId : m_gameTitle));
+    }
+    return true;
+}
+
 void LaunchController::launchGame(const QString& gameId, const QString& optionId)
 {
     const LibraryGame* game = m_library->gameById(gameId);
@@ -856,7 +867,7 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
             m_hooks.notice(QCoreApplication::translate("Core", "Game is not installed yet"));
         return;
     }
-    if (m_launchPending || (gameRunning() && m_gameId == gameId))
+    if (m_launchPending || rejectLaunchWhileRunning(gameId))
         return;
 
     // When no optionId is passed and no preferred launch option is saved, ask user if multiple options exist
@@ -1267,7 +1278,7 @@ void LaunchController::startSteamShim(const QString& compatDataPath,
         logLine(QCoreApplication::translate("Core", "Unsteam: stopped %1 leftover steam.exe stub(s)")
                     .arg(stray));
     }
-    if (compatDataPath.isEmpty() || resolved.program.isEmpty())
+    if (compatDataPath.isEmpty() || resolved.protonProgram.isEmpty())
         return;
 
     const QString windowsPath = ensureSteamShimInPrefix(compatDataPath);
@@ -1281,7 +1292,7 @@ void LaunchController::startSteamShim(const QString& compatDataPath,
     // is visible to the emulator. It is a separate session on purpose: wrapping the game
     // in a batch file would mean rewriting the whole launch command.
     m_steamShim = new QProcess(this);
-    m_steamShim->setProgram(resolved.program);
+    m_steamShim->setProgram(resolved.protonProgram);
     m_steamShim->setArguments({QStringLiteral("run"), windowsPath});
     m_steamShim->setProcessEnvironment(resolved.environment);
     m_steamShim->setStandardOutputFile(QProcess::nullDevice());

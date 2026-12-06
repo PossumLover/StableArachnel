@@ -12,6 +12,7 @@
 #include "job_status.h"
 #include "job_store.h"
 #include "library_store.h"
+#include "launch_plan.h"
 #include "launch_resolver.h"
 #include "online_fix_overlay.h"
 #include "online_fix_package.h"
@@ -140,19 +141,14 @@ QString LibraryController::computeDefaultExecutable(const LibraryGame& gameRef) 
 {
     const LibraryGame* game = &gameRef;
     QString defaultExe;
+    bool hasPluginOptions = false;
     if (m_plugins) {
         if (ISourcePlugin* plugin = m_plugins->plugin(game->sourceId)) {
-            if (!game->selectedLaunchOptionId.isEmpty()) {
-                for (const auto& opt : plugin->launchOptions(*game)) {
-                    if (opt.id == game->selectedLaunchOptionId && !opt.executable.isEmpty()
-                        && QFileInfo::exists(opt.executable)) {
-                        defaultExe = opt.executable;
-                        break;
-                    }
-                }
-            }
+            const auto opts = plugin->launchOptions(*game);
+            hasPluginOptions = !opts.isEmpty();
+            if (const auto* opt = findSelectedLaunchOption(opts, game->selectedLaunchOptionId))
+                defaultExe = opt->executable;
             if (defaultExe.isEmpty()) {
-                const auto opts = plugin->launchOptions(*game);
                 for (const auto& opt : opts) {
                     if (opt.isDefault && !opt.executable.isEmpty() && QFileInfo::exists(opt.executable)) {
                         defaultExe = opt.executable;
@@ -172,6 +168,12 @@ QString LibraryController::computeDefaultExecutable(const LibraryGame& gameRef) 
                 }
             }
         }
+    }
+    if (defaultExe.isEmpty() && !hasPluginOptions) {
+        const auto* opt = findSelectedLaunchOption(game->launchOptions, game->selectedLaunchOptionId);
+        // Play skips excluded helpers (crash reporters, redists) the same way.
+        if (opt && !isExcludedGameExecutable(QFileInfo(opt->executable).fileName()))
+            defaultExe = opt->executable;
     }
     if (defaultExe.isEmpty()) {
         const QString markerPath = game->installPath + QStringLiteral("/.arachnel-steamidra");

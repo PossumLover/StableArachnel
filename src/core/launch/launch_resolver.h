@@ -14,6 +14,8 @@ class ProtonManager;
 
 struct ResolvedLaunch {
     QString program;
+    /** Proton itself, before Steam runtime or user wrappers are applied. */
+    QString protonProgram;
     QStringList arguments;
     QString workingDirectory;
     QProcessEnvironment environment;

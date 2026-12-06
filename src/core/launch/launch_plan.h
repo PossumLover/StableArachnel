@@ -18,6 +18,10 @@ struct ResolvedLaunch;
 /** True when the launch names an executable that exists. */
 bool hasUsableExecutable(const LaunchInfo& info);
 
+/** Finds the selected option whose executable exists, if any. */
+const GameLaunchOption* findSelectedLaunchOption(const QVector<GameLaunchOption>& options,
+                                                 const QString& selectedId);
+
 /**
  * Takes the executable, working directory and arguments from the launch option the user
  * picked, when the plugin gave no usable executable. An option whose file is missing is

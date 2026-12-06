@@ -15,20 +15,29 @@ bool hasUsableExecutable(const LaunchInfo& info)
     return !info.executable.isEmpty() && QFileInfo::exists(info.executable);
 }
 
+const GameLaunchOption* findSelectedLaunchOption(const QVector<GameLaunchOption>& options,
+                                                 const QString& selectedId)
+{
+    if (selectedId.isEmpty())
+        return nullptr;
+    for (const GameLaunchOption& opt : options) {
+        if (opt.id == selectedId && !opt.executable.isEmpty() && QFileInfo::exists(opt.executable))
+            return &opt;
+    }
+    return nullptr;
+}
+
 void applySelectedLaunchOption(LaunchInfo& info, const QVector<GameLaunchOption>& options,
                                const QString& selectedId)
 {
-    if (selectedId.isEmpty() || hasUsableExecutable(info))
+    if (hasUsableExecutable(info))
         return;
-    for (const GameLaunchOption& opt : options) {
-        if (opt.id == selectedId && !opt.executable.isEmpty() && QFileInfo::exists(opt.executable)) {
-            info.executable = opt.executable;
-            info.workingDirectory = opt.workingDirectory.isEmpty()
-                                        ? QFileInfo(opt.executable).absolutePath()
-                                        : opt.workingDirectory;
-            info.arguments = opt.arguments;
-            return;
-        }
+    if (const auto* opt = findSelectedLaunchOption(options, selectedId)) {
+        info.executable = opt->executable;
+        info.workingDirectory = opt->workingDirectory.isEmpty()
+                                    ? QFileInfo(opt->executable).absolutePath()
+                                    : opt->workingDirectory;
+        info.arguments = opt->arguments;
     }
 }
 

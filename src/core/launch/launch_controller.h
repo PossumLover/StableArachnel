@@ -71,6 +71,7 @@ signals:
 private:
     friend class ::CoreFlowTests;
 
+    bool rejectLaunchWhileRunning(const QString& gameId) const;
     void launchAfterRuntime(const LibraryGame& gameCopy);
     void runSteamless(const LibraryGame& game);
     /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
