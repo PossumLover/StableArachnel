@@ -61,6 +61,7 @@ def main():
         lowered = {k: min(v, over[k]) for k, v in baseline.items() if k in over}
         BASELINE.write_text(json.dumps(dict(sorted(lowered.items())), indent=1) + "\n")
         print(f"baseline: {len(baseline)} -> {len(lowered)} functions")
+        baseline = lowered
 
     if failures:
         print("Complexity check failed. Split the function, or simplify it, instead of "
