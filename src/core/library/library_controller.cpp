@@ -137,79 +137,88 @@ bool LibraryController::hasGameExecutableCached(const QString& installPath) cons
     return found;
 }
 
-QString LibraryController::computeDefaultExecutable(const LibraryGame& gameRef) const
+QString LibraryController::computeDefaultExecutable(const LibraryGame& game) const
 {
-    const LibraryGame* game = &gameRef;
-    QString defaultExe;
-    bool hasPluginOptions = false;
-    if (m_plugins) {
-        if (ISourcePlugin* plugin = m_plugins->plugin(game->sourceId)) {
-            const auto opts = plugin->launchOptions(*game);
-            hasPluginOptions = !opts.isEmpty();
-            if (const auto* opt = findSelectedLaunchOption(opts, game->selectedLaunchOptionId))
-                defaultExe = opt->executable;
-            if (defaultExe.isEmpty()) {
-                for (const auto& opt : opts) {
-                    if (opt.isDefault && !opt.executable.isEmpty() && QFileInfo::exists(opt.executable)) {
-                        defaultExe = opt.executable;
-                        break;
-                    }
-                }
-                if (defaultExe.isEmpty() && !opts.isEmpty() && !opts.first().executable.isEmpty()
-                    && QFileInfo::exists(opts.first().executable)) {
-                    defaultExe = opts.first().executable;
-                }
-            }
-            if (defaultExe.isEmpty()) {
-                const LaunchInfo li = plugin->launchInfo(*game);
-                if (!li.executable.isEmpty() && QFileInfo::exists(li.executable)
-                    && !isExcludedGameExecutable(QFileInfo(li.executable).fileName())) {
-                    defaultExe = li.executable;
-                }
-            }
-        }
-    }
-    if (defaultExe.isEmpty() && !hasPluginOptions) {
-        const auto* opt = findSelectedLaunchOption(game->launchOptions, game->selectedLaunchOptionId);
-        // Play skips excluded helpers (crash reporters, redists) the same way.
-        if (opt && !isExcludedGameExecutable(QFileInfo(opt->executable).fileName()))
-            defaultExe = opt->executable;
-    }
-    if (defaultExe.isEmpty()) {
-        const QString markerPath = game->installPath + QStringLiteral("/.arachnel-steamidra");
-        if (QFileInfo::exists(markerPath)) {
-            QFile f(markerPath);
-            if (f.open(QIODevice::ReadOnly)) {
-                const QJsonObject rootObj = QJsonDocument::fromJson(f.readAll()).object();
-                const QJsonArray arr = rootObj.value(QStringLiteral("launchOptions")).toArray();
-                for (const auto& v : arr) {
-                    if (!v.isObject())
-                        continue;
-                    const QJsonObject o = v.toObject();
-                    QString optExe = o.value(QStringLiteral("path")).toString();
-                    if (optExe.isEmpty())
-                        optExe = o.value(QStringLiteral("executable")).toString();
-                    if (!optExe.isEmpty() && QFileInfo::exists(optExe)
-                        && !isExcludedGameExecutable(QFileInfo(optExe).fileName())) {
-                        const QString optId = o.value(QStringLiteral("id")).toString();
-                        if (!game->selectedLaunchOptionId.isEmpty() && optId == game->selectedLaunchOptionId) {
-                            defaultExe = optExe;
-                            break;
-                        }
-                        if (defaultExe.isEmpty() || o.value(QStringLiteral("isDefault")).toBool(false)) {
-                            defaultExe = optExe;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (defaultExe.isEmpty()) {
-        defaultExe = findGameExecutableInTree(game->installPath, game->title);
+    const PluginExecutable pluginExe = pluginExecutableFor(game);
+    if (!pluginExe.path.isEmpty())
+        return pluginExe.path;
+    // A plugin that supplied options owns that list, even if none are usable.
+    if (!pluginExe.hasOptions) {
+        const QString persistedExe = persistedExecutableFor(game);
+        if (!persistedExe.isEmpty())
+            return persistedExe;
     }
 
+    const QString markerExe = markerExecutableFor(game);
+    if (!markerExe.isEmpty())
+        return markerExe;
+    return findGameExecutableInTree(game.installPath, game.title);
+}
 
-    return defaultExe;
+LibraryController::PluginExecutable LibraryController::pluginExecutableFor(const LibraryGame& game) const
+{
+    ISourcePlugin* plugin = m_plugins ? m_plugins->plugin(game.sourceId) : nullptr;
+    if (!plugin)
+        return {};
+
+    const auto options = plugin->launchOptions(game);
+    const bool hasOptions = !options.isEmpty();
+    if (const auto* option = findSelectedLaunchOption(options, game.selectedLaunchOptionId))
+        return {option->executable, hasOptions};
+    for (const auto& option : options) {
+        if (option.isDefault && !option.executable.isEmpty() && QFileInfo::exists(option.executable))
+            return {option.executable, hasOptions};
+    }
+    if (hasOptions && !options.first().executable.isEmpty()
+        && QFileInfo::exists(options.first().executable)) {
+        return {options.first().executable, hasOptions};
+    }
+    const LaunchInfo info = plugin->launchInfo(game);
+    if (hasUsableExecutable(info) && !isExcludedGameExecutable(QFileInfo(info.executable).fileName()))
+        return {info.executable, hasOptions};
+    return {{}, hasOptions};
+}
+
+QString LibraryController::persistedExecutableFor(const LibraryGame& game)
+{
+    const auto* option = findSelectedLaunchOption(game.launchOptions, game.selectedLaunchOptionId);
+    // Play skips excluded helpers (crash reporters, redists) the same way.
+    if (option && !isExcludedGameExecutable(QFileInfo(option->executable).fileName()))
+        return option->executable;
+    return {};
+}
+
+QString LibraryController::markerExecutableFor(const LibraryGame& game)
+{
+    const QString markerPath = game.installPath + QStringLiteral("/.arachnel-steamidra");
+    if (!QFileInfo::exists(markerPath))
+        return {};
+    QFile marker(markerPath);
+    if (!marker.open(QIODevice::ReadOnly))
+        return {};
+
+    const QJsonObject root = QJsonDocument::fromJson(marker.readAll()).object();
+    const QJsonArray options = root.value(QStringLiteral("launchOptions")).toArray();
+    QString executable;
+    for (const auto& value : options) {
+        if (!value.isObject())
+            continue;
+        const QJsonObject option = value.toObject();
+        QString path = option.value(QStringLiteral("path")).toString();
+        if (path.isEmpty())
+            path = option.value(QStringLiteral("executable")).toString();
+        if (path.isEmpty() || !QFileInfo::exists(path)
+            || isExcludedGameExecutable(QFileInfo(path).fileName())) {
+            continue;
+        }
+
+        const QString id = option.value(QStringLiteral("id")).toString();
+        if (!game.selectedLaunchOptionId.isEmpty() && id == game.selectedLaunchOptionId)
+            return path;
+        if (executable.isEmpty() || option.value(QStringLiteral("isDefault")).toBool(false))
+            executable = path;
+    }
+    return executable;
 }
 
 const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& entryId,
@@ -243,25 +252,38 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
     if (info.isEmpty())
         info = catalogInfo;
 
-    auto asStringList = [](const QVariant& value) -> QStringList {
-        if (value.metaType().id() == QMetaType::QStringList)
-            return value.toStringList();
-        if (value.canConvert<QStringList>())
-            return value.toStringList();
-        if (value.metaType().id() == QMetaType::QVariantList) {
-            QStringList out;
-            const QVariantList list = value.toList();
-            out.reserve(list.size());
-            for (const QVariant& item : list) {
-                const QString s = item.toString();
-                if (!s.isEmpty())
-                    out.append(s);
-            }
-            return out;
-        }
-        return {};
-    };
+    mergeCatalogDetails(info, catalogInfo);
+    fillCachedMetadata(info);
+    addStoreLinks(info);
+    addCatalogFeatures(info, entryId);
+    addInstallDetails(info, entryId);
+    return info;
+}
 
+namespace {
+QStringList asStringList(const QVariant& value)
+{
+    if (value.metaType().id() == QMetaType::QStringList)
+        return value.toStringList();
+    if (value.canConvert<QStringList>())
+        return value.toStringList();
+    if (value.metaType().id() == QMetaType::QVariantList) {
+        QStringList out;
+        const QVariantList list = value.toList();
+        out.reserve(list.size());
+        for (const QVariant& item : list) {
+            const QString s = item.toString();
+            if (!s.isEmpty())
+                out.append(s);
+        }
+        return out;
+    }
+    return {};
+}
+} // namespace
+
+void LibraryController::mergeCatalogDetails(QVariantMap& info, const QVariantMap& catalogInfo)
+{
     for (const QString& key : {QStringLiteral("description"), QStringLiteral("genres"),
                                QStringLiteral("sizeLabel"), QStringLiteral("coverUrl"),
                                QStringLiteral("version"), QStringLiteral("uploadDate"),
@@ -277,23 +299,32 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
         if (!shots.isEmpty())
             info.insert(QStringLiteral("screenshotUrls"), QVariant::fromValue(shots));
     }
+}
+
+void LibraryController::fillCachedMetadata(QVariantMap& info) const
+{
     const QString title = info.value(QStringLiteral("title")).toString();
-    if (!title.isEmpty() && m_metadata) {
-        const GameMetadata metadata = m_metadata->metadataForTitle(title);
-        if (info.value(QStringLiteral("description")).toString().isEmpty()
-            && !metadata.description.isEmpty())
-            info.insert(QStringLiteral("description"), metadata.description);
-        if (asStringList(info.value(QStringLiteral("screenshotUrls"))).isEmpty()
-            && !metadata.screenshotUrls.isEmpty())
-            info.insert(QStringLiteral("screenshotUrls"),
-                        QVariant::fromValue(metadata.screenshotUrls));
-        if (info.value(QStringLiteral("trailerUrl")).toString().isEmpty()
-            && !metadata.trailerUrl.isEmpty())
-            info.insert(QStringLiteral("trailerUrl"), metadata.trailerUrl);
-        if (info.value(QStringLiteral("trailerThumbnailUrl")).toString().isEmpty()
-            && !metadata.trailerThumbnailUrl.isEmpty())
-            info.insert(QStringLiteral("trailerThumbnailUrl"), metadata.trailerThumbnailUrl);
-    }
+    if (title.isEmpty() || !m_metadata)
+        return;
+
+    const GameMetadata metadata = m_metadata->metadataForTitle(title);
+    if (info.value(QStringLiteral("description")).toString().isEmpty()
+        && !metadata.description.isEmpty())
+        info.insert(QStringLiteral("description"), metadata.description);
+    if (asStringList(info.value(QStringLiteral("screenshotUrls"))).isEmpty()
+        && !metadata.screenshotUrls.isEmpty())
+        info.insert(QStringLiteral("screenshotUrls"),
+                    QVariant::fromValue(metadata.screenshotUrls));
+    if (info.value(QStringLiteral("trailerUrl")).toString().isEmpty()
+        && !metadata.trailerUrl.isEmpty())
+        info.insert(QStringLiteral("trailerUrl"), metadata.trailerUrl);
+    if (info.value(QStringLiteral("trailerThumbnailUrl")).toString().isEmpty()
+        && !metadata.trailerThumbnailUrl.isEmpty())
+        info.insert(QStringLiteral("trailerThumbnailUrl"), metadata.trailerThumbnailUrl);
+}
+
+void LibraryController::addStoreLinks(QVariantMap& info) const
+{
     const QString sourceId = info.value(QStringLiteral("sourceId")).toString();
     if (m_hooks.sourceWebsiteFor)
         info.insert(QStringLiteral("sourceWebsiteUrl"), m_hooks.sourceWebsiteFor(sourceId));
@@ -301,6 +332,10 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
     if (!steamAppId.isEmpty())
         info.insert(QStringLiteral("steamStoreUrl"),
                     QStringLiteral("https://store.steampowered.com/app/%1/").arg(steamAppId));
+}
+
+void LibraryController::addCatalogFeatures(QVariantMap& info, const QString& entryId) const
+{
     if (const CatalogEntry* entry = m_hooks.findCatalogEntry ? m_hooks.findCatalogEntry(entryId) : nullptr) {
         int addonCount = entry->addons.size();
         if (entry->sourceId == QStringLiteral("steamidra")) {
@@ -323,6 +358,10 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
         if (info.value(QStringLiteral("genres")).toString().isEmpty())
             info.insert(QStringLiteral("genres"), genreLabelsFromBits(entry->genreBits));
     }
+}
+
+void LibraryController::addInstallDetails(QVariantMap& info, const QString& entryId) const
+{
     if (info.value(QStringLiteral("downloadPath")).toString().isEmpty() && m_hooks.findLatestJob) {
         if (const JobEntry* job = m_hooks.findLatestJob(entryId))
             info.insert(QStringLiteral("downloadPath"), job->savePath);
@@ -352,8 +391,6 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
         info.insert(QStringLiteral("defaultExecutable"), probe.defaultExe);
         info.insert(QStringLiteral("defaultExecutableName"), QFileInfo(probe.defaultExe).fileName());
     }
-
-    return info;
 }
 
 void LibraryController::setGameAutoUpdate(const QString& entryId, bool enabled)

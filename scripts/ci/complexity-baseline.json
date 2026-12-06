@@ -24,8 +24,6 @@
  "src/core/jobs/torbox_download_session.cpp::arachnel::core::TorBoxDownloadSession::downloadFile( const TransferPtr & t , const QUrl & url)": 29,
  "src/core/library/achievement_files.cpp::arachnel::core::readAchievementUnlocks( const QString & filePath , bool * valid)": 31,
  "src/core/library/achievement_service.cpp::arachnel::core::AchievementService::refresh( const QString & gameId , const QString & appId , const QString & language , const AchievementLocations & locations , bool force , bool notifyUnlocks)": 28,
- "src/core/library/library_controller.cpp::arachnel::core::LibraryController::computeDefaultExecutable( const LibraryGame & gameRef) const": 35,
- "src/core/library/library_controller.cpp::arachnel::core::LibraryController::entryDetails( const QString & entryId) const": 46,
  "src/core/library/library_facade_sync.cpp::arachnel::core::CoreController::restartPluginOwnedDownload( const QString & jobId)": 28,
  "src/core/library/library_facade_verify.cpp::arachnel::core::CoreController::verifyGameFiles( const QString & entryId)": 27,
  "src/core/platform/steam_shortcut_service.cpp::arachnel::core::parseShortcutObject( const QByteArray & data , int & pos , ShortcutEntry * entry)": 43,

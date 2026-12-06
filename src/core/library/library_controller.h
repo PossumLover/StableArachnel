@@ -129,8 +129,22 @@ private:
     };
     const FsProbe& fsProbeFor(const QString& entryId, const QString& installPath,
                               const LibraryGame* game) const;
+    struct PluginExecutable {
+        QString path;
+        bool hasOptions = false;
+    };
     QString computeDefaultExecutable(const LibraryGame& game) const;
+    PluginExecutable pluginExecutableFor(const LibraryGame& game) const;
+    static QString persistedExecutableFor(const LibraryGame& game);
+    static QString markerExecutableFor(const LibraryGame& game);
     bool hasGameExecutableCached(const QString& installPath) const;
+
+    static void mergeCatalogDetails(QVariantMap& info, const QVariantMap& catalogInfo);
+    void fillCachedMetadata(QVariantMap& info) const;
+    void addStoreLinks(QVariantMap& info) const;
+    void addCatalogFeatures(QVariantMap& info, const QString& entryId) const;
+    void addInstallDetails(QVariantMap& info, const QString& entryId) const;
+
     mutable QHash<QString, FsProbe> m_fsProbe;
     mutable QHash<QString, ExeProbe> m_exeProbe;
     LibraryModel* m_library;
