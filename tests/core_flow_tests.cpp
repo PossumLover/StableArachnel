@@ -791,7 +791,11 @@ void CoreFlowTests::downloadCompletion()
     job.expectedUploadDate = "2026-01-01";
     job.expectedSteamAppId = "123";
     seed();
+    QStringList pluginNotices;
+    const auto watchNotices = connect(&controller, &CoreController::userNoticeChanged, this,
+                                      [&] { pluginNotices.append(controller.userNotice()); });
     finish(job, installPath);
+    disconnect(watchNotices);
     game = controller.m_libraryStore.gameById(job.entryId);
     QVERIFY(game);
     QCOMPARE(game->version, job.expectedVersion);
@@ -800,7 +804,8 @@ void CoreFlowTests::downloadCompletion()
     QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
     // The missing parent is never looked up. (Linux posts its own platform notices
     // after an install, so the notice count is not compared here.)
-    QVERIFY(!controller.userNotice().contains(QStringLiteral("not found")));
+    for (const QString& notice : pluginNotices)
+        QVERIFY2(!notice.contains(QStringLiteral("not found")), qPrintable(notice));
 
     job.kind = JobKind::Verify;
     seed();
@@ -819,10 +824,12 @@ void CoreFlowTests::downloadCompletion()
     finish(job, installPath);
     // ODD: The catalog refresh can immediately replace the incomplete-version notice,
     // even though the update still commits successfully.
-    QCOMPARE(notices,
-             (QStringList{"Update finished, but version info is incomplete. "
-                          "Refresh the catalog and update again if the chip stays.",
-                          "No catalog URL configured for source completion-test-source"}));
+    // Linux adds platform notices of its own, so check order rather than the whole list.
+    const int incomplete = notices.indexOf(
+        "Update finished, but version info is incomplete. "
+        "Refresh the catalog and update again if the chip stays.");
+    const int refresh = notices.indexOf("No catalog URL configured for source completion-test-source");
+    QVERIFY2(incomplete >= 0 && refresh > incomplete, qPrintable(notices.join(" | ")));
     QVERIFY(controller.m_libraryStore.gameById(job.entryId));
     QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
 }
