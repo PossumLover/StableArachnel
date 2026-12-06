@@ -159,6 +159,8 @@ endif()
 add_library(arachnel_plugin_api OBJECT src/core/plugins/plugin_api.cpp)
 set_target_properties(arachnel_plugin_api PROPERTIES AUTOMOC OFF AUTOUIC OFF)
 target_include_directories(arachnel_plugin_api PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
+# This file defines the symbol, so it must see the export declaration, not dllimport.
+target_compile_definitions(arachnel_plugin_api PRIVATE ARACHNEL_PLUGIN_BUILD)
 target_link_libraries(arachnel_plugin_api PRIVATE Qt6::Core)
 
 add_library(arachnel_core STATIC ${ARACHNEL_CORE_SOURCES})
