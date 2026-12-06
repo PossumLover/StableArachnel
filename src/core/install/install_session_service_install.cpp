@@ -394,7 +394,7 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
                       << "steamAppId" << game.steamAppId;
 
     if (!game.installPath.isEmpty() && QFileInfo::exists(game.installPath))
-        writeInstallMarker(game.installPath, game.id, game.sourceId);
+        writeInstallMarker(game.installPath, game.id, game.sourceId, game.version, game.uploadDate);
 
     // Drop installer/torrent payload once the game is in the library.
     cleanupDownloadArtifact(savePath, game.installPath, libId);

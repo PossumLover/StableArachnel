@@ -46,6 +46,10 @@ private slots:
     void removeGameProtectsSharedPaths();
     void removeGameAfterForcedLibraryRemoval_data();
     void removeGameAfterForcedLibraryRemoval();
+    void rescanInstallIdentity_data();
+    void rescanInstallIdentity();
+    void rescanInstallVersion_data();
+    void rescanInstallVersion();
     void installCleanupWithLibraryAlias_data();
     void installCleanupWithLibraryAlias();
     void relatedProcessMatching_data();
@@ -344,6 +348,131 @@ void CoreFlowTests::removeGameAfterForcedLibraryRemoval()
     store.upsertGame(game);
     controller.removeGame(game.id, true);
     QVERIFY(!QFileInfo::exists(inferredPath));
+}
+
+void CoreFlowTests::rescanInstallIdentity_data()
+{
+    QTest::addColumn<QByteArray>("marker");
+    QTest::addColumn<QString>("expectedId");
+    QTest::addColumn<QString>("expectedSourceId");
+    QTest::addColumn<bool>("alreadyKnown");
+
+    const QByteArray identified = R"({"schemaVersion":1,"id":" abc123 ","sourceId":"original-source"})";
+    QTest::newRow("marker identity") << identified << QString("abc123")
+                                     << QString("original-source") << false;
+    QTest::newRow("no marker id") << QByteArray(R"({"schemaVersion":1})") << QString("prefix-My Game")
+                                  << QString("prefix") << false;
+    // Older markers have no source: the catalog's wins over the folder guess.
+    QTest::newRow("marker id without source") << QByteArray(R"({"schemaVersion":1,"id":"abc123"})")
+                                              << QString("abc123") << QString("catalog-source") << false;
+    QTest::newRow("known marker id") << identified << QString("abc123")
+                                      << QString("original-source") << true;
+}
+
+void CoreFlowTests::rescanInstallIdentity()
+{
+    QFETCH(QByteArray, marker);
+    QFETCH(QString, expectedId);
+    QFETCH(QString, expectedSourceId);
+    QFETCH(bool, alreadyKnown);
+
+    QTemporaryDir library;
+    QVERIFY(library.isValid());
+    const QString installPath = library.filePath("prefix-My Game");
+    QVERIFY(QDir().mkpath(installPath));
+    QFile exe(QDir(installPath).filePath("Game.exe"));
+    QVERIFY(exe.open(QIODevice::WriteOnly));
+    exe.close();
+    QFile markerFile(installMarkerPath(installPath));
+    QVERIFY(markerFile.open(QIODevice::WriteOnly));
+    QCOMPARE(markerFile.write(marker), marker.size());
+    markerFile.close();
+
+    CoreController core;
+    core.m_libraryStore.setGames({});
+    core.m_settings.storageLibraries()->setLibraries({{"test-library", "Test", library.path(), true}});
+    CatalogEntry entry;
+    entry.id = expectedId;
+    entry.title = "Catalog Title";
+    if (entry.id == "abc123")
+        entry.sourceId = "catalog-source";
+    core.m_catalogCache = {entry};
+    core.m_catalogIdToCacheIndex.insert(entry.id, 0);
+
+    if (alreadyKnown) {
+        LibraryGame known;
+        known.id = expectedId;
+        core.m_libraryStore.upsertGame(known);
+    }
+    auto* scanner = core.m_libraryController;
+    const auto candidates = LibraryController::discoverInstallCandidates(scanner->scanInput());
+    QCOMPARE(candidates.size(), alreadyKnown ? 0 : 1);
+    QCOMPARE(scanner->commitScanCandidates(candidates), alreadyKnown ? 0 : 1);
+
+    const auto* game = core.m_libraryStore.gameById(expectedId);
+    QVERIFY(game);
+    QCOMPARE(game->installPath, alreadyKnown ? QString() : installPath);
+    if (!alreadyKnown) {
+        QCOMPARE(game->title, entry.title);
+        QCOMPARE(game->sourceId, expectedSourceId);
+    }
+}
+
+void CoreFlowTests::rescanInstallVersion_data()
+{
+    QTest::addColumn<QString>("installedVersion");
+    QTest::addColumn<QString>("installedUploadDate");
+
+    QTest::newRow("stamped installed version") << QString("1.0") << QString("2025-01-01");
+    QTest::newRow("legacy marker without version") << QString() << QString();
+}
+
+void CoreFlowTests::rescanInstallVersion()
+{
+    QFETCH(QString, installedVersion);
+    QFETCH(QString, installedUploadDate);
+
+    QTemporaryDir library;
+    QVERIFY(library.isValid());
+    const QString id = "versioned-game";
+    const QString installPath = library.filePath(id);
+    QVERIFY(QDir().mkpath(installPath));
+    QFile exe(QDir(installPath).filePath("Game.exe"));
+    QVERIFY(exe.open(QIODevice::WriteOnly));
+    exe.close();
+
+    CoreController core;
+    core.m_libraryStore.setGames({});
+    core.m_settings.storageLibraries()->setLibraries({{"test-library", "Test", library.path(), true}});
+    CatalogEntry entry;
+    entry.id = id;
+    entry.title = "Catalog Title";
+    entry.version = "2.0";
+    entry.uploadDate = "2026-01-01";
+    core.m_catalogCache = {entry};
+    core.m_catalogIdToCacheIndex.insert(entry.id, 0);
+
+    auto* scanner = core.m_libraryController;
+    if (installedVersion.isEmpty()) {
+        QVERIFY(writeInstallMarker(installPath, id));
+    } else {
+        LibraryGame installed;
+        installed.id = id;
+        installed.installPath = installPath;
+        installed.version = installedVersion;
+        installed.uploadDate = installedUploadDate;
+        core.m_libraryStore.upsertGame(installed);
+        QCOMPARE(scanner->scanInstalledGames(), 0);
+        QVERIFY(hasInstallMarker(installPath));
+        core.m_libraryStore.removeGame(id);
+    }
+
+    QCOMPARE(scanner->scanInstalledGames(), 1);
+    const auto* game = core.m_libraryStore.gameById(id);
+    QVERIFY(game);
+    QCOMPARE(game->title, entry.title);
+    QCOMPARE(game->version, installedVersion);
+    QCOMPARE(game->uploadDate, installedUploadDate);
 }
 
 void CoreFlowTests::installCleanupWithLibraryAlias_data()

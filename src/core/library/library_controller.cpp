@@ -1054,12 +1054,17 @@ QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCand
                 continue;
 
             const QString installPath = QDir::cleanPath(dirInfo.absoluteFilePath());
-            if (input.knownIds.contains(folderName)
-                || input.knownPaths.contains(installPath.toLower()))
+            if (input.knownPaths.contains(installPath.toLower()))
                 continue;
 
             // Only folders Arachnel itself installed (marker written on commit).
             if (!hasInstallMarker(installPath))
+                continue;
+
+            const InstallMarker marker = readInstallMarker(installPath);
+            const QString markerId = marker.id.trimmed();
+            const QString id = markerId.isEmpty() ? folderName : markerId;
+            if (input.knownIds.contains(id))
                 continue;
 
             const QString executable = findGameExecutableInTree(installPath);
@@ -1067,11 +1072,16 @@ QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCand
                 continue;
 
             ScanCandidate c;
+            c.id = id;
             c.folderName = folderName;
             c.installPath = installPath;
             c.executable = executable;
             c.libraryId = library.id;
-            c.sourceId = guessSourceIdFromFolder(folderName);
+            const QString markerSourceId = marker.sourceId.trimmed();
+            c.sourceIdFromMarker = !markerSourceId.isEmpty();
+            c.sourceId = c.sourceIdFromMarker ? markerSourceId : guessSourceIdFromFolder(folderName);
+            c.version = marker.version;
+            c.uploadDate = marker.uploadDate;
             out.append(std::move(c));
         }
     }
@@ -1088,7 +1098,8 @@ int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candid
         if (game.installPath.isEmpty() || !QFileInfo::exists(game.installPath))
             continue;
         if (!hasInstallMarker(game.installPath))
-            writeInstallMarker(game.installPath, game.id, game.sourceId);
+            writeInstallMarker(game.installPath, game.id, game.sourceId, game.version,
+                               game.uploadDate);
     }
 
     int added = 0;
@@ -1097,30 +1108,33 @@ int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candid
         if (root.isEmpty() || QDir(root).absolutePath() != QFileInfo(c.installPath).absolutePath()
             || !QFileInfo::exists(c.executable))
             continue;
-        if (m_store->gameById(c.folderName) || installPathTaken(m_store, c.installPath))
+        if (m_store->gameById(c.id) || installPathTaken(m_store, c.installPath))
             continue;
 
         LibraryGame game;
-        game.id = c.folderName;
+        game.id = c.id;
         game.installPath = c.installPath;
         game.executableOverride = c.executable;
         game.libraryId = c.libraryId;
         game.sourceId = c.sourceId;
         game.sourceName = pluginDisplayName(m_plugins, c.sourceId);
+        game.version = c.version;
+        game.uploadDate = c.uploadDate;
         game.installKind = InstallKind::PortableArchive;
 
         if (m_hooks.findCatalogEntry) {
-            if (const CatalogEntry* entry = m_hooks.findCatalogEntry(c.folderName)) {
+            if (const CatalogEntry* entry = m_hooks.findCatalogEntry(c.id)) {
                 game.title = entry->title;
                 if (entry->coverUrl.startsWith(QStringLiteral("file:")))
                     game.coverUrl = entry->coverUrl;
-                game.sourceId = entry->sourceId.isEmpty() ? c.sourceId : entry->sourceId;
-                game.sourceName = pluginDisplayName(m_plugins, game.sourceId);
-                game.version = entry->version;
+                // A marker without a source (older installs) falls back to the catalog's, then the guess.
+                if (!c.sourceIdFromMarker && !entry->sourceId.isEmpty()) {
+                    game.sourceId = entry->sourceId;
+                    game.sourceName = pluginDisplayName(m_plugins, game.sourceId);
+                }
                 game.description = entry->description;
                 game.genres = entry->genres;
                 game.sizeLabel = entry->sizeLabel;
-                game.uploadDate = entry->uploadDate;
                 game.magnetUri = entry->magnetUris.value(0);
                 game.steamAppId = entry->steamAppId;
                 game.installKind = entry->installKind;

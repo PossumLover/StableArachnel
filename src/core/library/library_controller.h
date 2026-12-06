@@ -85,11 +85,15 @@ public:
     int scanInstalledGames();
     /** Filesystem-only discovery (safe off the UI thread). */
     struct ScanCandidate {
+        QString id;
         QString folderName;
         QString installPath;
         QString executable;
         QString libraryId;
         QString sourceId;
+        bool sourceIdFromMarker = false;
+        QString version;
+        QString uploadDate;
     };
     struct ScanInput {
         QVector<StorageLibrary> libraries;
