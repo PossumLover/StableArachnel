@@ -1,7 +1,5 @@
 {
  "src/app/main.cpp::main( int argc , char * argv [ ])": 36,
- "src/core/catalog/catalog_controller.cpp::arachnel::core::CatalogController::applyMergedCatalogResult( quint64 generation , QVector<CatalogEntry> merged , QHash<QString,QVector<CatalogEntry>> installOffers , QHash<QString,QString> entryIdToOfferGroup , bool preview)": 32,
- "src/core/catalog/catalog_controller.cpp::arachnel::core::CatalogController::loadCatalogSourceNow( const QString & sourceId)": 26,
  "src/core/catalog/catalog_cover_coordinator.cpp::arachnel::core::CatalogCoverCoordinator::requestCatalogCover( const QString & entryId , CoverFetchPriority priority)": 28,
  "src/core/catalog/catalog_facade_install.cpp::arachnel::core::CoreController::ensureCatalogAddons( const QString & entryId)": 43,
  "src/core/catalog/catalog_facade_install.cpp::arachnel::core::CoreController::installResolvedCatalogEntry( const CatalogEntry & entryIn , const QString & libraryId , const QVariantList & addonIdsVariant , const QString & installMode)": 30,
@@ -24,8 +22,6 @@
  "src/core/jobs/job_orchestrator.cpp::arachnel::core::JobOrchestrator::restoreJobs()": 27,
  "src/core/jobs/job_orchestrator_progress.cpp::arachnel::core::JobOrchestrator::reportPluginProgress( const QString & jobId , const OwnedDownloadProgress & progress)": 48,
  "src/core/jobs/torbox_download_session.cpp::arachnel::core::TorBoxDownloadSession::downloadFile( const TransferPtr & t , const QUrl & url)": 29,
- "src/core/launch/launch_controller.cpp::arachnel::core::LaunchController::launchGame( const QString & gameId , const QString & optionId)": 27,
- "src/core/launch/launch_controller.cpp::arachnel::core::LaunchController::launchLogText( const QString & gameId) const": 31,
  "src/core/library/achievement_files.cpp::arachnel::core::readAchievementUnlocks( const QString & filePath , bool * valid)": 31,
  "src/core/library/achievement_service.cpp::arachnel::core::AchievementService::refresh( const QString & gameId , const QString & appId , const QString & language , const AchievementLocations & locations , bool force , bool notifyUnlocks)": 28,
  "src/core/library/library_controller.cpp::arachnel::core::LibraryController::computeDefaultExecutable( const LibraryGame & gameRef) const": 35,
