@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 namespace arachnel::core {
@@ -12,6 +14,11 @@ struct WineErrorWatchHints {
     QString executableName;
     QString fakeSteamAppId;
 };
+
+/** Match a process outside the tracked launch tree; Linux command lines are NUL-separated. */
+bool processMatchesLaunch(bool windows, const QStringList& installRoots,
+                          const QString& executablePath, const QString& workingDirectory,
+                          const QByteArray& commandLine);
 
 /** Pids tied to this launch: process tree plus Wine/Proton kids reparented off the tree. */
 QList<qint64> relatedLaunchPids(qint64 launchProcessId, const WineErrorWatchHints& hints);

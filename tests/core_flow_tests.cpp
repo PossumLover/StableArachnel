@@ -9,14 +9,20 @@
 #include "proton_manager.h"
 #include "settings_store.h"
 #include "vr_service.h"
+#include "wine_error_probe.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QtTest>
 #include <limits>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 using namespace arachnel::core;
 
@@ -30,6 +36,12 @@ private slots:
     void detectVrGameFiles();
     void removeGameProtectsSharedPaths_data();
     void removeGameProtectsSharedPaths();
+    void removeGameAfterForcedLibraryRemoval_data();
+    void removeGameAfterForcedLibraryRemoval();
+    void installCleanupWithLibraryAlias_data();
+    void installCleanupWithLibraryAlias();
+    void relatedProcessMatching_data();
+    void relatedProcessMatching();
     void commitInstallRecordsSelectedAddons();
     void commitInstallRefreshesExistingGame_data();
     void commitInstallRefreshesExistingGame();
@@ -196,8 +208,267 @@ void CoreFlowTests::removeGameProtectsSharedPaths()
     if (!otherInstallPath.isEmpty())
         QVERIFY(store.gameById(QStringLiteral("other-game")));
     QVERIFY(QFileInfo::exists(keptFile));
-    QVERIFY(!QFileInfo::exists(managedPath));
+    QVERIFY(QFileInfo::exists(managedPath));
     QVERIFY(!QFileInfo::exists(game.downloadPath));
+}
+
+static bool createDirectorySymlink(const QString& target, const QString& link)
+{
+#ifdef Q_OS_WIN
+    const std::wstring nativeLink = QDir::toNativeSeparators(link).toStdWString();
+    const std::wstring nativeTarget = QDir::toNativeSeparators(target).toStdWString();
+    return CreateSymbolicLinkW(nativeLink.c_str(), nativeTarget.c_str(),
+                               SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE);
+#else
+    return QFile::link(target, link);
+#endif
+}
+
+void CoreFlowTests::removeGameAfterForcedLibraryRemoval_data()
+{
+    QTest::addColumn<bool>("sharedViaAlias");
+    QTest::addColumn<bool>("caseVariantDownload");
+    QTest::newRow("detached install") << false << false;
+    QTest::newRow("other entry uses an alias") << true << false;
+#ifndef Q_OS_WIN
+    QTest::newRow("case-distinct download") << false << true;
+#endif
+}
+
+void CoreFlowTests::removeGameAfterForcedLibraryRemoval()
+{
+    QFETCH(bool, sharedViaAlias);
+    QFETCH(bool, caseVariantDownload);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QDir root(files.path());
+    SettingsStore settings;
+    settings.storageLibraries()->setLibraries(
+        {{"a", "Library A", root.filePath("a"), false},
+         {"b", "Library B", root.filePath("b"), true}});
+
+    LibraryGame game;
+    game.id = "test-game";
+    game.title = "Test game";
+    game.libraryId = "a";
+    game.installPath = settings.gameDirFor("a", game.id);
+    const QString unrelatedPath = settings.gameDirFor("b", game.id);
+    QVERIFY(root.mkpath(game.installPath));
+    QVERIFY(root.mkpath(unrelatedPath));
+    if (caseVariantDownload) {
+        const QFileInfo install(game.installPath);
+        game.downloadPath = QDir(install.absolutePath()).filePath(install.fileName().toUpper());
+        if (QFileInfo::exists(game.downloadPath))
+            QSKIP("Temporary filesystem is case-insensitive");
+        QVERIFY(root.mkpath(game.downloadPath));
+    }
+    const QString keptFile = QDir(unrelatedPath).filePath("keep.dat");
+    {
+        QFile file(keptFile);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("keep"), 4);
+    }
+
+    LibraryStore store;
+    store.upsertGame(game);
+    LibraryGame other;
+    if (sharedViaAlias) {
+        const QFileInfo install(game.installPath);
+        const QString alias = root.filePath("alias");
+        if (!createDirectorySymlink(install.absolutePath(), alias))
+            QSKIP("Could not create a directory symlink");
+        other.id = "shared-install";
+        other.libraryId = "b";
+        other.installPath = QDir(alias).filePath(install.fileName());
+        QVERIFY(QFileInfo::exists(other.installPath));
+        QCOMPARE(QFileInfo(other.installPath).canonicalFilePath(), install.canonicalFilePath());
+        QFile file(QDir(game.installPath).filePath("shared.dat"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        store.upsertGame(other);
+    }
+    LibraryController controller(nullptr, nullptr, &store, nullptr, &settings, nullptr, nullptr, {});
+    QVERIFY(controller.removeStorageLibrary("a", true));
+    const LibraryGame* detached = store.gameById(game.id);
+    QVERIFY(detached);
+    QCOMPARE(detached->libraryId, QStringLiteral("b"));
+    QCOMPARE(detached->installPath, game.installPath);
+
+    controller.removeGame(game.id, true);
+    QVERIFY(!store.gameById(game.id));
+    QCOMPARE(QFileInfo::exists(game.installPath), sharedViaAlias);
+    if (sharedViaAlias) {
+        QVERIFY(store.gameById(other.id));
+        QVERIFY(QFileInfo::exists(QDir(other.installPath).filePath("shared.dat")));
+    }
+    if (caseVariantDownload)
+        QVERIFY(!QFileInfo::exists(game.downloadPath));
+    QVERIFY(QFileInfo::exists(keptFile));
+
+    // With no recorded install path, the managed directory is still used.
+    game.id = "unrecorded-install";
+    game.libraryId = "b";
+    game.installPath.clear();
+    game.downloadPath.clear();
+    const QString inferredPath = settings.gameDirFor("b", game.id);
+    QVERIFY(root.mkpath(inferredPath));
+    store.upsertGame(game);
+    controller.removeGame(game.id, true);
+    QVERIFY(!QFileInfo::exists(inferredPath));
+}
+
+void CoreFlowTests::installCleanupWithLibraryAlias_data()
+{
+    QTest::addColumn<bool>("overlapsInstall");
+    QTest::newRow("live install under an alias") << true;
+    QTest::newRow("disposable artifact under canonical downloads root") << false;
+}
+
+void CoreFlowTests::installCleanupWithLibraryAlias()
+{
+    QFETCH(bool, overlapsInstall);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QDir root(files.path());
+    const QString realLibrary = root.filePath("library");
+    const QString aliasLibrary = root.filePath("alias");
+    QVERIFY(root.mkpath(realLibrary));
+    if (!createDirectorySymlink(realLibrary, aliasLibrary))
+        QSKIP("Could not create a directory symlink");
+    SettingsStore settings;
+    settings.storageLibraries()->setLibraries({{"test-library", "Test library", aliasLibrary, true}});
+    const QString downloads = settings.resolvedDownloadsRoot("test-library");
+    QVERIFY(downloads.startsWith(aliasLibrary + '/'));
+    const QString realDownloads = realLibrary + downloads.mid(aliasLibrary.size());
+    const QString installPath = realDownloads + "/game";
+    const QString artifact = overlapsInstall ? downloads + "/game" : realDownloads + "/payload";
+    QVERIFY(root.mkpath(installPath));
+    QVERIFY(root.mkpath(artifact));
+    {
+        QFile file(installPath + "/keep.dat");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("keep"), 4);
+    }
+
+    LibraryStore store;
+    InstallSessionService::Hooks hooks;
+    hooks.findCatalogEntry = [](const QString&) -> const CatalogEntry* { return nullptr; };
+    hooks.sourceNameForId = [](const QString&) { return QStringLiteral("Test source"); };
+    hooks.findGameExecutable = [](const QString&, const QString&) { return QString(); };
+    hooks.syncLibrary = []() {};
+    hooks.recalculateLibraryUpdates = []() {};
+    hooks.gameCommitted = [](const LibraryGame&) {};
+    InstallSessionService service(&settings, &store, nullptr, nullptr, nullptr, nullptr,
+                                  nullptr, nullptr, nullptr, std::move(hooks));
+    CatalogEntry game;
+    game.id = "test-game";
+    game.steamAppId = "123";
+    service.commitInstalledCatalogGame(game, "test-source", artifact, "test-library",
+                                       installPath, InstallKind::PortableArchive);
+    QThreadPool::globalInstance()->waitForDone();
+    QVERIFY(QFileInfo::exists(installPath + "/keep.dat"));
+    QCOMPARE(QFileInfo::exists(artifact), overlapsInstall);
+}
+
+void CoreFlowTests::relatedProcessMatching_data()
+{
+    QTest::addColumn<bool>("windows");
+    QTest::addColumn<QStringList>("installRoots");
+    QTest::addColumn<QString>("exe");
+    QTest::addColumn<QString>("cwd");
+    QTest::addColumn<QByteArray>("cmdline");
+    QTest::addColumn<bool>("expected");
+
+    const QStringList winRoots{"C:/Games/Test Game"};
+    QTest::newRow("Windows same basename elsewhere")
+        << true << winRoots << QString("C:/Tools/game.exe") << QString() << QByteArray() << false;
+    QTest::newRow("Windows sibling with same prefix")
+        << true << winRoots << QString("C:/Games/Test Game 2/game.exe") << QString()
+        << QByteArray() << false;
+    QTest::newRow("Windows normalized executable in install")
+        << true << winRoots << QString("c:\\GAMES\\Test Game\\bin\\helper.exe") << QString()
+        << QByteArray() << true;
+
+    const QString linuxInstall = "/games/Test Game";
+    const QStringList linuxRoots{linuxInstall};
+    QTest::newRow("Linux unrelated executable with game cwd")
+        << false << linuxRoots << QString("/usr/bin/bash") << linuxInstall
+        << QByteArray("bash") << false;
+    QTest::newRow("Linux same basename elsewhere")
+        << false << linuxRoots << QString("/opt/other/game.exe") << QString("/opt/other")
+        << QByteArray("/opt/other/game.exe") << false;
+    QTest::newRow("Linux sibling with same prefix")
+        << false << linuxRoots << QString("/usr/bin/bash") << QString("/games/Test Game 2")
+        << QByteArray("/games/Test Game 2/game.exe") << false;
+    QTest::newRow("Linux native executable in install")
+        << false << linuxRoots << linuxInstall + "/bin/helper" << linuxInstall
+        << QByteArray("helper") << true;
+    QTest::newRow("Linux script argument in install with game cwd")
+        << false << linuxRoots << QString("/usr/bin/bash") << linuxInstall
+        << QByteArrayLiteral("bash\0/games/Test Game/launch.sh") << true;
+    QTest::newRow("Linux reparented Wine game named by argv0")
+        << false << linuxRoots << QString("/opt/proton/files/bin/wine64-preloader") << QString("/tmp")
+        << QByteArrayLiteral("Z:\\games\\Test Game\\game.exe\0-windowed") << true;
+    QTest::newRow("Linux Wine with game cwd alone")
+        << false << linuxRoots << QString("/usr/bin/wine64") << linuxInstall
+        << QByteArray("wine64") << false;
+    QTest::newRow("Linux Wine absolute executable outside install with game cwd")
+        << false << linuxRoots << QString("/usr/bin/wine") << linuxInstall
+        << QByteArrayLiteral("wine\0/other-game/game.exe") << false;
+    QTest::newRow("Linux Wine C drive executable with game cwd")
+        << false << linuxRoots << QString("/usr/bin/wine") << linuxInstall
+        << QByteArrayLiteral("wine\0C:\\Games\\tool.EXE") << false;
+    QTest::newRow("Linux Wine relative executable in install")
+        << false << linuxRoots << QString("/usr/bin/wine64") << linuxInstall + "/bin"
+        << QByteArrayLiteral("wine64\0../game.EXE") << true;
+    QTest::newRow("Linux Wine relative executable outside install")
+        << false << linuxRoots << QString("/usr/bin/wine64") << linuxInstall
+        << QByteArrayLiteral("wine64\0../other-game/game.exe") << false;
+    QTest::newRow("Linux Wine Unix path in install with external cwd")
+        << false << linuxRoots << QString("/usr/bin/wine") << QString("/tmp")
+        << QByteArrayLiteral("wine\0/games/Test Game/game.exe") << true;
+    QTest::newRow("Linux Wine path in install with external cwd")
+        << false << linuxRoots << QString("/usr/bin/wine") << QString("/tmp")
+        << QByteArrayLiteral("wine\0Z:\\games\\Test Game\\game.exe") << true;
+    QTest::newRow("Linux Wine Z drive executable outside install with game cwd")
+        << false << linuxRoots << QString("/usr/bin/wine") << linuxInstall
+        << QByteArrayLiteral("wine\0Z:\\other-game\\game.exe") << false;
+    QTest::newRow("Linux detached script with versioned interpreter")
+        << false << linuxRoots << QString("/usr/bin/python3.11") << QString("/tmp")
+        << QByteArrayLiteral("python3.11\0/games/Test Game/launch.py") << true;
+    QTest::newRow("Linux detached script with unversioned interpreter")
+        << false << linuxRoots << QString("/usr/bin/node") << QString("/tmp")
+        << QByteArrayLiteral("node\0/games/Test Game/launch.js") << true;
+    QTest::newRow("Linux interpreter name must match")
+        << false << linuxRoots << QString("/usr/bin/node-helper") << QString("/tmp")
+        << QByteArrayLiteral("node-helper\0/games/Test Game/launch.js") << false;
+    QTest::newRow("Linux interpreter script must be first argument")
+        << false << linuxRoots << QString("/usr/bin/bash") << QString("/tmp")
+        << QByteArrayLiteral("bash\0/tmp/other.sh\0/games/Test Game/launch.sh") << false;
+
+    const QStringList aliasRoots{linuxInstall, "/real/Test Game"};
+    QTest::newRow("Linux executable under canonical install")
+        << false << aliasRoots << QString("/real/Test Game/bin/helper") << QString("/tmp")
+        << QByteArray("helper") << true;
+    QTest::newRow("Linux relative Wine executable under canonical cwd")
+        << false << aliasRoots << QString("/usr/bin/wine") << QString("/real/Test Game/bin")
+        << QByteArrayLiteral("wine\0../game.exe") << true;
+    QTest::newRow("Linux Wine argument under canonical install")
+        << false << aliasRoots << QString("/usr/bin/wine") << QString("/tmp")
+        << QByteArrayLiteral("wine\0Z:\\real\\Test Game\\game.exe") << true;
+    QTest::newRow("Linux detached script under recorded install alias")
+        << false << aliasRoots << QString("/usr/bin/love") << QString("/tmp")
+        << QByteArrayLiteral("love\0/games/Test Game/launch.love") << true;
+}
+
+void CoreFlowTests::relatedProcessMatching()
+{
+    QFETCH(bool, windows);
+    QFETCH(QStringList, installRoots);
+    QFETCH(QString, exe);
+    QFETCH(QString, cwd);
+    QFETCH(QByteArray, cmdline);
+    QFETCH(bool, expected);
+    QCOMPARE(processMatchesLaunch(windows, installRoots, exe, cwd, cmdline), expected);
 }
 
 void CoreFlowTests::commitInstallRecordsSelectedAddons()
@@ -666,7 +937,9 @@ void CoreFlowTests::pollRunningGame()
     QCOMPARE(ended.size(), 0);
 
     WineErrorWatchHints hints;
-    hints.executableName = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+    const QFileInfo image(QCoreApplication::applicationFilePath());
+    hints.installPath = image.absolutePath();
+    hints.executableName = image.fileName();
     controller.markRunning(game, QCoreApplication::applicationPid(), true, hints);
     controller.m_timer->stop();
     const int fastInterval = controller.m_timer->interval();

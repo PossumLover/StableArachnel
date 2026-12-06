@@ -634,9 +634,12 @@ void LibraryController::healInstalledAddons(const QString& entryId)
 
 namespace {
 
-QString comparablePath(const QString& path)
+QString comparablePath(const QString& path, bool resolveSymlinks = false)
 {
-    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath()));
+    const QFileInfo info(path);
+    const QString canonical = resolveSymlinks ? info.canonicalFilePath() : QString();
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(
+        canonical.isEmpty() ? info.absoluteFilePath() : canonical));
 #if defined(Q_OS_WIN)
     clean = clean.toCaseFolded();
 #endif
@@ -652,6 +655,13 @@ bool pathWithin(const QString& outer, const QString& inner)
         return true;
     const QString prefix = outer.endsWith(QLatin1Char('/')) ? outer : outer + QLatin1Char('/');
     return inner.startsWith(prefix);
+}
+
+bool containsProtectedPath(const QString& target, const QString& canonicalTarget, const QString& path)
+{
+    return !path.isEmpty()
+        && (pathWithin(target, comparablePath(path))
+            || pathWithin(canonicalTarget, comparablePath(path, true)));
 }
 
 } // namespace
@@ -680,14 +690,15 @@ QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
     QStringList unsafe;
     for (const QString& path : paths) {
         const QString target = comparablePath(path);
+        const QString canonicalTarget = comparablePath(path, true);
         bool holds = QDir(path).isRoot();
         for (const QString& root : keep) {
             // A library or downloads root itself, or anything above it.
-            if (!holds && !root.isEmpty() && pathWithin(target, comparablePath(root)))
+            if (!holds && containsProtectedPath(target, canonicalTarget, root))
                 holds = true;
         }
         for (const QString& other : others) {
-            if (!holds && !other.isEmpty() && pathWithin(target, comparablePath(other)))
+            if (!holds && containsProtectedPath(target, canonicalTarget, other))
                 holds = true;
         }
         if (holds)
@@ -705,20 +716,22 @@ void LibraryController::removeGame(const QString& gameId, bool deleteFiles)
 
     QStringList pathsToDelete;
     if (deleteFiles) {
-        const QString libraryId = removed.libraryId.isEmpty() ? m_settings->defaultLibraryId()
-                                                               : removed.libraryId;
-        const QString gameDir = m_settings->gameDirFor(libraryId, gameId);
         auto appendUnique = [&pathsToDelete](const QString& path) {
-            if (path.isEmpty())
-                return;
-            for (const QString& existing : pathsToDelete) {
-                if (existing.compare(path, Qt::CaseInsensitive) == 0)
-                    return;
-            }
-            pathsToDelete.append(path);
+#if defined(Q_OS_WIN)
+            constexpr auto sensitivity = Qt::CaseInsensitive;
+#else
+            constexpr auto sensitivity = Qt::CaseSensitive;
+#endif
+            if (!path.isEmpty() && !pathsToDelete.contains(path, sensitivity))
+                pathsToDelete.append(path);
         };
-        appendUnique(gameDir);
-        appendUnique(removed.installPath);
+        if (removed.installPath.isEmpty()) {
+            const QString libraryId =
+                removed.libraryId.isEmpty() ? m_settings->defaultLibraryId() : removed.libraryId;
+            appendUnique(m_settings->gameDirFor(libraryId, gameId));
+        } else {
+            appendUnique(removed.installPath);
+        }
         appendUnique(removed.downloadPath);
 
         // A manual install records whatever folder the user picked, which can be a

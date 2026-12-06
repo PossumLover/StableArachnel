@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
 
@@ -43,37 +44,72 @@ bool titleLooksLikeError(const QString& title)
         || lower.contains(QStringLiteral("ошибка"));
 }
 
-QString normalizePathHint(QString path)
+QString normalizedProcessPath(QString path, bool windows)
 {
-    path = QDir::cleanPath(path.trimmed());
-    while (path.endsWith(QLatin1Char('/')) && path.size() > 1)
-        path.chop(1);
-    return path;
+    if (windows)
+        path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return path.isEmpty() ? QString() : QDir::cleanPath(path);
 }
 
-bool cmdlineMatchesHints(const QByteArray& cmdline, const WineErrorWatchHints& hints)
+bool processPathInInstall(const QString& path, const QStringList& installRoots, bool windows)
 {
-    if (cmdline.isEmpty())
+    const Qt::CaseSensitivity sensitivity = windows ? Qt::CaseInsensitive : Qt::CaseSensitive;
+    const QString normalized = normalizedProcessPath(path, windows);
+    if (normalized.isEmpty())
         return false;
-    const QByteArray lower = cmdline.toLower();
-    const QString install = normalizePathHint(hints.installPath);
-    if (!install.isEmpty()) {
-        const QByteArray needle = QFile::encodeName(install).toLower();
-        if (!needle.isEmpty() && lower.contains(needle))
-            return true;
-        // Wine often uses Z:\home\... with backslashes.
-        QByteArray winePath = needle;
-        winePath.replace('/', '\\');
-        if (!winePath.isEmpty() && lower.contains(winePath))
-            return true;
-    }
-    const QString exe = hints.executableName.trimmed();
-    if (!exe.isEmpty()) {
-        const QByteArray needle = QFile::encodeName(exe).toLower();
-        if (!needle.isEmpty() && lower.contains(needle))
+    for (const QString& root : installRoots) {
+        const QString install = normalizedProcessPath(root, windows);
+        if (install.isEmpty())
+            continue;
+        const QString prefix = install.endsWith(QLatin1Char('/')) ? install : install + QLatin1Char('/');
+        if (normalized.compare(install, sensitivity) == 0 || normalized.startsWith(prefix, sensitivity))
             return true;
     }
     return false;
+}
+
+bool isWineRuntime(const QString& executable)
+{
+    const QString name = executable.section(QLatin1Char('/'), -1);
+    return name == QLatin1String("wine") || name == QLatin1String("wine64")
+        || name == QLatin1String("wine-preloader") || name == QLatin1String("wine64-preloader")
+        || name == QLatin1String("wineserver") || name == QLatin1String("proton");
+}
+
+bool isNativeInterpreter(const QString& executable)
+{
+    static const QRegularExpression interpreter(
+        QStringLiteral("\\A(?:python|mono|java|bash|sh|node|love)(?:\\.?[0-9]+(?:\\.[0-9]+)*)?\\z"));
+    return interpreter.match(executable.section(QLatin1Char('/'), -1)).hasMatch();
+}
+
+QString wineArgumentPath(QString argument)
+{
+    // Wine maps the Unix filesystem to Z: by default.
+    if (argument.startsWith(QLatin1String("Z:\\"), Qt::CaseInsensitive)
+        || argument.startsWith(QLatin1String("Z:/"), Qt::CaseInsensitive)) {
+        argument.remove(0, 2);
+        argument.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    }
+    return argument;
+}
+
+bool launchArgumentMatches(const QString& argument, const QString& installCwd,
+                           const QStringList& installRoots)
+{
+    QString path = wineArgumentPath(argument);
+    if (path.startsWith(QLatin1Char('/')))
+        return processPathInInstall(path, installRoots, false);
+
+    // C: paths inside a Wine prefix are not matched.
+    static const QRegularExpression driveLetter(QStringLiteral("^[A-Za-z]:"));
+    if (installCwd.isEmpty() || path.startsWith(QLatin1Char('-'))
+        || path.startsWith(QLatin1Char('\\')) || driveLetter.match(path).hasMatch()
+        || !path.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+        return false;
+
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    return processPathInInstall(QDir(installCwd).filePath(path), installRoots, false);
 }
 
 #if defined(Q_OS_WIN)
@@ -101,9 +137,9 @@ QByteArray linuxCmdline(qint64 pid)
     return file.readAll();
 }
 
-QString linuxCwd(qint64 pid)
+QString linuxProcessLink(qint64 pid, const QString& name)
 {
-    return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(pid)).symLinkTarget();
+    return QFileInfo(QStringLiteral("/proc/%1/%2").arg(pid).arg(name)).symLinkTarget();
 }
 #endif
 
@@ -112,6 +148,13 @@ QSet<qint64> relatedPidSet(qint64 launchProcessId, const WineErrorWatchHints& hi
     QSet<qint64> set;
     for (qint64 pid : ProcessTracker::processTreePids(launchProcessId))
         set.insert(pid);
+
+    if (hints.installPath.isEmpty())
+        return set;
+    QStringList installRoots{hints.installPath};
+    const QString canonical = QFileInfo(hints.installPath).canonicalFilePath();
+    if (!canonical.isEmpty() && canonical != hints.installPath)
+        installRoots.append(canonical);
 
 #if defined(Q_OS_WIN)
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -123,13 +166,8 @@ QSet<qint64> relatedPidSet(qint64 launchProcessId, const WineErrorWatchHints& hi
                 const qint64 pid = static_cast<qint64>(entry.th32ProcessID);
                 if (set.contains(pid))
                     continue;
-                const QString exeName = QString::fromWCharArray(entry.szExeFile);
-                if (!hints.executableName.isEmpty()
-                    && exeName.compare(hints.executableName, Qt::CaseInsensitive) == 0) {
-                    set.insert(pid);
-                    continue;
-                }
-                if (cmdlineMatchesHints(winProcessImagePath(entry.th32ProcessID), hints))
+                const QString exe = QString::fromUtf8(winProcessImagePath(entry.th32ProcessID));
+                if (processMatchesLaunch(true, installRoots, exe, {}, {}))
                     set.insert(pid);
             } while (Process32NextW(snap, &entry));
         }
@@ -138,22 +176,15 @@ QSet<qint64> relatedPidSet(qint64 launchProcessId, const WineErrorWatchHints& hi
 #else
     const QDir proc(QStringLiteral("/proc"));
     const QStringList names = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    const QString install = normalizePathHint(hints.installPath);
     for (const QString& name : names) {
         bool ok = false;
         const qint64 pid = name.toLongLong(&ok);
         if (!ok || pid <= 1 || set.contains(pid))
             continue;
-        if (cmdlineMatchesHints(linuxCmdline(pid), hints)) {
+        const QString exe = linuxProcessLink(pid, QStringLiteral("exe"));
+        const QString cwd = linuxProcessLink(pid, QStringLiteral("cwd"));
+        if (processMatchesLaunch(false, installRoots, exe, cwd, linuxCmdline(pid)))
             set.insert(pid);
-            continue;
-        }
-        if (!install.isEmpty()) {
-            const QString cwd = normalizePathHint(linuxCwd(pid));
-            if (!cwd.isEmpty()
-                && (cwd == install || cwd.startsWith(install + QLatin1Char('/'))))
-                set.insert(pid);
-        }
     }
 #endif
     return set;
@@ -443,6 +474,38 @@ bool scanWindowTree(Display* dpy, Window win, const QSet<qint64>& pids,
 #endif
 
 } // namespace
+
+bool processMatchesLaunch(bool windows, const QStringList& installRoots,
+                          const QString& executablePath, const QString& workingDirectory,
+                          const QByteArray& commandLine)
+{
+    const bool executableMatches = processPathInInstall(executablePath, installRoots, windows);
+    if (windows)
+        return executableMatches;
+
+    const auto arguments = commandLine.split('\0');
+    const bool wine = isWineRuntime(executablePath)
+        || isWineRuntime(QFile::decodeName(arguments.value(0)));
+    if (executableMatches && !wine)
+        return true;
+    if (!wine && isNativeInterpreter(executablePath)) {
+        const QString script = QFile::decodeName(arguments.value(1));
+        return script.startsWith(QLatin1Char('/')) && processPathInInstall(script, installRoots, false);
+    }
+
+    const bool cwdMatches = processPathInInstall(workingDirectory, installRoots, false);
+    if (!cwdMatches && !wine)
+        return false;
+
+    const QString installCwd = cwdMatches ? workingDirectory : QString();
+    // Wine rewrites argv[0] to the Windows program it runs (Z:\games\Game\game.exe),
+    // so a Wine process's own name is checked too.
+    for (qsizetype i = wine ? 0 : 1; i < arguments.size(); ++i) {
+        if (launchArgumentMatches(QFile::decodeName(arguments.at(i)), installCwd, installRoots))
+            return true;
+    }
+    return false;
+}
 
 QList<qint64> relatedLaunchPids(qint64 launchProcessId, const WineErrorWatchHints& hints)
 {

@@ -49,17 +49,26 @@ QString preferFresherMarker(const QString& remote, const QString& local)
     return compareVersionMarkers(remote, local) >= 0 ? remote : local;
 }
 
+QString canonicalCleanupPath(const QFileInfo& info)
+{
+    const QString canonical = info.canonicalFilePath();
+    if (!canonical.isEmpty() || info.exists())
+        return canonical;
+    return QDir::cleanPath(info.absoluteFilePath());
+}
+
+#ifdef Q_OS_WIN
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
+#else
+constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
+#endif
+
 bool pathIsUnderRoot(const QString& path, const QString& root)
 {
     if (path.isEmpty() || root.isEmpty())
         return false;
-    const QString cleanPath = QDir::cleanPath(path);
-    const QString cleanRoot = QDir::cleanPath(root);
-    if (cleanPath.compare(cleanRoot, Qt::CaseInsensitive) == 0)
-        return true;
-    const QString prefix = cleanRoot.endsWith(QLatin1Char('/')) ? cleanRoot
-                                                                : cleanRoot + QLatin1Char('/');
-    return cleanPath.startsWith(prefix, Qt::CaseInsensitive);
+    const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+    return path.startsWith(prefix, kPathCase) && path.compare(root, kPathCase) != 0;
 }
 
 } // namespace
@@ -71,23 +80,29 @@ void InstallSessionService::cleanupDownloadArtifact(const QString& artifactPath,
     if (!m_settings || artifactPath.isEmpty())
         return;
 
-    const QString artifact = QDir::cleanPath(artifactPath);
-    const QString install = QDir::cleanPath(installPath);
-    if (artifact.isEmpty() || !QFileInfo::exists(artifact))
+    const QFileInfo artifactInfo(artifactPath);
+    if (!artifactInfo.exists())
         return;
-    // Never wipe the live install tree (steamidra writes straight into target).
-    if (!install.isEmpty()
-        && (artifact.compare(install, Qt::CaseInsensitive) == 0
-            || pathIsUnderRoot(install, artifact) || pathIsUnderRoot(artifact, install)))
+    const QString artifact = canonicalCleanupPath(artifactInfo);
+    if (artifact.isEmpty())
         return;
 
-    const QString downloadsRoot =
-        QDir::cleanPath(m_settings->resolvedDownloadsRoot(libraryId));
-    if (!pathIsUnderRoot(artifact, downloadsRoot))
+    // Never wipe the live install tree (steamidra writes straight into target).
+    if (!installPath.isEmpty()) {
+        const QString install = canonicalCleanupPath(QFileInfo(installPath));
+        if (install.isEmpty() || artifact.compare(install, kPathCase) == 0
+            || pathIsUnderRoot(install, artifact) || pathIsUnderRoot(artifact, install))
+            return;
+    }
+
+    const QString downloadsRoot = m_settings->resolvedDownloadsRoot(libraryId);
+    if (downloadsRoot.isEmpty()
+        || !pathIsUnderRoot(artifact, canonicalCleanupPath(QFileInfo(downloadsRoot))))
         return;
 
     // Large FreeTP payloads - don't block the UI thread.
-    (void)QtConcurrent::run([artifact]() { removePathRecursive(artifact); });
+    const QString original = artifactInfo.absoluteFilePath();
+    (void)QtConcurrent::run([original]() { removePathRecursive(original); });
 }
 
 void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
