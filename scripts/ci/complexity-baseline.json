@@ -17,8 +17,6 @@
  "src/core/catalog/game_metadata_service.cpp::arachnel::core::GameMetadataService::queueFetch( const QString & entryId , const QString & title , MetadataFetchMode mode , const QString & languageCode , const QString & knownSteamAppId)": 37,
  "src/core/facade/core_wiring_services.cpp::arachnel::core::CoreController::onDownloadCompleted( const QString & jobId , const QString & entryId , const QString & sourceId , const QString & artifactPath , JobKind kind , const QString & libraryId)": 35,
  "src/core/facade/core_wiring_services.cpp::arachnel::core::CoreController::wireCatalogServices()": 27,
- "src/core/install/install_heuristics.cpp::arachnel::core::findGameExecutableInTree( const QString & rootDir , const QString & gameTitle , int entryLimit)": 42,
- "src/core/install/install_heuristics.cpp::arachnel::core::isExcludedGameExecutable( const QString & fileName)": 59,
  "src/core/install/online_fix_overlay.cpp::arachnel::core::applyOnlineFixLaunchInfo( const FixLayoutScan & scan , LaunchInfo * info , const QString & realAppId , const QString & launchExecutable)": 66,
  "src/core/install/online_fix_overlay.cpp::arachnel::core::collectOverlayDir( const QDir & root , const QFileInfo & fi , QStringList & dirs)": 27,
  "src/core/install/online_fix_overlay.cpp::arachnel::core::convertOnlineFixToSteamFix( const QString & gameId , const FixLayoutScan & scan , const QString & executablePath , const QString & realAppId , QString * summaryOut , QString * error)": 49,

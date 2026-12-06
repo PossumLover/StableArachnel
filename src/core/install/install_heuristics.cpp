@@ -5,6 +5,9 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <algorithm>
+#include <functional>
+
 namespace arachnel::core {
 
 namespace {
@@ -29,147 +32,169 @@ bool pathHasArchive(const QString& rootDir)
 
 } // namespace
 
+namespace {
+
+// What is never the game itself. Names are compared in lowercase.
+struct ExcludedNames {
+    QStringList exact;     // whole file name
+    QStringList contains;  // anywhere in the file name
+    QStringList prefixes;  // start of the file name
+    QStringList stemExact; // name without ".exe"
+    QStringList stemEnds;  // end of the name without ".exe"
+    QStringList stemContains;
+};
+
+const ExcludedNames& excludedNames()
+{
+    static const ExcludedNames names{
+        // Shell stubs, debuggers, archivers, media and download tools, runtimes.
+        {QStringLiteral("cmd.exe"), QStringLiteral("powershell.exe"), QStringLiteral("cmd_stub.exe"),
+         QStringLiteral("conhost.exe"), QStringLiteral("ffmpeg.exe"), QStringLiteral("ffprobe.exe"),
+         QStringLiteral("ffplay.exe"), QStringLiteral("yt-dlp.exe"), QStringLiteral("youtube-dl.exe"),
+         QStringLiteral("texconv.exe"), QStringLiteral("7z.exe"), QStringLiteral("7za.exe"),
+         QStringLiteral("7zr.exe"), QStringLiteral("rar.exe"), QStringLiteral("unrar.exe"),
+         QStringLiteral("curl.exe"), QStringLiteral("wget.exe"), QStringLiteral("quickhash.exe"),
+         QStringLiteral("openvr_api.exe"), QStringLiteral("steam.exe"), QStringLiteral("gdb.exe"),
+         QStringLiteral("gdbserver.exe"), QStringLiteral("lldb.exe"), QStringLiteral("elevate.exe"),
+         QStringLiteral("launcher_helper.exe"), QStringLiteral("register.exe"),
+         // Paradox's launcher bootstrapper: opaque name, ships beside the real game exe.
+         QStringLiteral("dowser.exe"), QStringLiteral("dotnet.exe")},
+        // Uninstallers, setup, redistributables, crash handlers, injectors.
+        {QStringLiteral("unins"), QStringLiteral("setup"), QStringLiteral("redist"),
+         QStringLiteral("oalinst"), QStringLiteral("unitycrashhandler"), QStringLiteral("crashpad"),
+         QStringLiteral("crashreport"), QStringLiteral("crashhandler"), QStringLiteral("prereq"),
+         QStringLiteral("easyhook")},
+        {QStringLiteral("steamless"), QStringLiteral("steamstub"),
+         QStringLiteral("windowsdesktop-runtime")},
+        // Tools Steam ships next to the game (Craft The World Editor.exe, dedicated servers, ...).
+        {QStringLiteral("dedicated"), QStringLiteral("unrealversionselector")},
+        {QStringLiteral("editor"), QStringLiteral("server"), QStringLiteral("config"),
+         QStringLiteral("configuration"), QStringLiteral("settings")},
+        {QStringLiteral("dedicatedserver")},
+    };
+    return names;
+}
+
+bool matchesAny(const QStringList& needles, const std::function<bool(const QString&)>& match)
+{
+    return std::any_of(needles.cbegin(), needles.cend(), match);
+}
+
+QString lettersAndDigits(const QString& text)
+{
+    QString out;
+    for (const QChar& c : text) {
+        if (c.isLetterOrNumber())
+            out.append(c.toLower());
+    }
+    return out;
+}
+
+constexpr qint64 kMiB = 1024LL * 1024;
+
+// How well the executable's name matches the game title, both reduced to letters and digits.
+qint64 titleMatchBonus(const QString& stem, const QString& title)
+{
+    const QString cleanStem = lettersAndDigits(stem);
+    if (title.isEmpty() || cleanStem.isEmpty())
+        return 0;
+    if (cleanStem == title)
+        return 600 * kMiB;
+    if (title.startsWith(cleanStem) && cleanStem.length() >= 4)
+        return 500 * kMiB;
+    if (cleanStem.startsWith(title) && title.length() >= 4)
+        return 500 * kMiB;
+    if (title.contains(cleanStem) && cleanStem.length() >= 4)
+        return 350 * kMiB;
+    return 0;
+}
+
+// Engine and Steam files beside an executable that mark it as the game.
+qint64 neighbourBonus(const QFileInfo& info)
+{
+    const QString dir = info.absolutePath() + QLatin1Char('/');
+    const auto has = [&](const QString& name) { return QFileInfo::exists(dir + name); };
+    qint64 bonus = 0;
+    if (has(info.completeBaseName() + QStringLiteral("_Data")))
+        bonus += 400 * kMiB; // Unity
+    if (has(QStringLiteral("steam_api64.dll")) || has(QStringLiteral("steam_api.dll")))
+        bonus += 200 * kMiB;
+    if (has(QStringLiteral("SteamFix64.dll")) || has(QStringLiteral("winmm.dll"))
+        || has(QStringLiteral("OnlineFix64.dll")))
+        bonus += 300 * kMiB;
+    return bonus;
+}
+
+bool isVrBuildStem(const QString& stem)
+{
+    return stem.endsWith(QStringLiteral("_vr")) || stem.endsWith(QStringLiteral("-vr"))
+        || stem == QStringLiteral("vr") || stem.contains(QStringLiteral("_vr_"))
+        || stem.endsWith(QStringLiteral("vr"));
+}
+
+// Higher is more likely the game: size (capped, so big tools don't win), closeness
+// to the install root, a name like the title, and engine or Steam files beside it.
+qint64 scoreGameExecutable(const QFileInfo& info, const QString& rootDir, const QString& title)
+{
+    const QString relative = QDir(rootDir).relativeFilePath(info.filePath());
+    const int depth = relative.count(QLatin1Char('/')) + relative.count(QLatin1Char('\\'));
+    const QString stem = info.completeBaseName().toLower();
+
+    qint64 score = qMin(info.size(), 200 * kMiB);
+    score -= depth * 20 * kMiB;
+    score += titleMatchBonus(stem, title);
+    if (stem.contains(QStringLiteral("shipping")))
+        score += 400 * kMiB; // Unreal
+    score += neighbourBonus(info);
+    if (title.contains(QStringLiteral("vr")) && isVrBuildStem(stem))
+        score += 250 * kMiB;
+    if (stem.contains(QStringLiteral("launcher")) || stem.contains(QStringLiteral("bootstrap"))
+        || stem.contains(QStringLiteral("patcher")))
+        score -= 50 * kMiB;
+    return score;
+}
+
+} // namespace
+
 bool isExcludedGameExecutable(const QString& fileName)
 {
     const QString lower = fileName.toLower();
-    // Shell stubs / scripts / helpers
-    if (lower == QStringLiteral("cmd.exe") || lower == QStringLiteral("powershell.exe")
-        || lower == QStringLiteral("cmd_stub.exe") || lower == QStringLiteral("conhost.exe"))
-        return true;
-
-    // Uninstaller, setup, redistributables, crash handlers
-    if (lower == QStringLiteral("unins000.exe") || lower == QStringLiteral("uninstall.exe")
-        || lower.contains(QStringLiteral("unins"))
-        || lower.contains(QStringLiteral("setup")) || lower.contains(QStringLiteral("redist"))
-        || lower.contains(QStringLiteral("vcredist")) || lower.contains(QStringLiteral("dxsetup"))
-        || lower.contains(QStringLiteral("dxwebsetup")) || lower.contains(QStringLiteral("oalinst"))
-        || lower.contains(QStringLiteral("unitycrashhandler"))
-        || lower.contains(QStringLiteral("crashpad")) || lower.contains(QStringLiteral("crashreport"))
-        || lower.contains(QStringLiteral("crashhandler")) || lower.contains(QStringLiteral("prereq")))
-        return true;
-
-    // Common tools, media utilities, streaming helpers, archives, downloaders
-    if (lower == QStringLiteral("ffmpeg.exe") || lower == QStringLiteral("ffprobe.exe")
-        || lower == QStringLiteral("ffplay.exe") || lower == QStringLiteral("yt-dlp.exe")
-        || lower == QStringLiteral("youtube-dl.exe") || lower == QStringLiteral("texconv.exe")
-        || lower.startsWith(QStringLiteral("easyhook")) || lower.contains(QStringLiteral("easyhook"))
-        || lower == QStringLiteral("7z.exe") || lower == QStringLiteral("7za.exe")
-        || lower == QStringLiteral("7zr.exe") || lower == QStringLiteral("rar.exe")
-        || lower == QStringLiteral("unrar.exe") || lower == QStringLiteral("curl.exe")
-        || lower == QStringLiteral("wget.exe") || lower == QStringLiteral("quickhash.exe")
-        || lower == QStringLiteral("openvr_api.exe") || lower == QStringLiteral("steam.exe")
-        || lower.startsWith(QStringLiteral("steamless")) || lower.startsWith(QStringLiteral("steamstub"))
-        || lower == QStringLiteral("gdb.exe") || lower == QStringLiteral("gdbserver.exe")
-        || lower == QStringLiteral("lldb.exe") || lower == QStringLiteral("elevate.exe")
-        || lower == QStringLiteral("launcher_helper.exe") || lower == QStringLiteral("register.exe")
-        // Paradox's launcher bootstrapper: opaque name, ships beside the real game exe.
-        || lower == QStringLiteral("dowser.exe")
-        || lower == QStringLiteral("dotnet.exe") || lower.startsWith(QStringLiteral("windowsdesktop-runtime")))
-        return true;
-
-    // Tools Steam ships next to the game (Craft The World Editor.exe, dedicated servers, …).
     QString stem = lower;
     if (stem.endsWith(QStringLiteral(".exe")))
         stem.chop(4);
-    if (stem == QStringLiteral("editor") || stem.endsWith(QStringLiteral("editor"))
-        || stem == QStringLiteral("dedicated") || stem.contains(QStringLiteral("dedicatedserver"))
-        || stem == QStringLiteral("server") || stem.endsWith(QStringLiteral("server"))
-        || stem == QStringLiteral("unrealversionselector") || stem.endsWith(QStringLiteral("config"))
-        || stem.endsWith(QStringLiteral("configuration")) || stem.endsWith(QStringLiteral("settings")))
-        return true;
-
-    return false;
+    const ExcludedNames& names = excludedNames();
+    return names.exact.contains(lower)
+        || matchesAny(names.contains, [&](const QString& s) { return lower.contains(s); })
+        || matchesAny(names.prefixes, [&](const QString& s) { return lower.startsWith(s); })
+        || names.stemExact.contains(stem)
+        || matchesAny(names.stemEnds, [&](const QString& s) { return stem.endsWith(s); })
+        || matchesAny(names.stemContains, [&](const QString& s) { return stem.contains(s); });
 }
 
 QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitle, int entryLimit)
 {
+    const QString title = lettersAndDigits(gameTitle);
     QString bestPath;
     qint64 bestScore = -1;
-
-    QString cleanTitleCompact;
-    if (!gameTitle.isEmpty()) {
-        for (const QChar& c : gameTitle) {
-            if (c.isLetterOrNumber())
-                cleanTitleCompact.append(c.toLower());
-        }
-    }
 
     // Bounded callers must count all entries, including directories without executables.
     const auto filters = entryLimit < 0 ? QDir::Filters(QDir::Files)
         : QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks;
-    const QStringList names = entryLimit < 0 ? QStringList{QStringLiteral("*.exe")} : QStringList{};
-    QDirIterator it(rootDir, names, filters, QDirIterator::Subdirectories);
+    const QStringList patterns = entryLimit < 0 ? QStringList{QStringLiteral("*.exe")} : QStringList{};
+    QDirIterator it(rootDir, patterns, filters, QDirIterator::Subdirectories);
     for (int visited = 0; (entryLimit < 0 || visited < entryLimit) && it.hasNext(); ++visited) {
         const QFileInfo info(it.next());
         if (entryLimit >= 0 && (info.suffix().compare(QLatin1String("exe"), Qt::CaseInsensitive)
                                    != 0 || !info.isFile()))
             continue;
-        const QString path = info.filePath();
         if (isExcludedGameExecutable(info.fileName()))
             continue;
-
-        const QString relative = QDir(rootDir).relativeFilePath(path);
-        const int depth = relative.count(QLatin1Char('/')) + relative.count(QLatin1Char('\\'));
-        const qint64 size = info.size();
-        const QString stem = info.completeBaseName().toLower();
-
-        // Base score from size (capped to prevent oversized utility tools from overpowering)
-        qint64 score = qMin(size, 200LL * 1024 * 1024);
-
-        // Depth penalty (prefer executables located close to root directory)
-        score -= static_cast<qint64>(depth) * (20LL * 1024 * 1024);
-
-        // Game title match bonus
-        if (!cleanTitleCompact.isEmpty()) {
-            QString cleanStem;
-            for (const QChar& c : stem) {
-                if (c.isLetterOrNumber())
-                    cleanStem.append(c);
-            }
-            if (!cleanStem.isEmpty()) {
-                if (cleanStem == cleanTitleCompact) {
-                    score += 600LL * 1024 * 1024;
-                } else if (cleanTitleCompact.startsWith(cleanStem) && cleanStem.length() >= 4) {
-                    score += 500LL * 1024 * 1024;
-                } else if (cleanStem.startsWith(cleanTitleCompact) && cleanTitleCompact.length() >= 4) {
-                    score += 500LL * 1024 * 1024;
-                } else if (cleanTitleCompact.contains(cleanStem) && cleanStem.length() >= 4) {
-                    score += 350LL * 1024 * 1024;
-                }
-            }
-        }
-
-        // Unreal Engine / Unity / Steam API heuristics
-        if (stem.contains(QStringLiteral("shipping")) || stem.contains(QStringLiteral("-win64-shipping")))
-            score += 400LL * 1024 * 1024;
-        if (QFileInfo::exists(info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral("_Data")))
-            score += 400LL * 1024 * 1024;
-        if (QFileInfo::exists(info.absolutePath() + QStringLiteral("/steam_api64.dll"))
-            || QFileInfo::exists(info.absolutePath() + QStringLiteral("/steam_api.dll")))
-            score += 200LL * 1024 * 1024;
-        if (QFileInfo::exists(info.absolutePath() + QStringLiteral("/SteamFix64.dll"))
-            || QFileInfo::exists(info.absolutePath() + QStringLiteral("/winmm.dll"))
-            || QFileInfo::exists(info.absolutePath() + QStringLiteral("/OnlineFix64.dll")))
-            score += 300LL * 1024 * 1024;
-        const bool titleMentionsVr = cleanTitleCompact.contains(QStringLiteral("vr"));
-        if (titleMentionsVr) {
-            if (stem.endsWith(QStringLiteral("_vr")) || stem.endsWith(QStringLiteral("-vr"))
-                || stem == QStringLiteral("vr") || stem.contains(QStringLiteral("_vr_"))
-                || stem.endsWith(QStringLiteral("vr"))) {
-                score += 250LL * 1024 * 1024;
-            }
-        }
-
-        if (stem.contains(QStringLiteral("launcher")) || stem.contains(QStringLiteral("bootstrap"))
-            || stem.contains(QStringLiteral("patcher")))
-            score -= 50LL * 1024 * 1024;
-
+        const qint64 score = scoreGameExecutable(info, rootDir, title);
         if (score > bestScore) {
             bestScore = score;
-            bestPath = path;
+            bestPath = info.filePath();
         }
     }
-
     return bestPath;
 }
 

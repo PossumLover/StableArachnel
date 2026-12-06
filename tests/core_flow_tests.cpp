@@ -1,3 +1,4 @@
+#include "install_heuristics.h"
 #include "install_marker.h"
 #include "install_session_service.h"
 #include "library_controller.h"
@@ -26,6 +27,11 @@ private slots:
     void commitInstallRecordsSelectedAddons();
     void commitInstallRefreshesExistingGame_data();
     void commitInstallRefreshesExistingGame();
+    void excludedExecutables_data();
+    void excludedExecutables();
+    void gameExecutableScoring_data();
+    void gameExecutableScoring();
+    void gameExecutableEntryLimit();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -356,6 +362,107 @@ void CoreFlowTests::commitInstallRefreshesExistingGame()
     if (lookup)
         expectedCalls.prepend(QStringLiteral("find executable"));
     QCOMPARE(calls, expectedCalls);
+}
+
+void CoreFlowTests::excludedExecutables_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<bool>("excluded");
+    const QStringList excluded{
+        "cmd.exe", "PowerShell.exe", "cmd_stub.exe", "conhost.exe",
+        "unins000.exe", "Uninstall.exe", "unins001.exe", "GameSetup.exe", "redist.exe",
+        "vcredist_x64.exe", "DXSETUP.exe", "dxwebsetup.exe", "oalinst.exe",
+        "UnityCrashHandler64.exe", "crashpad_handler.exe", "CrashReportClient.exe",
+        "CrashHandler.exe", "prereqs.exe",
+        "ffmpeg.exe", "ffprobe.exe", "ffplay.exe", "yt-dlp.exe", "youtube-dl.exe", "texconv.exe",
+        "EasyHook64.exe", "myeasyhookthing.exe", "7z.exe", "7za.exe", "7zr.exe", "rar.exe",
+        "unrar.exe", "curl.exe", "wget.exe", "quickhash.exe", "openvr_api.exe", "steam.exe",
+        "Steamless.CLI.exe", "steamstub.exe", "gdb.exe", "gdbserver.exe", "lldb.exe",
+        "elevate.exe", "launcher_helper.exe", "register.exe", "dowser.exe", "dotnet.exe",
+        "windowsdesktop-runtime-8.0.exe",
+        "editor.exe", "Craft The World Editor.exe", "dedicated.exe", "GameDedicatedServer.exe",
+        "server.exe", "GameServer.exe", "UnrealVersionSelector.exe", "GameConfig.exe",
+        "GameConfiguration.exe", "GameSettings.exe", "editor", "server"};
+    for (const QString& name : excluded)
+        QTest::newRow(qPrintable(QStringLiteral("excluded ") + name)) << name << true;
+    const QStringList kept{
+        "Game.exe", "TheForest.exe", "Game-Win64-Shipping.exe", "Launcher.exe", "steam_api64.exe",
+        "7zip.exe", "curling.exe", "dedicatedgame.exe", "servers.exe", "editorial.exe",
+        "configure.exe", "settingsmenu.exe", "Dvr.exe", "ffmpegx.exe", "GameVR.exe"};
+    for (const QString& name : kept)
+        QTest::newRow(qPrintable(QStringLiteral("kept ") + name)) << name << false;
+}
+
+void CoreFlowTests::excludedExecutables()
+{
+    QFETCH(QString, name);
+    QFETCH(bool, excluded);
+    QCOMPARE(isExcludedGameExecutable(name), excluded);
+}
+
+void CoreFlowTests::gameExecutableScoring_data()
+{
+    // Each file is "path:sizeInMiB"; the expected winner is a path.
+    QTest::addColumn<QStringList>("files");
+    QTest::addColumn<QString>("title");
+    QTest::addColumn<QString>("winner");
+    QTest::newRow("bigger wins without hints") << QStringList{"a.exe:5", "b.exe:9"} << QString() << QString("b.exe");
+    QTest::newRow("size is capped at 200 MiB") << QStringList{"x/huge.exe:300", "top.exe:185"} << QString() << QString("top.exe");
+    QTest::newRow("one level costs 20 MiB") << QStringList{"x/deep.exe:30", "top.exe:9"} << QString() << QString("x/deep.exe");
+    QTest::newRow("one level outweighs a 10 MiB lead") << QStringList{"x/deep.exe:30", "top.exe:11"} << QString() << QString("top.exe");
+    QTest::newRow("two levels lose") << QStringList{"x/y/deep.exe:30", "top.exe:5"} << QString() << QString("top.exe");
+    QTest::newRow("excluded never wins") << QStringList{"unins000.exe:100", "game.exe:1"} << QString() << QString("game.exe");
+    QTest::newRow("exact title") << QStringList{"Hollow.exe:1", "Other.exe:190"} << QString("Hollow!") << QString("Hollow.exe");
+    QTest::newRow("stem is a title prefix") << QStringList{"Hollow.exe:1", "Other.exe:190"} << QString("Hollow Knight") << QString("Hollow.exe");
+    QTest::newRow("short prefix gets nothing") << QStringList{"Hol.exe:1", "Other.exe:5"} << QString("Hollow Knight") << QString("Other.exe");
+    QTest::newRow("title is a stem prefix") << QStringList{"HollowKnightGame.exe:1", "Other.exe:190"} << QString("Hollow Knight") << QString("HollowKnightGame.exe");
+    QTest::newRow("exact beats prefix") << QStringList{"HollowKnight.exe:1", "HollowKnightGame.exe:50"} << QString("Hollow Knight") << QString("HollowKnight.exe");
+    QTest::newRow("stem inside title") << QStringList{"Knight.exe:1", "Other.exe:190"} << QString("Hollow Knight") << QString("Knight.exe");
+    QTest::newRow("shipping build") << QStringList{"Game-Win64-Shipping.exe:1", "Other.exe:190"} << QString() << QString("Game-Win64-Shipping.exe");
+    QTest::newRow("unity data folder") << QStringList{"Game.exe:1", "Game_Data/x:0", "Other.exe:190"} << QString() << QString("Game.exe");
+    QTest::newRow("steam api beside") << QStringList{"a/Game.exe:30", "a/steam_api64.dll:0", "Other.exe:20"} << QString() << QString("a/Game.exe");
+    QTest::newRow("fix dll beside") << QStringList{"a/Game.exe:1", "a/winmm.dll:0", "Other.exe:250"} << QString() << QString("a/Game.exe");
+    QTest::newRow("vr build when title says vr") << QStringList{"GameVR.exe:1", "Game.exe:200"} << QString("Game VR") << QString("GameVR.exe");
+    QTest::newRow("vr build ignored otherwise") << QStringList{"GameVR.exe:1", "Other.exe:20"} << QString() << QString("Other.exe");
+    QTest::newRow("launcher penalty") << QStringList{"GameLauncher.exe:60", "Game.exe:20"} << QString() << QString("Game.exe");
+    QTest::newRow("first of a tie stays") << QStringList{"a.exe:5", "b.exe:5"} << QString() << QString("a.exe");
+}
+
+void CoreFlowTests::gameExecutableScoring()
+{
+    QFETCH(QStringList, files);
+    QFETCH(QString, title);
+    QFETCH(QString, winner);
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    for (const QString& spec : files) {
+        const QString path = root.filePath(spec.section(QLatin1Char(':'), 0, 0));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(spec.section(QLatin1Char(':'), 1).toLongLong() * 1024 * 1024));
+    }
+    const QString found = findGameExecutableInTree(root.path(), title);
+    if (QTest::currentDataTag() == QByteArray("first of a tie stays")) {
+        // Directory order decides a tie, so only check that one of them won.
+        QVERIFY(found.endsWith(QStringLiteral("a.exe")) || found.endsWith(QStringLiteral("b.exe")));
+        return;
+    }
+    QCOMPARE(QDir(root.path()).relativeFilePath(found), winner);
+}
+
+void CoreFlowTests::gameExecutableEntryLimit()
+{
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    for (const QString& name : {QStringLiteral("a/x.txt"), QStringLiteral("b/y.txt"), QStringLiteral("Game.exe")}) {
+        QVERIFY(QDir().mkpath(QFileInfo(root.filePath(name)).absolutePath()));
+        QFile file(root.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    QCOMPARE(findGameExecutableInTree(root.path(), {}, 0), QString());
+    QCOMPARE(QFileInfo(findGameExecutableInTree(root.path(), {}, 100)).fileName(), QStringLiteral("Game.exe"));
+    QCOMPARE(QFileInfo(findGameExecutableInTree(root.path(), {})).fileName(), QStringLiteral("Game.exe"));
 }
 
 int main(int argc, char* argv[])
