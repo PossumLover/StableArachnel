@@ -102,11 +102,10 @@ private slots:
         QTest::newRow("unrelated-parked") << QString("Game/unrelated.dll.arachnel-off") << false;
         QTest::newRow("skipped-segment") << QString("Game/eNgInE/Binaries/Win32/OnlineFix64.dll") << false;
         QTest::newRow("depth-limit") << QString("a/b/c/d/e/f/g/OnlineFix64.dll") << false;
-        // ODD: At the depth limit the Binaries/Win32 directory itself is eligible,
-        // even though its contents are too deep for file-based discovery.
+        // Binaries/Win* is looked into even at the depth limit: Unreal games keep the
+        // active layer there, however deep the project folder is.
         QTest::newRow("shipping-at-limit") << QString("a/b/c/d/e/Binaries/Win32/OnlineFix64.dll") << true;
-        // ODD: These active DLLs count at the root or in Binaries/Win*, but their
-        // names alone do not trigger discovery of a regular nested directory.
+        // These names count only at the root or in Binaries/Win*, where a layer loads from.
         QTest::newRow("nested-epic") << QString("Game/EpicFix64.dll") << false;
         QTest::newRow("nested-stub64") << QString("Game/StubDRM64.dll") << false;
     }
@@ -190,7 +189,7 @@ private slots:
             QCOMPARE(readFile(dir.filePath("cmd.exe")), QByteArray("stub"));
             QVERIFY(QFile::exists(dir.filePath("FreeTP/UserData/AnonFolderSave.txt")));
             QSettings ini(dir.filePath("SteamFix.ini"), QSettings::IniFormat);
-            // ODD: Launch preparation replaces an existing RealAppId as well as filling a missing one.
+            // RealAppId always follows the launch's app ID, so a stale one is corrected too.
             QCOMPARE(ini.value("Main/RealAppId").toString(), QStringLiteral("123"));
         }
         QCOMPARE(readFile(install.filePath("Work/GameOverlayRenderer.dll")), QByteArray("new alias"));
@@ -198,8 +197,9 @@ private slots:
         QCOMPARE(readFile(install.filePath("Work/steam_appid.txt")), QByteArray("701\n"));
         QCOMPARE(readFile(install.filePath("Game/steam_appid.txt")), QByteArray("701\n"));
         QVERIFY(!QFile::exists(install.filePath("Launcher/steam_appid.txt")));
-        // ODD: The launch override chooses the SteamFix AppID location, but winmm.txt
-        // and promo files still follow LaunchInfo::executable (the 32-bit launcher).
+        // The override decides where the AppID goes, but the program started is the 32-bit
+        // launcher, so winmm.txt and the promo files are set up for it. The game's own
+        // folder keeps what it had.
         QCOMPARE(readFile(install.filePath("Game/winmm.txt")), QByteArray("SteamFix64.dll\n"));
         QVERIFY(!QDir(install.filePath("Game/FreeTP")).exists());
     }
@@ -226,8 +226,8 @@ private slots:
         compareCommand(info, original);
         QVERIFY(info.wineDllOverrides.startsWith("d3d11=n;"));
         auto expectedEnv = original.environmentExtras;
-        // ODD: Runtime forcing is based on the install scan, even when the working
-        // directory supplies the active layer and ships its own overlay.
+        // The runtime choice comes from the install scan, not from a working directory
+        // outside the install.
         expectedEnv.remove("ARACHNEL_USE_STEAM_RUNTIME");
 #if defined(Q_OS_LINUX)
         expectedEnv.insert("SteamAppId", QStringLiteral("480"));
@@ -239,8 +239,9 @@ private slots:
         QCOMPARE(info.environmentExtras, expectedEnv);
         QCOMPARE(readFile(install.filePath("steam_appid.txt")), QByteArray("480\n"));
         QCOMPARE(readFile(external.filePath("steam_appid.txt")), QByteArray("111\n"));
-        // ODD: The install-boundary check only protects steam_appid.txt; other
-        // launch preparation still edits the external working directory.
+        // A working directory outside the install that holds the active layer is still
+        // set up for it (RealAppId, FreeTP, its overlay). Only steam_appid.txt stays
+        // inside the install, where the game looks for it.
         QSettings ini(external.filePath("OnlineFix.ini"), QSettings::IniFormat);
         QCOMPARE(ini.value("Main/RealAppId").toString(), QStringLiteral("123"));
         QVERIFY(QFile::exists(external.filePath("FreeTP/UserData/AnonFolderSave.txt")));
@@ -260,7 +261,8 @@ private slots:
         applyOnlineFixLaunchInfo(install.path(), &info);
         compareCommand(info, original);
         auto expectedEnv = original.environmentExtras;
-        // ODD: The Steam Linux Runtime flag is set even on Windows.
+        // The runtime flag is a hint the launch resolver reads and never passes to the
+        // game, so setting it on Windows changes nothing.
         expectedEnv.insert("ARACHNEL_USE_STEAM_RUNTIME", QStringLiteral("1"));
         QCOMPARE(info.environmentExtras, expectedEnv);
         QCOMPARE(readFile(install.filePath("steam_appid.txt")), QByteArray("777\n"));

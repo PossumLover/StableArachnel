@@ -500,7 +500,7 @@ void CoreFlowTests::resolveNativeLaunch()
     info.wineDllOverrides = "wine=n";
     game.executableOverride = files.filePath("unins000.exe");
     const auto plugin = resolveLaunch(info, game, settings);
-    // ODD: A non-excluded executable path can resolve even when the file doesn't exist.
+    // The plugin's executable is taken as given, existing or not: starting it reports any failure.
     QVERIFY(!QFileInfo::exists(info.executable));
     QCOMPARE(plugin.program, info.executable);
     QCOMPARE(plugin.workingDirectory, info.workingDirectory);
@@ -584,11 +584,11 @@ void CoreFlowTests::clearRunning_data()
     QTest::newRow("user stop") << -1 << true << true << true << false << false << true;
     QTest::newRow("crash in capture") << 0 << true << true << false << true << false << false;
     QTest::newRow("early Online Fix exit") << 1 << true << false << false << false << true << false;
-    // ODD: A signed Windows access-violation code is logged as n/a and doesn't
-    // override the clean user-stop classification without a matching log entry.
+    // A Windows crash status arrives negative and is logged in hex. During a user stop it
+    // still counts as a clean quit: stopping a game can end it with any code.
     QTest::newRow("signed Windows crash code") << static_cast<int>(0xC0000005u)
         << true << true << false << false << false << true;
-    // ODD: Explicit suppression hides the session-end prompt but keeps the quick-exit log line.
+    // Suppression hides the session-end prompt only; the launch log keeps the quick-exit line.
     QTest::newRow("suppressed prompt") << 1 << true << false << true << false << false << false;
 }
 
@@ -648,8 +648,10 @@ void CoreFlowTests::clearRunning()
     QCOMPARE(result.at(2).toBool(), suppress || fallback || cleanQuit);
     QCOMPARE(controller.m_launchLogLines.contains("Stopped by the user"), cleanQuit);
     QCOMPARE(controller.m_launchLogLines.join('\n').contains("Exited quickly."), !cleanQuit);
-    if (exitCode < 0)
+    if (exitCode == -1)
         QVERIFY(controller.m_launchLogLines.contains("Game process exited (code n/a)"));
+    else if (exitCode < 0)
+        QVERIFY(controller.m_launchLogLines.contains("Game process exited (code 0xC0000005)"));
     if (fallback)
         QTRY_COMPARE(events.last(), QStringLiteral("fallback"));
 }
@@ -822,8 +824,8 @@ void CoreFlowTests::downloadCompletion()
     connect(&controller, &CoreController::userNoticeChanged, this,
             [&] { notices.append(controller.userNotice()); });
     finish(job, installPath);
-    // ODD: The catalog refresh can immediately replace the incomplete-version notice,
-    // even though the update still commits successfully.
+    // The catalog refresh posts a notice only when it fails, and then that error replaces
+    // the incomplete-version notice; the update still commits.
     // Linux adds platform notices of its own, so check order rather than the whole list.
     const int incomplete = notices.indexOf(
         "Update finished, but version info is incomplete. "

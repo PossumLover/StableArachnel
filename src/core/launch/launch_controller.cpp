@@ -52,7 +52,9 @@ constexpr int kSelfProtectionScanMs = 60000;
 
 QString formatProcessExitCode(int exitCode)
 {
-    if (exitCode < 0)
+    // -1 means no code was read. A Windows crash status such as 0xC0000005 arrives as a
+    // negative int and still prints in hex below.
+    if (exitCode == -1)
         return QCoreApplication::translate("Core", "n/a");
     const auto u = static_cast<quint32>(exitCode);
     if (u > 255)
