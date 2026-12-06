@@ -59,6 +59,11 @@ private slots:
     void steamShimBypassesWrapper();
 #endif
     void refuseDifferentGameWhileRunning();
+    void launchLogTextBeforeLaunch();
+    void launchLogTextWithCapture();
+    void launchLogTextWithGameDiagnostics();
+    void normaliseExecutableOverride_data();
+    void normaliseExecutableOverride();
     void detailsUseStoredLaunchOption_data();
     void detailsUseStoredLaunchOption();
     void clearRunning_data();
@@ -960,6 +965,110 @@ void CoreFlowTests::refuseDifferentGameWhileRunning()
     QCOMPARE(checkpointId, running.id);
     QCOMPARE(ended.size(), 1);
     QCOMPARE(ended.first().first().toString(), running.id);
+}
+
+void CoreFlowTests::launchLogTextBeforeLaunch()
+{
+    LaunchController controller(nullptr, nullptr, nullptr, nullptr, nullptr, {});
+    const QStringList lines = controller.launchLogText(QString()).split('\n');
+    QCOMPARE(lines.size(), 5);
+    QCOMPARE(lines.at(0), QStringLiteral("--- Diagnostics ---"));
+    QVERIFY(lines.at(1).startsWith("Arachnel "));
+    QVERIFY(lines.at(2).startsWith("Qt "));
+    QVERIFY(lines.at(3).startsWith("OS: "));
+    QVERIFY(lines.at(4).startsWith("Time: "));
+}
+
+void CoreFlowTests::launchLogTextWithCapture()
+{
+    LibraryGame game;
+    game.id = "capture-game";
+    LibraryModel library;
+    library.setGames({game});
+    LaunchController controller(&library, nullptr, nullptr, nullptr, nullptr, {});
+    controller.m_logGameId = game.id;
+    controller.m_launchLogLines = {"Starting game", "Game started"};
+
+    QFile capture(controller.launchLogFilePath(game.id));
+    QVERIFY(!capture.fileName().isEmpty());
+    QVERIFY(QDir().mkpath(QFileInfo(capture).absolutePath()));
+    QVERIFY(capture.open(QIODevice::WriteOnly));
+    const QByteArray output = "  \nstdout line\nstderr line\n  ";
+    QCOMPARE(capture.write(output), output.size());
+    capture.close();
+
+    const QString text = controller.launchLogText(game.id);
+    QVERIFY(text.startsWith(QStringLiteral(
+        "Starting game\nGame started\n\n"
+        "--- Game output (launch-capture-game.log) ---\n"
+        "stdout line\nstderr line\n\n--- Diagnostics ---\n")));
+}
+
+void CoreFlowTests::launchLogTextWithGameDiagnostics()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    QFile appId(install.filePath("steam_appid.txt"));
+    QVERIFY(appId.open(QIODevice::WriteOnly));
+    QCOMPARE(appId.write("  480\n"), 6);
+    appId.close();
+    QFile playerLog(install.filePath("Player.log"));
+    QVERIFY(playerLog.open(QIODevice::WriteOnly));
+    const QByteArray output = "  \nUnity started\nUnity stopped\n  ";
+    QCOMPARE(playerLog.write(output), output.size());
+    playerLog.close();
+
+    LibraryGame game;
+    game.id = "diagnostics-game";
+    game.title = "Diagnostics Game";
+    game.sourceId = "test-source";
+    game.installPath = install.path();
+    game.executableOverride = install.filePath("Game.exe");
+    LibraryModel library;
+    library.setGames({game});
+    LaunchController controller(&library, nullptr, nullptr, nullptr, nullptr, {});
+
+    QString expected = QStringLiteral(
+                           "\nGame: Diagnostics Game (diagnostics-game)\nSource: test-source\n"
+                           "Install path: %1\nExecutable override: %2\n"
+                           "Online Fix: not installed\nsteam_appid.txt: 480")
+                           .arg(game.installPath, game.executableOverride);
+#ifndef Q_OS_LINUX
+    expected += QStringLiteral("\n--- Player.log (%1) ---\nUnity started\nUnity stopped")
+                    .arg(QFileInfo(playerLog).absoluteFilePath());
+#endif
+    const QString text = controller.launchLogText(game.id);
+    QVERIFY(text.startsWith("--- Diagnostics ---\n"));
+    QVERIFY(text.endsWith(expected));
+}
+
+void CoreFlowTests::normaliseExecutableOverride_data()
+{
+    QTest::addColumn<bool>("executableExists");
+    QTest::newRow("existing path") << true;
+    QTest::newRow("missing path") << false;
+}
+
+void CoreFlowTests::normaliseExecutableOverride()
+{
+    QFETCH(bool, executableExists);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    QVERIFY(QDir(install.path()).mkpath("bin"));
+    const QString executablePath = install.filePath("bin/Game.exe");
+    if (executableExists) {
+        QFile executable(executablePath);
+        QVERIFY(executable.open(QIODevice::WriteOnly));
+    }
+
+    LibraryGame game;
+    game.id = "override-game";
+    game.installPath = install.path();
+    game.executableOverride = executablePath;
+    game.executableOverride.replace('/', '\\');
+    LaunchController controller(nullptr, nullptr, nullptr, nullptr, nullptr, {});
+    controller.prepareInstallForLaunch(game);
+    QCOMPARE(game.executableOverride, executableExists ? executablePath : QString());
 }
 
 void CoreFlowTests::detailsUseStoredLaunchOption_data()

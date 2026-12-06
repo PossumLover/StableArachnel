@@ -72,6 +72,7 @@ private:
     friend class ::CoreFlowTests;
 
     bool rejectLaunchWhileRunning(const QString& gameId) const;
+    void prepareInstallForLaunch(LibraryGame& gameCopy);
     void launchAfterRuntime(const LibraryGame& gameCopy);
     void runSteamless(const LibraryGame& game);
     /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
@@ -93,6 +94,10 @@ private:
     void clearRunning(bool allowOnlineFixFallback, bool suppressQuickExitLog = false,
                       int exitCode = -1, bool discardPlaytime = false);
     QString combinedLaunchLog() const;
+    QString gameLogWithCapture(const QString& gameId) const;
+    void appendGameDiagnostics(QStringList& extras, const LibraryGame& game) const;
+    void appendPlayerLogDiagnostics(QStringList& extras, const LibraryGame* game,
+                                    const QString& gameId) const;
     qint64 recordSessionEnd(const QString& endedId, bool cleanQuit);
     void resetRunningState();
     void handleEarlySessionExit(const QString& endedId, bool retryWithoutOnlineFix);

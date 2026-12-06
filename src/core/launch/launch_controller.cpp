@@ -571,10 +571,33 @@ QString LaunchController::launchLogHeadline(const QString& gameId) const
 
 QString LaunchController::launchLogText(const QString& gameId) const
 {
+    QString text = gameLogWithCapture(gameId);
+    const LibraryGame* game = (!gameId.isEmpty() && m_library) ? m_library->gameById(gameId) : nullptr;
+    QStringList extras;
+    extras.append(QCoreApplication::translate("Core", "--- Diagnostics ---"));
+    extras.append(QStringLiteral("Arachnel %1").arg(QCoreApplication::applicationVersion()));
+    extras.append(QStringLiteral("Qt %1").arg(QString::fromLatin1(qVersion())));
+    extras.append(QStringLiteral("OS: %1 (%2)")
+                      .arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()));
+    extras.append(QStringLiteral("Time: %1")
+                      .arg(QDateTime::currentDateTime().toString(Qt::ISODate)));
+    if (game)
+        appendGameDiagnostics(extras, *game);
+    appendPlayerLogDiagnostics(extras, game, gameId);
+
+    if (!text.isEmpty())
+        text += QLatin1String("\n\n");
+    text += extras.join(QLatin1Char('\n'));
+
+    if (text.trimmed().isEmpty())
+        text = QCoreApplication::translate("Core", "No launch has been attempted for this game yet.");
+    return text;
+}
+
+QString LaunchController::gameLogWithCapture(const QString& gameId) const
+{
     QString text;
-    if (!gameId.isEmpty() && gameId == m_logGameId)
-        text = m_launchLogLines.join(QLatin1Char('\n'));
-    else if (gameId.isEmpty())
+    if (gameId.isEmpty() || gameId == m_logGameId)
         text = m_launchLogLines.join(QLatin1Char('\n'));
 
     const QString capturePath = launchLogFilePath(gameId);
@@ -593,42 +616,37 @@ QString LaunchController::launchLogText(const QString& gameId) const
         }
     }
 
-    const LibraryGame* game = (!gameId.isEmpty() && m_library) ? m_library->gameById(gameId) : nullptr;
-    QStringList extras;
-    extras.append(QCoreApplication::translate("Core", "--- Diagnostics ---"));
-    extras.append(QStringLiteral("Arachnel %1").arg(QCoreApplication::applicationVersion()));
-    extras.append(QStringLiteral("Qt %1").arg(QString::fromLatin1(qVersion())));
-    extras.append(QStringLiteral("OS: %1 (%2)")
-                      .arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()));
-    extras.append(QStringLiteral("Time: %1")
-                      .arg(QDateTime::currentDateTime().toString(Qt::ISODate)));
-    if (game) {
-        extras.append(QCoreApplication::translate("Core", "Game: %1 (%2)")
-                          .arg(game->title, game->id));
-        extras.append(QCoreApplication::translate("Core", "Source: %1").arg(game->sourceId));
-        extras.append(QCoreApplication::translate("Core", "Install path: %1")
-                          .arg(game->installPath));
-        if (!game->executableOverride.isEmpty()) {
-            extras.append(QCoreApplication::translate("Core", "Executable override: %1")
-                              .arg(game->executableOverride));
-        }
-        const OnlineFixOverlayState of = detectOnlineFixOverlay(game->installPath);
-        extras.append(QCoreApplication::translate("Core", "Online Fix: %1")
-                          .arg(onlineFixStatusLabel(of)));
-        if (of.present && !of.overlayDir.isEmpty()) {
-            extras.append(QCoreApplication::translate("Core", "Online Fix dir: %1")
-                              .arg(of.overlayDir));
-        }
-        if (m_steamless) {
-            const QVariantMap steamless = SteamlessService::installInfo(game->installPath);
-            extras.append(QCoreApplication::translate("Core", "Steamless: %1")
-                              .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
-        }
-        const QString appId = readSteamAppId(game->installPath);
-        if (!appId.isEmpty())
-            extras.append(QStringLiteral("steam_appid.txt: %1").arg(appId));
-    }
+    return text;
+}
 
+void LaunchController::appendGameDiagnostics(QStringList& extras, const LibraryGame& game) const
+{
+    extras.append(QCoreApplication::translate("Core", "Game: %1 (%2)").arg(game.title, game.id));
+    extras.append(QCoreApplication::translate("Core", "Source: %1").arg(game.sourceId));
+    extras.append(QCoreApplication::translate("Core", "Install path: %1").arg(game.installPath));
+    if (!game.executableOverride.isEmpty()) {
+        extras.append(QCoreApplication::translate("Core", "Executable override: %1")
+                          .arg(game.executableOverride));
+    }
+    const OnlineFixOverlayState of = detectOnlineFixOverlay(game.installPath);
+    extras.append(QCoreApplication::translate("Core", "Online Fix: %1")
+                      .arg(onlineFixStatusLabel(of)));
+    if (of.present && !of.overlayDir.isEmpty()) {
+        extras.append(QCoreApplication::translate("Core", "Online Fix dir: %1").arg(of.overlayDir));
+    }
+    if (m_steamless) {
+        const QVariantMap steamless = SteamlessService::installInfo(game.installPath);
+        extras.append(QCoreApplication::translate("Core", "Steamless: %1")
+                          .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
+    }
+    const QString appId = readSteamAppId(game.installPath);
+    if (!appId.isEmpty())
+        extras.append(QStringLiteral("steam_appid.txt: %1").arg(appId));
+}
+
+void LaunchController::appendPlayerLogDiagnostics(QStringList& extras, const LibraryGame* game,
+                                                  const QString& gameId) const
+{
 #if defined(Q_OS_LINUX)
     if (m_protons) {
         const QString protonId =
@@ -656,6 +674,7 @@ QString LaunchController::launchLogText(const QString& gameId) const
         }
     }
 #else
+    Q_UNUSED(gameId);
     if (game && !game->installPath.isEmpty()) {
         const QString playerLog = findNewestNamedFile(
             game->installPath, {QStringLiteral("Player.log"), QStringLiteral("output_log.txt")});
@@ -669,14 +688,6 @@ QString LaunchController::launchLogText(const QString& gameId) const
         }
     }
 #endif
-
-    if (!text.isEmpty())
-        text += QLatin1String("\n\n");
-    text += extras.join(QLatin1Char('\n'));
-
-    if (text.trimmed().isEmpty())
-        text = QCoreApplication::translate("Core", "No launch has been attempted for this game yet.");
-    return text;
 }
 
 bool LaunchController::hasLaunchLog(const QString& gameId) const
@@ -904,43 +915,7 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
             return;
         }
         LibraryGame gameCopy = gameCopyBase;
-        if (!gameCopy.installPath.isEmpty()) {
-            healWindowsInstallLayout(gameCopy.installPath);
-            const int unityHealed = healUnityScriptingAssemblies(gameCopy.installPath);
-            if (unityHealed > 0) {
-                const QString repaired = QCoreApplication::translate(
-                    "Core",
-                    "Repaired mixed Unity data files (Windows/Linux/Mac depots overlapped)");
-                logLine(repaired);
-                if (m_hooks.notice)
-                    m_hooks.notice(QCoreApplication::translate(
-                        "Core",
-                        "Repaired mixed Unity files. Turn Online Fix back on in game settings."));
-            }
-        }
-        if (m_protons) {
-            const int repairedPrefixes = m_protons->repairCorruptPrefixForGame(gameCopy.id);
-            if (repairedPrefixes > 0)
-                logLine(QCoreApplication::translate(
-                            "Core",
-                            "Repaired %1 corrupted Proton prefix director%2 before launch")
-                            .arg(repairedPrefixes)
-                            .arg(repairedPrefixes == 1 ? QStringLiteral("y") : QStringLiteral("ies")));
-
-            // Nothing rewrites the prefix's version marker: Proton owns that file and is
-            // the only thing that knows what it should say. Arachnel used to write its own
-            // idea of the version there, which Proton rejected on every launch
-            // ("Prefix has an invalid version?!") before repairing it itself - so the next
-            // launch broke it again, running a full prefix upgrade every time.
-        }
-        if (gameCopy.executableOverride.contains(QLatin1Char('\\'))) {
-            QString override = gameCopy.executableOverride;
-            override.replace(QLatin1Char('\\'), QLatin1Char('/'));
-            gameCopy.executableOverride = QFileInfo::exists(override) ? override : QString();
-        }
-        if (!gameCopy.executableOverride.isEmpty())
-            logLine(QCoreApplication::translate("Core", "Executable override: %1")
-                        .arg(gameCopy.executableOverride));
+        prepareInstallForLaunch(gameCopy);
         auto resume = [this, gameCopy](bool ready) {
             m_launchPending = false;
             const auto* current = m_library->gameById(gameCopy.id);
@@ -951,6 +926,47 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
         if (m_hooks.ensureRuntime) m_hooks.ensureRuntime(gameCopy, std::move(resume));
         else resume(true);
     });
+}
+
+void LaunchController::prepareInstallForLaunch(LibraryGame& gameCopy)
+{
+    if (!gameCopy.installPath.isEmpty()) {
+        healWindowsInstallLayout(gameCopy.installPath);
+        const int unityHealed = healUnityScriptingAssemblies(gameCopy.installPath);
+        if (unityHealed > 0) {
+            const QString repaired = QCoreApplication::translate(
+                "Core",
+                "Repaired mixed Unity data files (Windows/Linux/Mac depots overlapped)");
+            logLine(repaired);
+            if (m_hooks.notice)
+                m_hooks.notice(QCoreApplication::translate(
+                    "Core",
+                    "Repaired mixed Unity files. Turn Online Fix back on in game settings."));
+        }
+    }
+    if (m_protons) {
+        const int repairedPrefixes = m_protons->repairCorruptPrefixForGame(gameCopy.id);
+        if (repairedPrefixes > 0)
+            logLine(QCoreApplication::translate(
+                        "Core",
+                        "Repaired %1 corrupted Proton prefix director%2 before launch")
+                        .arg(repairedPrefixes)
+                        .arg(repairedPrefixes == 1 ? QStringLiteral("y") : QStringLiteral("ies")));
+
+        // Nothing rewrites the prefix's version marker: Proton owns that file and is
+        // the only thing that knows what it should say. Arachnel used to write its own
+        // idea of the version there, which Proton rejected on every launch
+        // ("Prefix has an invalid version?!") before repairing it itself - so the next
+        // launch broke it again, running a full prefix upgrade every time.
+    }
+    if (gameCopy.executableOverride.contains(QLatin1Char('\\'))) {
+        QString override = gameCopy.executableOverride;
+        override.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        gameCopy.executableOverride = QFileInfo::exists(override) ? override : QString();
+    }
+    if (!gameCopy.executableOverride.isEmpty())
+        logLine(QCoreApplication::translate("Core", "Executable override: %1")
+                    .arg(gameCopy.executableOverride));
 }
 
 void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
