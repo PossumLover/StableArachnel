@@ -16,6 +16,7 @@
 #include <QtGlobal>
 
 class QTimer;
+class CoreFlowTests;
 
 namespace arachnel::core {
 
@@ -112,6 +113,8 @@ signals:
     void noticeRequested(const QString& message);
 
 private:
+    friend class ::CoreFlowTests;
+
     void updateCatalogLoadingState();
     void setCatalogStatus(const QString& status);
     void prefetchPluginCatalogCount(const QString& sourceId);
@@ -120,10 +123,22 @@ private:
     bool isSourceCacheFresh(const QString& sourceId) const;
     void refreshStaleSources();
     void revalidateCatalogSource(const QString& sourceId, const QByteArray& etag = {});
+    struct DiskCatalogLoad;
+    void loadCatalogSourceFromDisk(const QString& sourceId);
+    static DiskCatalogLoad readDiskCatalog(const QString& sourceId,
+                                           const QByteArray& expectedKeySuffix,
+                                           const std::function<void(CatalogEntry&)>& prepare);
+    void finishDiskCatalogLoad(const QString& sourceId, DiskCatalogLoad loaded);
     void loadCatalogSourceNowFromNetwork(const QString& sourceId);
+
+    struct ActiveCatalogSources;
     void applyMergedCatalogResult(quint64 generation, QVector<CatalogEntry> merged,
                                   QHash<QString, QVector<CatalogEntry>> installOffers,
                                   QHash<QString, QString> entryIdToOfferGroup, bool preview = false);
+    void replaceMergedCatalogCache(QVector<CatalogEntry> merged);
+    ActiveCatalogSources summarizeActiveCatalogSources() const;
+    void refreshMergedCatalogView(const ActiveCatalogSources& active, bool preview);
+    void updateMergedCatalogStatus(const ActiveCatalogSources& active);
     /** First-start preview rows (see PluginSourcePreview); dropped when anything is already shown. */
     void applyCatalogPreview(const QString& sourceId, QVector<CatalogEntry> entries);
     void dropCatalogPreview();

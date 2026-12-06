@@ -90,6 +90,25 @@ struct PluginCatalogLoad {
     QByteArray payloadSha;
 };
 
+QVector<CatalogEntry> parseDiskCatalogPayload(const QByteArray& payload, const QString& sourceId)
+{
+    // Plugin JSON uses schema + entries[]; parseCatalogFeed treats "entries" as Ryuu
+    // and used to drop FreeTP magnets. Prefer the plugin parser when schema matches.
+    // Parsing a 70 MB feed just to read its "schema" field doubled the load time and
+    // the peak memory. Object keys are written sorted, so the marker sits in the
+    // first or last few KB; a false positive only costs the fallback chain below.
+    constexpr qsizetype kSchemaProbe = 4096;
+    const QByteArray marker("arachnel.plugin.catalog");
+    QVector<CatalogEntry> entries;
+    if (payload.left(kSchemaProbe).contains(marker) || payload.right(kSchemaProbe).contains(marker))
+        entries = parsePluginCatalogJson(payload, sourceId);
+    if (entries.isEmpty())
+        entries = parseCatalogFeed(payload, sourceId);
+    if (entries.isEmpty())
+        entries = parsePluginCatalogJson(payload, sourceId);
+    return entries;
+}
+
 // One plugin catalog load, shared by the first load and the background revalidation.
 //  1. Plugins that export the catalog-source extension: the host downloads, caches and scans the
 //     raw feed and the plugin only normalizes rows (see plugin_api.h).
@@ -481,6 +500,12 @@ void CatalogController::rebuildMergedCatalog()
         }));
 }
 
+struct CatalogController::ActiveCatalogSources {
+    int enabledCount = 0;
+    QString firstEnabledId;
+    bool waitingOnPeer = false;
+};
+
 void CatalogController::applyMergedCatalogResult(
     quint64 generation, QVector<CatalogEntry> merged,
     QHash<QString, QVector<CatalogEntry>> installOffers,
@@ -495,55 +520,71 @@ void CatalogController::applyMergedCatalogResult(
 
     m_installOffers = std::move(installOffers);
     m_entryIdToOfferGroup = std::move(entryIdToOfferGroup);
+    replaceMergedCatalogCache(std::move(merged));
+    const ActiveCatalogSources active = summarizeActiveCatalogSources();
 
-    {
-        if (m_mergedCacheLock) {
-            QWriteLocker locker(m_mergedCacheLock);
-            *m_mergedCache = std::move(merged);
-        } else {
-            *m_mergedCache = std::move(merged);
-        }
-    }
-    if (m_hooks.cacheReplaced)
-        m_hooks.cacheReplaced();
-
-    int enabledActiveCount = 0;
-    QString singleEnabledId;
-    bool waitingOnPeer = false;
-    for (const QString& sourceId : m_activeSourceIds) {
-        const SourcePluginInfo* source = m_sources->pluginById(sourceId);
-        if (!source || !source->enabled)
-            continue;
-        ++enabledActiveCount;
-        if (singleEnabledId.isEmpty())
-            singleEnabledId = sourceId;
-        if (m_loadingSourceIds.contains(sourceId))
-            waitingOnPeer = true;
-    }
+    // Old visible indices point at the previous cache layout. Drop them before filtering
+    // or waiting for another source so GridView can't bind to stale rows.
+    if (m_catalog)
+        m_catalog->setVisibleIndicesPresorted({});
 
     // Another enabled source is still downloading - don't push a partial catalog into
     // QML (freetp 2k then steamidra 100k reset was crashing GridView / Qt6QmlMeta).
-    if (waitingOnPeer && !preview) {
-        // Cache already swapped above - drop stale visibles and rebuild the id index so
-        // cover/metadata lookups don't use indices from the previous layout.
-        if (m_catalog)
-            m_catalog->setVisibleIndicesPresorted({});
+    if (active.waitingOnPeer && !preview) {
         if (m_hooks.rebuildIdIndex)
             m_hooks.rebuildIdIndex();
         updateCatalogLoadingState();
         return;
     }
 
-    // Drop stale visible rows before async filter - old indices point at the previous
-    // cache layout and GridView can crash if it binds through a full model reset later.
-    if (m_catalog)
-        m_catalog->setVisibleIndicesPresorted({});
+    refreshMergedCatalogView(active, preview);
+    if (preview) {
+        updateCatalogLoadingState();
+        return;
+    }
 
+    updateMergedCatalogStatus(active);
+    updateCatalogLoadingState();
+    if (m_hooks.catalogReady)
+        m_hooks.catalogReady();
+}
+
+void CatalogController::replaceMergedCatalogCache(QVector<CatalogEntry> merged)
+{
+    if (m_mergedCacheLock) {
+        QWriteLocker locker(m_mergedCacheLock);
+        *m_mergedCache = std::move(merged);
+    } else {
+        *m_mergedCache = std::move(merged);
+    }
+
+    if (m_hooks.cacheReplaced)
+        m_hooks.cacheReplaced();
+}
+
+CatalogController::ActiveCatalogSources CatalogController::summarizeActiveCatalogSources() const
+{
+    ActiveCatalogSources active;
+    for (const QString& sourceId : m_activeSourceIds) {
+        const SourcePluginInfo* source = m_sources->pluginById(sourceId);
+        if (!source || !source->enabled)
+            continue;
+        ++active.enabledCount;
+        if (active.firstEnabledId.isEmpty())
+            active.firstEnabledId = sourceId;
+        if (m_loadingSourceIds.contains(sourceId))
+            active.waitingOnPeer = true;
+    }
+    return active;
+}
+
+void CatalogController::refreshMergedCatalogView(const ActiveCatalogSources& active, bool preview)
+{
     if (m_hooks.mergedEntriesReady)
         m_hooks.mergedEntriesReady(*m_mergedCache, m_activeSourceIds, m_activeQuery);
 
-    if (!preview && enabledActiveCount == 1 && !singleEnabledId.isEmpty()) {
-        const auto it = m_catalogBySource.find(singleEnabledId);
+    if (!preview && active.enabledCount == 1 && !active.firstEnabledId.isEmpty()) {
+        const auto it = m_catalogBySource.find(active.firstEnabledId);
         if (it != m_catalogBySource.end() && !it.value().isEmpty())
             it.value() = QVector<CatalogEntry>();
     }
@@ -557,26 +598,21 @@ void CatalogController::applyMergedCatalogResult(
     logMemoryStage(QStringLiteral("merged catalog applied"));
     if (m_hooks.warmCovers)
         m_hooks.warmCovers();
+}
 
-    if (preview) {
-        updateCatalogLoadingState();
-        return;
-    }
-
+void CatalogController::updateMergedCatalogStatus(const ActiveCatalogSources& active)
+{
     const int catalogTotal = m_mergedCache ? m_mergedCache->size() : (m_catalog ? m_catalog->count() : 0);
-    if (enabledActiveCount == 1) {
-        const SourcePluginInfo* source = m_sources->pluginById(singleEnabledId);
+    if (active.enabledCount == 1) {
+        const SourcePluginInfo* source = m_sources->pluginById(active.firstEnabledId);
         setCatalogStatus(QCoreApplication::translate("Core", "%1 · %2 games")
-                             .arg(source ? source->name : singleEnabledId)
+                             .arg(source ? source->name : active.firstEnabledId)
                              .arg(catalogTotal));
     } else {
         setCatalogStatus(QCoreApplication::translate("Core", "%1 sources · %2 games")
-                             .arg(enabledActiveCount)
+                             .arg(active.enabledCount)
                              .arg(catalogTotal));
     }
-    updateCatalogLoadingState();
-    if (m_hooks.catalogReady)
-        m_hooks.catalogReady();
 }
 
 void CatalogController::applyCatalogPreview(const QString& sourceId, QVector<CatalogEntry> entries)
@@ -798,122 +834,118 @@ void CatalogController::processCatalogLoadQueue()
     updateCatalogLoadingState();
 }
 
+struct CatalogController::DiskCatalogLoad {
+    QVector<CatalogEntry> entries;
+    QByteArray payloadSha;
+    QByteArray etag;
+    qint64 savedAtMs = 0; // when the disk cache was last written (0 = unknown)
+    bool hadDiskPayload = false;
+};
+
 void CatalogController::loadCatalogSourceNow(const QString& sourceId)
 {
-    struct DiskCatalogLoad {
-        QVector<CatalogEntry> entries;
-        QByteArray payloadSha;
-        QByteArray etag;
-        qint64 savedAtMs = 0; // when the disk cache was last written (0 = unknown)
-        bool hadDiskPayload = false;
-    };
-
     // Nothing on disk (first start): go straight to the network path. The disk worker below would
     // only report "nothing here" back to the UI thread, which may be busy loading QML.
-    if (!m_catalogBySource.contains(sourceId) && !CatalogSnapshot::exists(sourceId)
-        && !CatalogDiskCache::loadPayload(sourceId, nullptr, nullptr)) {
+    if (m_catalogBySource.contains(sourceId)
+        || (!CatalogSnapshot::exists(sourceId)
+            && !CatalogDiskCache::loadPayload(sourceId, nullptr, nullptr))) {
         loadCatalogSourceNowFromNetwork(sourceId);
         return;
     }
 
+    loadCatalogSourceFromDisk(sourceId);
+}
+
+void CatalogController::loadCatalogSourceFromDisk(const QString& sourceId)
+{
     // Fast path: read+parse disk cache on a worker (not the UI thread), then revalidate.
-    if (!m_catalogBySource.contains(sourceId)) {
-        auto* watcher = new QFutureWatcher<DiskCatalogLoad>(this);
-        m_inFlightPluginCatalogWatchers.append(watcher);
-        const auto prepare = m_hooks.prepareEntry;
-        // Keys written by the catalog-source path end with the plugin version.
-        const QByteArray expectedKeySuffix =
-            m_pluginHost ? pluginCatalogSourceKeySuffix(*m_pluginHost, sourceId) : QByteArray();
-        connect(watcher, &QFutureWatcher<DiskCatalogLoad>::finished, this,
-                [this, watcher, sourceId]() {
-                    m_inFlightPluginCatalogWatchers.removeAll(watcher);
-                    DiskCatalogLoad loaded = watcher->future().takeResult();
-                    watcher->deleteLater();
-                    if (!loaded.hadDiskPayload) {
-                        // Fall through to plugin/network on the UI thread.
-                        loadCatalogSourceNowFromNetwork(sourceId);
-                        return;
-                    }
-                    if (!loaded.entries.isEmpty()) {
-                        if (!loaded.payloadSha.isEmpty())
-                            m_sourcePayloadSha.insert(sourceId, loaded.payloadSha);
-                        storeCatalogForSource(sourceId, std::move(loaded.entries),
-                                              /*prepareEntries=*/false);
-                        // The disk cache is shown immediately; if it is older than the TTL, fetch
-                        // fresh data in the background (this used to happen as a side effect of
-                        // the count prefetch, which parsed the whole catalog a second time).
-                        const bool stale = loaded.savedAtMs <= 0
-                            || QDateTime::currentMSecsSinceEpoch() - loaded.savedAtMs
-                                >= kCatalogCacheTtlMs;
-                        if (stale && !m_loadingSourceIds.contains(sourceId))
-                            revalidateCatalogSource(sourceId, loaded.etag);
-                    }
-                });
-        watcher->setFuture(QtConcurrent::run([sourceId, prepare, expectedKeySuffix]() -> DiskCatalogLoad {
-            DiskCatalogLoad out;
-            QByteArray etag;
-            QVector<CatalogEntry> entries;
+    auto* watcher = new QFutureWatcher<DiskCatalogLoad>(this);
+    m_inFlightPluginCatalogWatchers.append(watcher);
+    const auto prepare = m_hooks.prepareEntry;
+    // Keys written by the catalog-source path end with the plugin version.
+    const QByteArray expectedKeySuffix =
+        m_pluginHost ? pluginCatalogSourceKeySuffix(*m_pluginHost, sourceId) : QByteArray();
+    connect(watcher, &QFutureWatcher<DiskCatalogLoad>::finished, this,
+            [this, watcher, sourceId]() {
+                m_inFlightPluginCatalogWatchers.removeAll(watcher);
+                DiskCatalogLoad loaded = watcher->future().takeResult();
+                watcher->deleteLater();
+                finishDiskCatalogLoad(sourceId, std::move(loaded));
+            });
+    watcher->setFuture(QtConcurrent::run([sourceId, prepare, expectedKeySuffix]() {
+        return readDiskCatalog(sourceId, expectedKeySuffix, prepare);
+    }));
+}
 
-            // A key from another plugin build / loading path is still a correct snapshot of what
-            // it was written for, so show it right away - but report it stale so the background
-            // revalidation replaces it with the current plugin's output.
-            const QByteArray earlyKey = CatalogDiskCache::storedPayloadKey(sourceId);
-            const bool sourceKey = earlyKey.contains('|');
-            const bool keyFromOtherBuild = !earlyKey.isEmpty()
-                && (sourceKey != !expectedKeySuffix.isEmpty()
-                    || (sourceKey && !earlyKey.endsWith(expectedKeySuffix)));
+CatalogController::DiskCatalogLoad CatalogController::readDiskCatalog(
+    const QString& sourceId, const QByteArray& expectedKeySuffix,
+    const std::function<void(CatalogEntry&)>& prepare)
+{
+    DiskCatalogLoad out;
+    QByteArray etag;
+    QVector<CatalogEntry> entries;
 
-            // Warm start: a snapshot written for exactly this payload skips reading, hashing and
-            // parsing ~70 MB of JSON. Any mismatch falls through to the JSON path below.
-            const QByteArray storedKey = CatalogDiskCache::storedPayloadKey(sourceId);
-            if (!storedKey.isEmpty()
-                && CatalogSnapshot::load(sourceId, storedKey, &entries)) {
-                logMemoryStage(QStringLiteral("snapshot loaded %1 n=%2").arg(sourceId).arg(entries.size()));
-                CatalogDiskCache::loadPayload(sourceId, nullptr, &etag, &out.savedAtMs);
-                out.hadDiskPayload = true;
-                out.etag = etag;
-                out.payloadSha = storedKey;
-            } else {
-                entries.clear();
-                QByteArray payload;
-                if (!CatalogDiskCache::loadPayload(sourceId, &payload, &etag, &out.savedAtMs)
-                    || payload.isEmpty())
-                    return out;
-                out.hadDiskPayload = true;
-                out.etag = etag;
-                out.payloadSha = CatalogDiskCache::payloadFingerprint(payload);
-                if (out.payloadSha != storedKey)
-                    CatalogDiskCache::setStoredPayloadKey(sourceId, out.payloadSha);
-                // Plugin JSON uses schema + entries[]; parseCatalogFeed treats "entries" as Ryuu
-                // and used to drop FreeTP magnets. Prefer the plugin parser when schema matches.
-                // Parsing a 70 MB feed just to read its "schema" field doubled the load time and
-                // the peak memory. Object keys are written sorted, so the marker sits in the
-                // first or last few KB; a false positive only costs the fallback chain below.
-                constexpr qsizetype kSchemaProbe = 4096;
-                const QByteArray marker("arachnel.plugin.catalog");
-                if (payload.left(kSchemaProbe).contains(marker)
-                    || payload.right(kSchemaProbe).contains(marker)) {
-                    entries = parsePluginCatalogJson(payload, sourceId);
-                }
-                if (entries.isEmpty())
-                    entries = parseCatalogFeed(payload, sourceId);
-                if (entries.isEmpty())
-                    entries = parsePluginCatalogJson(payload, sourceId);
-                payload = QByteArray(); // release the raw feed before entries are post-processed
-                // Snapshot the parser output (before the per-entry prepare below).
-                if (!entries.isEmpty())
-                    CatalogSnapshot::save(sourceId, out.payloadSha, entries);
-            }
-            prepareCatalogRows(entries, sourceId, prepare);
-            out.entries = std::move(entries);
-            if (keyFromOtherBuild)
-                out.savedAtMs = 0;
+    // A key from another plugin build / loading path is still a correct snapshot of what
+    // it was written for, so show it right away - but report it stale so the background
+    // revalidation replaces it with the current plugin's output.
+    const QByteArray earlyKey = CatalogDiskCache::storedPayloadKey(sourceId);
+    const bool sourceKey = earlyKey.contains('|');
+    const bool expectsSourceKey = !expectedKeySuffix.isEmpty();
+    const bool keyFromOtherBuild = !earlyKey.isEmpty()
+        && (sourceKey != expectsSourceKey || (sourceKey && !earlyKey.endsWith(expectedKeySuffix)));
+
+    // Warm start: a snapshot written for exactly this payload skips reading, hashing and
+    // parsing ~70 MB of JSON. Any mismatch falls through to the JSON path below.
+    const QByteArray storedKey = CatalogDiskCache::storedPayloadKey(sourceId);
+    if (!storedKey.isEmpty() && CatalogSnapshot::load(sourceId, storedKey, &entries)) {
+        logMemoryStage(QStringLiteral("snapshot loaded %1 n=%2").arg(sourceId).arg(entries.size()));
+        CatalogDiskCache::loadPayload(sourceId, nullptr, &etag, &out.savedAtMs);
+        out.hadDiskPayload = true;
+        out.etag = etag;
+        out.payloadSha = storedKey;
+    } else {
+        entries.clear();
+        QByteArray payload;
+        if (!CatalogDiskCache::loadPayload(sourceId, &payload, &etag, &out.savedAtMs)
+            || payload.isEmpty())
             return out;
-        }));
+        out.hadDiskPayload = true;
+        out.etag = etag;
+        out.payloadSha = CatalogDiskCache::payloadFingerprint(payload);
+        if (out.payloadSha != storedKey)
+            CatalogDiskCache::setStoredPayloadKey(sourceId, out.payloadSha);
+        entries = parseDiskCatalogPayload(payload, sourceId);
+        payload = QByteArray(); // release the raw feed before entries are post-processed
+        // Snapshot the parser output (before the per-entry prepare below).
+        if (!entries.isEmpty())
+            CatalogSnapshot::save(sourceId, out.payloadSha, entries);
+    }
+    prepareCatalogRows(entries, sourceId, prepare);
+    out.entries = std::move(entries);
+    if (keyFromOtherBuild)
+        out.savedAtMs = 0;
+    return out;
+}
+
+void CatalogController::finishDiskCatalogLoad(const QString& sourceId, DiskCatalogLoad loaded)
+{
+    if (!loaded.hadDiskPayload) {
+        // Fall through to plugin/network on the UI thread.
+        loadCatalogSourceNowFromNetwork(sourceId);
         return;
     }
+    if (loaded.entries.isEmpty())
+        return;
 
-    loadCatalogSourceNowFromNetwork(sourceId);
+    if (!loaded.payloadSha.isEmpty())
+        m_sourcePayloadSha.insert(sourceId, loaded.payloadSha);
+    storeCatalogForSource(sourceId, std::move(loaded.entries), /*prepareEntries=*/false);
+
+    // Show the disk cache immediately, then refresh it in the background if it is stale.
+    const bool stale = loaded.savedAtMs <= 0
+        || QDateTime::currentMSecsSinceEpoch() - loaded.savedAtMs >= kCatalogCacheTtlMs;
+    if (stale && !m_loadingSourceIds.contains(sourceId))
+        revalidateCatalogSource(sourceId, loaded.etag);
 }
 
 void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)

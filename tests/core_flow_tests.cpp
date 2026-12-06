@@ -1,3 +1,7 @@
+#include "catalog_controller.h"
+#include "catalog_disk_cache.h"
+#include "catalog_model.h"
+#include "catalog_snapshot.h"
 #include "core_controller.h"
 #include "install_heuristics.h"
 #include "install_marker.h"
@@ -6,12 +10,15 @@
 #include "launch_controller.h"
 #include "launch_resolver.h"
 #include "library_controller.h"
+#include "plugin_catalog_json.h"
 #include "plugin_host.h"
 #include "proton_manager.h"
 #include "settings_store.h"
+#include "source_plugin_model.h"
 #include "vr_service.h"
 #include "wine_error_probe.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -75,6 +82,10 @@ private slots:
     void ownedCompletionWithoutCatalog();
     void completionUsesJobMarkers_data();
     void completionUsesJobMarkers();
+    void mergedCatalogPublication_data();
+    void mergedCatalogPublication();
+    void catalogSourceDiskLoad_data();
+    void catalogSourceDiskLoad();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -1572,6 +1583,290 @@ void CoreFlowTests::completionUsesJobMarkers()
     QCOMPARE(game->version, version.isEmpty() ? catalog.version : version);
     QCOMPARE(game->uploadDate, uploadDate.isEmpty() ? catalog.uploadDate : uploadDate);
     QVERIFY(game->hasUpdate);
+}
+
+void CoreFlowTests::mergedCatalogPublication_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const char* scenario : {"single", "multiple", "waiting", "preview", "final after preview",
+                                 "stale result", "no enabled sources", "source removed by hook",
+                                 "missing source rows", "empty source rows", "no model or hooks"}) {
+        QTest::newRow(scenario) << QString::fromLatin1(scenario);
+    }
+}
+
+void CoreFlowTests::mergedCatalogPublication()
+{
+    QFETCH(QString, scenario);
+    const bool stale = scenario == "stale result";
+    const bool preview = scenario == "preview";
+    const bool finalAfterPreview = scenario == "final after preview";
+    const bool waiting = scenario == "waiting";
+    const bool multiple = scenario == "multiple" || waiting;
+    const bool noEnabled = scenario == "no enabled sources";
+    const bool noModel = scenario == "no model or hooks";
+    const bool removeSource = scenario == "source removed by hook";
+
+    const SourcePluginInfo alpha{.id = "alpha", .name = "Alpha", .enabled = !noEnabled};
+    const SourcePluginInfo beta{.id = "beta", .name = "Beta", .enabled = multiple};
+    SourcePluginModel sources;
+    sources.setPlugins({alpha, beta});
+    CatalogEntry oldRow;
+    oldRow.id = "old";
+    CatalogEntry newRow;
+    newRow.id = "new";
+    CatalogEntry offer;
+    offer.id = "alternate";
+    offer.sourceId = "beta";
+    QVector<CatalogEntry> cache{oldRow};
+    QReadWriteLock cacheLock;
+    CatalogModel model;
+    model.bindSource(&cache);
+    model.setVisibleIndicesPresorted({0});
+
+    QStringList events;
+    CatalogController::Hooks hooks;
+    if (!noModel) {
+        hooks.cacheReplaced = [&] {
+            events.append("cache");
+            QCOMPARE(cache.first().id, newRow.id);
+            QCOMPARE(model.count(), 1);
+            // The cache replacement hook runs after the write lock is released.
+            QVERIFY(cacheLock.tryLockForRead());
+            cacheLock.unlock();
+        };
+        hooks.mergedEntriesReady = [&](QVector<CatalogEntry>& entries, const QStringList& ids,
+                                       const QString& query) {
+            events.append("entries");
+            QCOMPARE(entries.first().id, newRow.id);
+            QCOMPARE(ids, (QStringList{"alpha", "beta", "missing"}));
+            QCOMPARE(query, QStringLiteral("query"));
+            if (removeSource)
+                sources.setPlugins({});
+        };
+        hooks.rebuildIdIndex = [&] { events.append("index"); };
+        hooks.rebuildGenres = [&] { events.append("genres"); };
+        hooks.applyFilter = [&](const QString& query) {
+            events.append("filter");
+            QCOMPARE(query, QStringLiteral("query"));
+        };
+        hooks.warmCovers = [&] { events.append("covers"); };
+        hooks.catalogReady = [&] { events.append("ready"); };
+    }
+    CatalogController controller(noModel ? nullptr : &model, &sources, nullptr, &cache, hooks);
+    if (!multiple)
+        controller.setMergedCacheLock(&cacheLock);
+    controller.m_activeSourceIds = {"alpha", "beta", "missing"};
+    controller.m_activeQuery = "query";
+    controller.m_mergeGeneration = 2;
+    controller.m_previewActive = preview || finalAfterPreview;
+    // Disabled or missing sources must never block publication.
+    controller.m_loadingSourceIds = {"missing"};
+    if (waiting || !multiple)
+        controller.m_loadingSourceIds.insert("beta");
+    if (preview)
+        controller.m_loadingSourceIds.insert("alpha");
+    if (scenario != "missing source rows") {
+        controller.m_catalogBySource.insert(
+            "alpha", scenario == "empty source rows" ? QVector<CatalogEntry>{}
+                                                     : QVector<CatalogEntry>{newRow});
+    }
+    connect(&model, &CatalogModel::countChanged, this, [&] { events.append("clear"); });
+    connect(&controller, &CatalogController::catalogPartialChanged, this, [&] {
+        events.append("partial");
+        QCOMPARE(cache.first().id, finalAfterPreview ? oldRow.id : newRow.id);
+    });
+    connect(&controller, &CatalogController::catalogStatusChanged, this,
+            [&] { events.append("status"); });
+    connect(&controller, &CatalogController::catalogLoadingChanged, this,
+            [&](bool loading) {
+                events.append("loading");
+                QVERIFY(loading);
+            });
+
+    controller.applyMergedCatalogResult(stale ? 1 : 2, {newRow}, {{"group", {offer}}},
+                                       {{newRow.id, "group"}}, preview);
+    if (stale) {
+        QVERIFY(events.isEmpty());
+        QCOMPARE(cache.first().id, oldRow.id);
+        QCOMPARE(model.count(), 1);
+        QVERIFY(controller.installOffersForEntry(newRow.id).isEmpty());
+        return;
+    }
+
+    const auto resolved = controller.resolveInstallOffer(newRow.id, offer.sourceId);
+    QVERIFY(resolved);
+    QCOMPARE(resolved->id, offer.id);
+    QCOMPARE(cache.first().id, newRow.id);
+    QCOMPARE(model.count(), noModel ? 1 : 0);
+    QCOMPARE(controller.catalogPartial(), preview);
+    if (scenario == "missing source rows")
+        QVERIFY(!controller.catalogsBySource().contains("alpha"));
+    else
+        QCOMPARE(controller.catalogsBySource().value("alpha").size(),
+                 multiple || preview || noEnabled ? 1 : 0);
+
+    if (waiting || preview) {
+        QVERIFY(controller.catalogStatus().isEmpty());
+        const QStringList expected = waiting
+            ? QStringList{"cache", "clear", "index", "loading"}
+            : QStringList{"cache", "clear", "entries", "index", "genres", "filter", "covers",
+                          "loading", "partial"};
+        QCOMPARE(events, expected);
+        return;
+    }
+
+    const QString label = noEnabled ? "0 sources" : multiple ? "2 sources"
+        : removeSource ? "alpha" : "Alpha";
+    QCOMPARE(controller.catalogStatus(), label + QStringLiteral(" · 1 games"));
+    QStringList expected;
+    if (finalAfterPreview)
+        expected.append("partial");
+    if (!noModel)
+        expected.append({"cache", "clear", "entries", "index", "genres", "filter", "covers"});
+    expected.append({"status", "loading"});
+    if (!noModel)
+        expected.append("ready");
+    QCOMPARE(events, expected);
+}
+
+void CoreFlowTests::catalogSourceDiskLoad_data()
+{
+    QTest::addColumn<QString>("scenario");
+    for (const char* scenario : {"cold", "in memory", "orphan snapshot", "snapshot only",
+                                 "plugin JSON", "schema at tail", "feed with outdated snapshot",
+                                 "plugin array fallback",
+                                 "unparseable payload", "expired", "unknown age",
+                                 "foreign key", "already reloading"}) {
+        QTest::newRow(scenario) << QString::fromLatin1(scenario);
+    }
+}
+
+void CoreFlowTests::catalogSourceDiskLoad()
+{
+    QFETCH(QString, scenario);
+    const QString id = QStringLiteral("disk-fixture-") + QString::fromLatin1(QTest::currentDataTag());
+    const QByteArray etag = "\"disk-etag\"";
+    const bool cold = scenario == "cold";
+    const bool inMemory = scenario == "in memory";
+    const bool orphan = scenario == "orphan snapshot";
+    const bool snapshotOnly = scenario == "snapshot only";
+    const bool invalid = scenario == "unparseable payload";
+    const bool outdatedSnapshot = scenario == "feed with outdated snapshot";
+    const bool foreignKey = scenario == "foreign key";
+    const bool stale = snapshotOnly || foreignKey || scenario == "expired" || scenario == "unknown age";
+    const bool alreadyReloading = scenario == "already reloading";
+
+    CatalogEntry row;
+    row.id = "disk-game";
+    row.title = "Disk Game";
+    row.magnetUris = {"magnet:?xt=urn:btih:0123456789012345678901234567890123456789"};
+    const QByteArray pluginJson = serializePluginCatalogJson({row});
+    QByteArray payload = pluginJson;
+    if (scenario == "schema at tail")
+        payload.prepend(QByteArray(4096, ' '));
+    else if (outdatedSnapshot)
+        payload = R"({"downloads":[{"id":"disk-game","title":"Disk Game","uris":["magnet:?xt=urn:btih:0123456789012345678901234567890123456789"]}]})";
+    else if (scenario == "plugin array fallback")
+        payload = pluginJson.mid(pluginJson.indexOf('['),
+                                 pluginJson.lastIndexOf(']') - pluginJson.indexOf('[') + 1);
+    else if (invalid)
+        payload = R"({"schema":"arachnel.plugin.catalog.v1","entries":[]})";
+    const QByteArray fingerprint = CatalogDiskCache::payloadFingerprint(payload);
+    QByteArray storedKey = fingerprint;
+    if (foreignKey)
+        storedKey += "|other-build";
+    if (outdatedSnapshot)
+        storedKey = "old-key";
+
+    if (snapshotOnly || orphan || foreignKey) {
+        QVERIFY(CatalogSnapshot::save(id, storedKey, {row}));
+        if (snapshotOnly)
+            CatalogDiskCache::saveMeta(id, storedKey, etag);
+    }
+    if (outdatedSnapshot) {
+        CatalogEntry oldRow = row;
+        oldRow.title = "Outdated Snapshot";
+        QVERIFY(CatalogSnapshot::save(id, "different-key", {oldRow}));
+    }
+    if (!cold && !inMemory && !orphan && !snapshotOnly)
+        QVERIFY(CatalogDiskCache::savePayload(id, payload, etag, storedKey));
+    if (scenario == "expired" || scenario == "unknown age" || snapshotOnly || alreadyReloading) {
+        QFile meta(CatalogDiskCache::sidecarPath(id, ".meta"));
+        QVERIFY(meta.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QByteArray stamp = scenario == "unknown age" || snapshotOnly ? QByteArray("0")
+            : QByteArray::number(QDateTime::currentMSecsSinceEpoch()
+                                 - CatalogController::kCatalogCacheTtlMs);
+        const QByteArray contents = storedKey + '\n' + etag + '\n' + stamp + '\n';
+        QCOMPARE(meta.write(contents), contents.size());
+        if (scenario == "unknown age") {
+            QFile diskPayload(CatalogDiskCache::sidecarPath(id, ".json"));
+            QVERIFY(diskPayload.open(QIODevice::ReadWrite));
+            QVERIFY(diskPayload.setFileTime(QDateTime::fromMSecsSinceEpoch(0),
+                                            QFileDevice::FileModificationTime));
+        }
+    }
+
+    SourcePluginModel sources;
+    // Hold any background HTTP revalidation so we can observe its ETag without network I/O.
+    const bool hasUrl = !(cold || inMemory || orphan || invalid);
+    sources.setPlugins({SourcePluginInfo{.id = id,
+        .catalogUrl = hasUrl ? QStringLiteral("http://127.0.0.1/") : QString()}});
+    CatalogModel model;
+    QVector<CatalogEntry> cache;
+    CatalogController::Hooks hooks;
+    hooks.prepareEntry = [](CatalogEntry& entry) { entry.title += " prepared"; };
+    CatalogController controller(&model, &sources, nullptr, &cache, hooks);
+    controller.m_catalogHttpLoadActive = !(cold || inMemory || orphan);
+    if (inMemory)
+        controller.storeCatalogForSource(id, {row}, false);
+    if (alreadyReloading) {
+        // Model a load started by a synchronous listener during publication.
+        connect(&controller, &CatalogController::catalogLoadingChanged, this,
+                [&] { controller.m_loadingSourceIds.insert(id); });
+    }
+    QSignalSpy counts(&controller, &CatalogController::catalogCountsChanged);
+    QStringList notices;
+    connect(&controller, &CatalogController::noticeRequested, this,
+            [&](const QString& notice) { notices.append(notice); });
+
+    controller.loadCatalogSourceNow(id);
+    QCOMPARE(controller.hasInFlightPluginCatalogLoads(), !(cold || inMemory));
+    QTRY_VERIFY(!controller.hasInFlightPluginCatalogLoads());
+
+    if (cold || inMemory || orphan) {
+        QVERIFY(notices.contains(QStringLiteral("No catalog URL configured for source ") + id));
+        QCOMPARE(counts.size(), 0);
+        QCOMPARE(controller.catalogsBySource().contains(id), inMemory);
+        return;
+    }
+    QVERIFY(!notices.contains(QStringLiteral("No catalog URL configured for source ") + id));
+    if (invalid) {
+        QCOMPARE(counts.size(), 0);
+        QVERIFY(!controller.catalogsBySource().contains(id));
+        QVERIFY(controller.m_deferredRevalidations.isEmpty());
+        QVERIFY(!CatalogSnapshot::exists(id));
+        return;
+    }
+
+    QCOMPARE(counts.size(), 1);
+    const auto entries = controller.catalogsBySource().value(id);
+    QCOMPARE(entries.size(), 1);
+    QCOMPARE(entries.first().id, row.id);
+    QCOMPARE(entries.first().sourceId, id);
+    QCOMPARE(entries.first().title, row.title + QStringLiteral(" prepared"));
+    QCOMPARE(entries.first().magnetUris, row.magnetUris);
+    QCOMPARE(controller.m_loadingSourceIds.contains(id), alreadyReloading);
+    QCOMPARE(controller.m_deferredRevalidations.contains(id), stale);
+    if (stale)
+        QCOMPARE(controller.m_deferredRevalidations.value(id), etag);
+    const QByteArray expectedKey = foreignKey ? storedKey : fingerprint;
+    QCOMPARE(CatalogDiskCache::storedPayloadKey(id), expectedKey);
+    QCOMPARE(controller.m_sourcePayloadSha.value(id), expectedKey);
+    QVector<CatalogEntry> snapshot;
+    QVERIFY(CatalogSnapshot::load(id, expectedKey, &snapshot));
+    QCOMPARE(snapshot.size(), 1);
+    QCOMPARE(snapshot.first().title, row.title);
 }
 
 int main(int argc, char* argv[])
