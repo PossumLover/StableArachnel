@@ -564,8 +564,8 @@ void CoreFlowTests::resolveProtonLaunch()
                                               "plugin", "game"}));
     QCOMPARE(resolved.environment.value("LD_PRELOAD"), QStringLiteral("overlay.so"));
     QVERIFY(!resolved.environment.contains("LD_LIBRARY_PATH"));
-    // ODD: Proton plugin extras replace wineDllOverrides; native Linux merges both.
-    QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;game=n"));
+    // Plugin extras, the launch's overrides, then the user's, as on native Linux.
+    QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;wine=n;game=n"));
     QCOMPARE(resolved.environment.value("WINEDEBUG"), QStringLiteral("-all,+msgbox"));
 #endif
 }

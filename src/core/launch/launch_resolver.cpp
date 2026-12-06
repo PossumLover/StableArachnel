@@ -353,8 +353,10 @@ bool prepareProtonLaunch(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
     resolved.environment =
         buildProtonEnvironment(game.id, manager.installDirForId(protonId), manager);
 
-    appendWineDllOverrides(resolved.environment, pluginInfo.wineDllOverrides);
+    // Extras first, then the overrides, as a native launch does: a plugin's own
+    // WINEDLLOVERRIDES extra must not wipe out the ones the launch needs.
     applyPluginEnvironment(resolved, pluginInfo, insideSteamRuntime, gameBits);
+    appendWineDllOverrides(resolved.environment, pluginInfo.wineDllOverrides);
     return true;
 }
 
