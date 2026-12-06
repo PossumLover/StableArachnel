@@ -284,14 +284,7 @@ void LaunchController::clearRunning(bool allowOnlineFixFallback, bool suppressQu
     if (m_gameId.isEmpty())
         return;
 
-    QString combinedLog = m_launchLogLines.join(QLatin1Char('\n'));
-    const QString capturePath = launchLogFilePath();
-    if (!capturePath.isEmpty() && QFileInfo::exists(capturePath)) {
-        QFile file(capturePath);
-        if (file.open(QIODevice::ReadOnly | QIODevice::Text))
-            combinedLog += QString::fromUtf8(file.readAll());
-    }
-
+    const QString combinedLog = combinedLaunchLog();
     const bool userStopped = m_userStopped;
     const bool crashed = exitCodeLooksLikeCrash(exitCode) || textLooksLikeGameCrash(combinedLog);
     // Exit 0 only counts as a user close after the game exe actually came up.
@@ -305,6 +298,34 @@ void LaunchController::clearRunning(bool allowOnlineFixFallback, bool suppressQu
         logLine(QCoreApplication::translate("Core", "Stopped by the user"));
 
     const QString endedId = m_gameId;
+    const qint64 elapsedMs = recordSessionEnd(endedId, cleanQuit);
+    const bool earlyFailure = !cleanQuit && elapsedMs >= 0 && elapsedMs < kOnlineFixEarlyExitMs;
+    const bool retryWithoutOnlineFix =
+        allowOnlineFixFallback && m_watchingOnlineFix && !m_onlineFixFallbackUsed && earlyFailure;
+    checkpointPlaytime(elapsedMs, true, discardPlaytime || retryWithoutOnlineFix || !m_sawGameExecutable
+                       || (!cleanQuit && elapsedMs < 20000));
+    resetRunningState();
+    emit runningGameChanged();
+    emit launchSessionEnded(endedId, elapsedMs,
+                            suppressQuickExitLog || retryWithoutOnlineFix || cleanQuit);
+    if (earlyFailure)
+        handleEarlySessionExit(endedId, retryWithoutOnlineFix);
+}
+
+QString LaunchController::combinedLaunchLog() const
+{
+    QString combinedLog = m_launchLogLines.join(QLatin1Char('\n'));
+    const QString capturePath = launchLogFilePath();
+    if (!capturePath.isEmpty() && QFileInfo::exists(capturePath)) {
+        QFile file(capturePath);
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+            combinedLog += QString::fromUtf8(file.readAll());
+    }
+    return combinedLog;
+}
+
+qint64 LaunchController::recordSessionEnd(const QString& endedId, bool cleanQuit)
+{
     const qint64 elapsedMs = m_sessionClock.isValid() ? m_sessionClock.elapsed() : 0;
     m_lastSessionGameId = endedId;
     m_lastSessionElapsedMs = elapsedMs;
@@ -317,11 +338,11 @@ void LaunchController::clearRunning(bool allowOnlineFixFallback, bool suppressQu
             "Core",
             "Exited quickly. If game output is empty, check Player.log in the diagnostics below."));
     }
-    const bool earlyOfExit = allowOnlineFixFallback && m_watchingOnlineFix
-        && !m_onlineFixFallbackUsed && elapsedMs >= 0 && elapsedMs < kOnlineFixEarlyExitMs
-        && !cleanQuit;
-    checkpointPlaytime(elapsedMs, true, discardPlaytime || earlyOfExit || !m_sawGameExecutable
-                       || (!cleanQuit && elapsedMs < 20000));
+    return elapsedMs;
+}
+
+void LaunchController::resetRunningState()
+{
     stopSteamShim();
     const qint64 endedPid = m_processId;
     m_gameId.clear();
@@ -338,26 +359,28 @@ void LaunchController::clearRunning(bool allowOnlineFixFallback, bool suppressQu
     m_timer->setInterval(kPollIntervalMs);
     m_timer->stop();
     ProcessTracker::release(endedPid);
-    emit runningGameChanged();
-    emit launchSessionEnded(endedId, elapsedMs,
-                            suppressQuickExitLog || earlyOfExit || cleanQuit);
-    if (earlyOfExit) {
+}
+
+void LaunchController::handleEarlySessionExit(const QString& endedId, bool retryWithoutOnlineFix)
+{
+    if (retryWithoutOnlineFix) {
         QTimer::singleShot(0, this, [this, endedId]() {
             handleOnlineFixLaunchFailure(
                 endedId,
                 QCoreApplication::translate("Core", "Online Fix quit right after launch"));
         });
-    } else if (!cleanQuit && elapsedMs >= 0 && elapsedMs < kOnlineFixEarlyExitMs && m_library) {
-        const LibraryGame* game = m_library->gameById(endedId);
-        if (game && !game->installPath.isEmpty()) {
-            const OnlineFixOverlayState overlay = detectOnlineFixOverlay(game->installPath);
-            if (overlay.present && !overlay.enabled && m_hooks.notice) {
-                m_hooks.notice(QCoreApplication::translate(
-                    "Core",
-                    "Online Fix is off, and the game quit right after start. "
-                    "Turn it back on in game settings."));
-            }
-        }
+        return;
+    }
+
+    const LibraryGame* game = m_library ? m_library->gameById(endedId) : nullptr;
+    if (!game || game->installPath.isEmpty())
+        return;
+    const OnlineFixOverlayState overlay = detectOnlineFixOverlay(game->installPath);
+    if (overlay.present && !overlay.enabled && m_hooks.notice) {
+        m_hooks.notice(QCoreApplication::translate(
+            "Core",
+            "Online Fix is off, and the game quit right after start. "
+            "Turn it back on in game settings."));
     }
 }
 
@@ -674,81 +697,8 @@ void LaunchController::pollRunningGame()
     if (m_sawGameExecutable && m_sessionClock.isValid())
         checkpointPlaytime(m_sessionClock.elapsed(), false, false);
 
-    // The dialog blocks the game rather than killing it, so no exit-based check
-    // ever fires - the user just sees an error box. WINEDEBUG=+msgbox puts its
-    // text in the launch log; look for it there.
-    if (!m_selfProtectionHandled && m_launchStartedAt.isValid()
-        && m_launchStartedAt.msecsTo(QDateTime::currentDateTime()) <= kSelfProtectionScanMs) {
-        const QString capturePath = launchLogFilePath();
-        QFile capture(capturePath);
-        if (!capturePath.isEmpty() && capture.open(QIODevice::ReadOnly)
-            && capture.size() > m_selfProtectionScanOffset) {
-            // Read only what was written since the last tick, backing up a little so
-            // a match split across two reads is still seen.
-            constexpr qint64 kOverlap = 32;
-            capture.seek(qMax<qint64>(0, m_selfProtectionScanOffset - kOverlap));
-            const QByteArray fresh = capture.readAll();
-            m_selfProtectionScanOffset = capture.pos();
-            if (fresh.contains("Self-protection failed")) {
-                m_selfProtectionHandled = true;
-                const QString gameId = m_gameId;
-                QTimer::singleShot(0, this, [this, gameId]() {
-                    handleOnlineFixSelfProtection(gameId);
-                });
-                return;
-            }
-        }
-        // Windows captures no game output, so look for the box itself.
-        if (onlineFixSelfProtectionVisible(m_processId, m_watchHints)) {
-            m_selfProtectionHandled = true;
-            const QString gameId = m_gameId;
-            QTimer::singleShot(0, this, [this, gameId]() { handleOnlineFixSelfProtection(gameId); });
-            return;
-        }
-    }
-
-    if (m_watchingOnlineFix && !m_onlineFixFallbackUsed && m_onlineFixWatchUntil.isValid()
-        && QDateTime::currentDateTime() <= m_onlineFixWatchUntil) {
-        if (wineErrorDialogVisible(m_processId, m_watchHints)) {
-            int dialogExit = -1;
-            const bool parentAlive = ProcessTracker::isProcessRunning(m_processId, &dialogExit);
-            const bool gameAlive = relatedGameExecutableAlive(m_processId, m_watchHints);
-            if (!parentAlive && !gameAlive) {
-                const QString gameId = m_gameId;
-                handleOnlineFixLaunchFailure(
-                    gameId,
-                    QCoreApplication::translate("Core", "Online Fix showed an error dialog"));
-                return;
-            }
-        }
-
-        // Proton often reparents the game off the launch pid. If the exe vanishes
-        // with a crash in the log, fall back. A clean close waits for the wrapper.
-        if (m_sawGameExecutable && !relatedGameExecutableAlive(m_processId, m_watchHints)) {
-            int exitCode = -1;
-            const bool wrapperAlive = ProcessTracker::isProcessRunning(m_processId, &exitCode);
-            QString combinedLog = m_launchLogLines.join(QLatin1Char('\n'));
-            const QString capturePath = launchLogFilePath();
-            if (!capturePath.isEmpty() && QFileInfo::exists(capturePath)) {
-                QFile file(capturePath);
-                if (file.open(QIODevice::ReadOnly | QIODevice::Text))
-                    combinedLog += QString::fromUtf8(file.readAll());
-            }
-            const bool crashed = exitCodeLooksLikeCrash(exitCode)
-                || textLooksLikeGameCrash(combinedLog);
-            if (!wrapperAlive) {
-                QTimer::singleShot(0, this, [this, exitCode]() { clearRunning(true, false, exitCode); });
-                return;
-            }
-            if (crashed) {
-                const QString gameId = m_gameId;
-                handleOnlineFixLaunchFailure(
-                    gameId,
-                    QCoreApplication::translate("Core", "Online Fix quit right after launch"));
-                return;
-            }
-        }
-    }
+    if (pollOnlineFixSelfProtection() || pollOnlineFixLaunchFailure())
+        return;
 
     if (m_watchingOnlineFix && m_onlineFixWatchUntil.isValid()
         && QDateTime::currentDateTime() > m_onlineFixWatchUntil) {
@@ -757,11 +707,87 @@ void LaunchController::pollRunningGame()
     }
 
     int exitCode = -1;
-    if (!ProcessTracker::isProcessRunning(m_processId, &exitCode)) {
-        if (relatedGameExecutableAlive(m_processId, m_watchHints))
-            return;
-        QTimer::singleShot(0, this, [this, exitCode]() { clearRunning(true, false, exitCode); });
+    if (!ProcessTracker::isProcessRunning(m_processId, &exitCode)
+        && !relatedGameExecutableAlive(m_processId, m_watchHints))
+        queueRunningGameExit(exitCode);
+}
+
+bool LaunchController::pollOnlineFixSelfProtection()
+{
+    // The dialog blocks the game rather than killing it, so no exit-based check
+    // ever fires - the user just sees an error box. WINEDEBUG=+msgbox puts its
+    // text in the launch log; look for it there.
+    if (m_selfProtectionHandled || !m_launchStartedAt.isValid()
+        || m_launchStartedAt.msecsTo(QDateTime::currentDateTime()) > kSelfProtectionScanMs)
+        return false;
+
+    bool foundInLog = false;
+    const QString capturePath = launchLogFilePath();
+    QFile capture(capturePath);
+    if (!capturePath.isEmpty() && capture.open(QIODevice::ReadOnly)
+        && capture.size() > m_selfProtectionScanOffset) {
+        // Read only what was written since the last tick, backing up a little so
+        // a match split across two reads is still seen.
+        constexpr qint64 kOverlap = 32;
+        capture.seek(qMax<qint64>(0, m_selfProtectionScanOffset - kOverlap));
+        const QByteArray fresh = capture.readAll();
+        m_selfProtectionScanOffset = capture.pos();
+        foundInLog = fresh.contains("Self-protection failed");
     }
+    // Windows captures no game output, so look for the box itself.
+    if (!foundInLog && !onlineFixSelfProtectionVisible(m_processId, m_watchHints))
+        return false;
+
+    m_selfProtectionHandled = true;
+    const QString gameId = m_gameId;
+    QTimer::singleShot(0, this, [this, gameId]() { handleOnlineFixSelfProtection(gameId); });
+    return true;
+}
+
+bool LaunchController::pollOnlineFixLaunchFailure()
+{
+    if (!m_watchingOnlineFix || m_onlineFixFallbackUsed || !m_onlineFixWatchUntil.isValid()
+        || QDateTime::currentDateTime() > m_onlineFixWatchUntil)
+        return false;
+
+    if (wineErrorDialogVisible(m_processId, m_watchHints)) {
+        int dialogExit = -1;
+        const bool parentAlive = ProcessTracker::isProcessRunning(m_processId, &dialogExit);
+        const bool gameAlive = relatedGameExecutableAlive(m_processId, m_watchHints);
+        if (!parentAlive && !gameAlive) {
+            const QString gameId = m_gameId;
+            handleOnlineFixLaunchFailure(
+                gameId,
+                QCoreApplication::translate("Core", "Online Fix showed an error dialog"));
+            return true;
+        }
+    }
+
+    // Proton often reparents the game off the launch pid. If the exe vanishes
+    // with a crash in the log, fall back. A clean close waits for the wrapper.
+    if (!m_sawGameExecutable || relatedGameExecutableAlive(m_processId, m_watchHints))
+        return false;
+
+    int exitCode = -1;
+    const bool wrapperAlive = ProcessTracker::isProcessRunning(m_processId, &exitCode);
+    const QString combinedLog = combinedLaunchLog();
+    const bool crashed = exitCodeLooksLikeCrash(exitCode) || textLooksLikeGameCrash(combinedLog);
+    if (!wrapperAlive) {
+        queueRunningGameExit(exitCode);
+        return true;
+    }
+    if (!crashed)
+        return false;
+
+    const QString gameId = m_gameId;
+    handleOnlineFixLaunchFailure(
+        gameId, QCoreApplication::translate("Core", "Online Fix quit right after launch"));
+    return true;
+}
+
+void LaunchController::queueRunningGameExit(int exitCode)
+{
+    QTimer::singleShot(0, this, [this, exitCode]() { clearRunning(true, false, exitCode); });
 }
 
 QVector<GameLaunchOption> LaunchController::availableLaunchOptions(const QString& gameId) const

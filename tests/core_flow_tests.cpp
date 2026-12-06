@@ -1,7 +1,12 @@
+#include "core_controller.h"
 #include "install_heuristics.h"
 #include "install_marker.h"
 #include "install_session_service.h"
+#include "job_orchestrator.h"
+#include "launch_controller.h"
+#include "launch_resolver.h"
 #include "library_controller.h"
+#include "proton_manager.h"
 #include "settings_store.h"
 #include "vr_service.h"
 
@@ -11,6 +16,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <limits>
 
 using namespace arachnel::core;
 
@@ -32,6 +38,12 @@ private slots:
     void gameExecutableScoring_data();
     void gameExecutableScoring();
     void gameExecutableEntryLimit();
+    void resolveNativeLaunch();
+    void resolveProtonLaunch();
+    void clearRunning_data();
+    void clearRunning();
+    void pollRunningGame();
+    void downloadCompletion();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -463,6 +475,354 @@ void CoreFlowTests::gameExecutableEntryLimit()
     QCOMPARE(findGameExecutableInTree(root.path(), {}, 0), QString());
     QCOMPARE(QFileInfo(findGameExecutableInTree(root.path(), {}, 100)).fileName(), QStringLiteral("Game.exe"));
     QCOMPARE(QFileInfo(findGameExecutableInTree(root.path(), {})).fileName(), QStringLiteral("Game.exe"));
+}
+
+void CoreFlowTests::resolveNativeLaunch()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    SettingsStore settings;
+    LibraryGame game;
+    LaunchInfo info;
+    info.environmentExtras.insert("SteamAppId", QString());
+    const auto empty = resolveLaunch(info, game, settings);
+    QVERIFY(empty.program.isEmpty());
+    QVERIFY(!empty.unsetSteamAppId);
+
+    info.executable = files.filePath("plugin-game");
+    info.workingDirectory = files.filePath("plugin-data");
+    info.argumentsPrefix = {"prefix"};
+    info.arguments = {"plugin"};
+    info.environmentExtras.insert("LD_PRELOAD", "::plugin.so ");
+    info.environmentExtras.insert("LD_LIBRARY_PATH", "plugin/lib");
+    info.environmentExtras.insert("ARACHNEL_USE_STEAM_RUNTIME", "legacy");
+    info.environmentExtras.insert("WINEDLLOVERRIDES", "plugin=n");
+    info.wineDllOverrides = "wine=n";
+    game.executableOverride = files.filePath("unins000.exe");
+    const auto plugin = resolveLaunch(info, game, settings);
+    // ODD: A non-excluded executable path can resolve even when the file doesn't exist.
+    QVERIFY(!QFileInfo::exists(info.executable));
+    QCOMPARE(plugin.program, info.executable);
+    QCOMPARE(plugin.workingDirectory, info.workingDirectory);
+
+    settings.setGlobalLaunchArgs(
+        "SteamAppId=100 LD_PRELOAD=global.so WINEDLLOVERRIDES=global=n "
+        "SPROUT_TEST_VAR=global /global-wrapper %command% global");
+    game.executableOverride = QStringLiteral(" %1 ").arg(files.filePath("bin/override-game"));
+    game.launchArgs = "SteamAppId=200 LD_PRELOAD=game.so SPROUT_TEST_VAR=game "
+                      "/game-wrapper --flag %command% \"game arg\"";
+    const auto resolved = resolveLaunch(info, game, settings);
+    QVERIFY(!resolved.viaProton);
+    QCOMPARE(resolved.program, QStringLiteral("/game-wrapper"));
+    QCOMPARE(resolved.workingDirectory, files.filePath("bin"));
+    QCOMPARE(resolved.arguments, (QStringList{"--flag", game.executableOverride.trimmed(),
+                                              "prefix", "plugin", "global", "game arg"}));
+    QCOMPARE(resolved.environment.value("SPROUT_TEST_VAR"), QStringLiteral("game"));
+    QCOMPARE(resolved.environment.value("LD_PRELOAD"), QStringLiteral("plugin.so:global.so:game.so"));
+    QCOMPARE(resolved.environment.value("LD_LIBRARY_PATH"), QStringLiteral("plugin/lib"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;wine=n;global=n"));
+#else
+    QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;global=n"));
+#endif
+    QVERIFY(!resolved.environment.contains("ARACHNEL_USE_STEAM_RUNTIME"));
+    QVERIFY(resolved.unsetSteamAppId);
+    QVERIFY(!resolved.environment.contains("SteamAppId"));
+}
+
+void CoreFlowTests::resolveProtonLaunch()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Proton resolution is Linux-only");
+#else
+    ProtonManager manager;
+    const QString installDir = manager.protonInstallRoot() + QStringLiteral("/flow-test-proton");
+    QVERIFY(QDir().mkpath(installDir));
+    QFile proton(installDir + QStringLiteral("/proton"));
+    QVERIFY(proton.open(QIODevice::WriteOnly));
+    proton.close();
+    SettingsStore settings;
+    LibraryGame game;
+    game.id = "flow-test-game";
+    game.protonId = manager.idForInstallDir(installDir);
+    QVERIFY(!game.protonId.isEmpty());
+    LaunchInfo info;
+    info.executable = installDir + QStringLiteral("/Game.exe");
+    info.argumentsPrefix = {"prefix"};
+    info.arguments = {"plugin"};
+    info.wineDllOverrides = "wine=n";
+    info.environmentExtras.insert("WINEDLLOVERRIDES", "plugin=n");
+    info.environmentExtras.insert("LD_PRELOAD", "::overlay.so");
+    info.environmentExtras.insert("LD_LIBRARY_PATH", "ignore-me");
+    game.launchArgs = "WINEDLLOVERRIDES=game=n %command% game";
+
+    const auto resolved = resolveLaunch(info, game, settings, &manager);
+    QVERIFY(resolved.viaProton);
+    QCOMPARE(resolved.program, proton.fileName());
+    QCOMPARE(resolved.workingDirectory, installDir);
+    QCOMPARE(resolved.arguments, (QStringList{"prefix", "waitforexitandrun", info.executable,
+                                              "plugin", "game"}));
+    QCOMPARE(resolved.environment.value("LD_PRELOAD"), QStringLiteral("overlay.so"));
+    QVERIFY(!resolved.environment.contains("LD_LIBRARY_PATH"));
+    // ODD: Proton plugin extras replace wineDllOverrides; native Linux merges both.
+    QCOMPARE(resolved.environment.value("WINEDLLOVERRIDES"), QStringLiteral("plugin=n;game=n"));
+    QCOMPARE(resolved.environment.value("WINEDEBUG"), QStringLiteral("-all,+msgbox"));
+#endif
+}
+
+void CoreFlowTests::clearRunning_data()
+{
+    QTest::addColumn<int>("exitCode");
+    QTest::addColumn<bool>("sawGame");
+    QTest::addColumn<bool>("userStopped");
+    QTest::addColumn<bool>("suppress");
+    QTest::addColumn<bool>("captureCrash");
+    QTest::addColumn<bool>("fallback");
+    QTest::addColumn<bool>("cleanQuit");
+    QTest::newRow("clean exit") << 0 << true << false << false << false << false << true;
+    QTest::newRow("exit before game seen") << 0 << false << false << false << false << false << false;
+    QTest::newRow("user stop") << -1 << true << true << true << false << false << true;
+    QTest::newRow("crash in capture") << 0 << true << true << false << true << false << false;
+    QTest::newRow("early Online Fix exit") << 1 << true << false << false << false << true << false;
+    // ODD: A signed Windows access-violation code is logged as n/a and doesn't
+    // override the clean user-stop classification without a matching log entry.
+    QTest::newRow("signed Windows crash code") << static_cast<int>(0xC0000005u)
+        << true << true << false << false << false << true;
+    // ODD: Explicit suppression hides the session-end prompt but keeps the quick-exit log line.
+    QTest::newRow("suppressed prompt") << 1 << true << false << true << false << false << false;
+}
+
+void CoreFlowTests::clearRunning()
+{
+    QFETCH(int, exitCode);
+    QFETCH(bool, sawGame);
+    QFETCH(bool, userStopped);
+    QFETCH(bool, suppress);
+    QFETCH(bool, captureCrash);
+    QFETCH(bool, fallback);
+    QFETCH(bool, cleanQuit);
+    QStringList events;
+    LibraryGame game;
+    game.id = QStringLiteral("clear-running-%1").arg(QString::fromLatin1(QTest::currentDataTag()));
+    qint64 credited = -1;
+    LaunchController::Hooks hooks;
+    hooks.playtimeProgress = [&](const QString& id, qint64 delta, qint64 total, bool ended) {
+        QCOMPARE(id, game.id);
+        QVERIFY(ended);
+        QCOMPARE(delta, total);
+        credited = total;
+        events.append("playtime");
+    };
+    hooks.setOnlineFixEnabled = [&](const QString& id, bool enabled) {
+        QCOMPARE(id, game.id);
+        QVERIFY(!enabled);
+        events.append("fallback");
+    };
+    LaunchController controller(nullptr, nullptr, nullptr, nullptr, nullptr, std::move(hooks));
+    QSignalSpy ended(&controller, &LaunchController::launchSessionEnded);
+    controller.markRunning(game, 0, fallback, {});
+    controller.m_sawGameExecutable = sawGame;
+    controller.m_userStopped = userStopped;
+    if (captureCrash) {
+        QFile capture(controller.launchLogFilePath());
+        QVERIFY(QDir().mkpath(QFileInfo(capture).absolutePath()));
+        QVERIFY(capture.open(QIODevice::WriteOnly));
+        QCOMPARE(capture.write("Fatal error"), 11);
+    }
+    connect(&controller, &LaunchController::runningGameChanged, this, [&] {
+        QVERIFY(!controller.gameRunning());
+        QVERIFY(!controller.m_timer->isActive());
+        events.append("changed");
+    });
+    connect(&controller, &LaunchController::launchSessionEnded, this, [&] { events.append("ended"); });
+
+    QTest::qSleep(10); // Make credited playtime distinguishable from discarded playtime.
+    controller.clearRunning(true, suppress, exitCode);
+    controller.clearRunning(true, suppress, exitCode);
+    QCOMPARE(events, (QStringList{"playtime", "changed", "ended"}));
+    QCOMPARE(ended.size(), 1);
+    const auto result = ended.first();
+    QCOMPARE(result.at(0).toString(), game.id);
+    QVERIFY(result.at(1).toLongLong() > 0);
+    QCOMPARE(credited, cleanQuit ? result.at(1).toLongLong() : 0);
+    QCOMPARE(result.at(2).toBool(), suppress || fallback || cleanQuit);
+    QCOMPARE(controller.m_launchLogLines.contains("Stopped by the user"), cleanQuit);
+    QCOMPARE(controller.m_launchLogLines.join('\n').contains("Exited quickly."), !cleanQuit);
+    if (exitCode < 0)
+        QVERIFY(controller.m_launchLogLines.contains("Game process exited (code n/a)"));
+    if (fallback)
+        QTRY_COMPARE(events.last(), QStringLiteral("fallback"));
+}
+
+void CoreFlowTests::pollRunningGame()
+{
+    LibraryGame game;
+    game.id = "poll-running-test";
+    LaunchController controller(nullptr, nullptr, nullptr, nullptr, nullptr, {});
+    QSignalSpy ended(&controller, &LaunchController::launchSessionEnded);
+    controller.pollRunningGame();
+    QCOMPARE(ended.size(), 0);
+
+    WineErrorWatchHints hints;
+    hints.executableName = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+    controller.markRunning(game, QCoreApplication::applicationPid(), true, hints);
+    controller.m_timer->stop();
+    const int fastInterval = controller.m_timer->interval();
+    QFile capture(controller.launchLogFilePath());
+    QVERIFY(QDir().mkpath(QFileInfo(capture).absolutePath()));
+    QVERIFY(capture.open(QIODevice::WriteOnly));
+    QCOMPARE(capture.write("prefix Self-protection "), 23);
+    capture.close();
+    controller.pollRunningGame();
+    QVERIFY(controller.m_sawGameExecutable);
+    QVERIFY(!controller.m_selfProtectionHandled);
+    QCOMPARE(controller.m_selfProtectionScanOffset, 23);
+    QVERIFY(capture.open(QIODevice::Append));
+    QCOMPARE(capture.write("failed"), 6);
+    capture.close();
+    controller.pollRunningGame();
+    QVERIFY(controller.m_selfProtectionHandled);
+    QCOMPARE(controller.m_selfProtectionScanOffset, 29);
+    QVERIFY(controller.gameRunning());
+    QCOMPARE(ended.size(), 0);
+
+    controller.m_onlineFixWatchUntil = QDateTime::currentDateTime().addSecs(-1);
+    controller.pollRunningGame();
+    QVERIFY(!controller.m_watchingOnlineFix);
+    QVERIFY(controller.m_timer->interval() > fastInterval);
+    QVERIFY(controller.gameRunning());
+
+    constexpr int missingPid = std::numeric_limits<int>::max();
+    controller.markRunning(game, missingPid, false, hints);
+    controller.m_timer->stop();
+    controller.pollRunningGame();
+    QCoreApplication::processEvents();
+    QCOMPARE(ended.size(), 0); // The matching game image outlives its wrapper.
+
+    controller.markRunning(game, missingPid, false, {});
+    controller.m_timer->stop();
+    controller.pollRunningGame();
+    QVERIFY(controller.gameRunning()); // Exit cleanup is queued, never inline.
+    QTRY_COMPARE(ended.size(), 1);
+    QVERIFY(!controller.gameRunning());
+}
+
+void CoreFlowTests::downloadCompletion()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    CoreController controller;
+    const QString sourceId = "completion-test-source";
+    const QString installPath = files.filePath("game");
+    const QString libraryPath = files.filePath("library");
+    QVERIFY(QDir().mkpath(installPath));
+    QVERIFY(QDir().mkpath(files.filePath("game-other")));
+    QFile outsideArtifact(files.filePath("game-other/payload"));
+    QVERIFY(outsideArtifact.open(QIODevice::WriteOnly));
+    outsideArtifact.close();
+    QFile insideArtifact(files.filePath("game/payload"));
+    QVERIFY(insideArtifact.open(QIODevice::WriteOnly));
+    insideArtifact.close();
+    controller.m_settings.storageLibraries()->setLibraries({{"test-library", "Test", libraryPath, true}});
+
+    const auto finish = [&](const JobEntry& job, const QString& artifact) {
+        emit controller.m_jobOrchestrator->downloadCompleted(
+            job.id, job.entryId, job.sourceId, artifact, job.kind, job.libraryId);
+    };
+    JobEntry job;
+    job.id = "completion-test-job";
+    job.entryId = "completion-test-game";
+    job.sourceId = sourceId;
+    job.libraryId = "test-library";
+    job.title = "Downloading Fixture";
+    job.status = "completed";
+    const auto seed = [&] {
+        controller.m_jobStore.upsertJob(job);
+        controller.m_jobs.setJobs({job});
+    };
+    finish(job, {});
+    QCOMPARE(controller.userNotice(), QStringLiteral("Could not find game to install: completion-test-game"));
+
+    job.parentEntryId = "completion-test-parent";
+    seed();
+    finish(job, {});
+    QCOMPARE(controller.userNotice(), QStringLiteral("Game not found for add-on"));
+    CatalogEntry parent;
+    parent.id = job.parentEntryId;
+    controller.m_catalogCache = {parent};
+    controller.m_catalogIdToCacheIndex.insert(parent.id, 0);
+    finish(job, {});
+    QCOMPARE(controller.userNotice(), QStringLiteral("Add-on not found in catalog"));
+    controller.m_catalogCache[0].addons.append(CatalogComponent{});
+    controller.m_catalogCache[0].addons[0].id = job.entryId;
+    const int noticeSerial = controller.userNoticeSerial();
+    finish(job, {});
+    QCOMPARE(controller.userNoticeSerial(), noticeSerial);
+    QVERIFY(!controller.m_libraryStore.gameById(job.entryId));
+
+    job.parentEntryId.clear();
+    seed();
+    finish(job, outsideArtifact.fileName());
+    const auto* game = controller.m_libraryStore.gameById(job.entryId);
+    QVERIFY(game);
+    QCOMPARE(game->title, QStringLiteral("Fixture"));
+    QVERIFY(game->installPath.isEmpty());
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->detail,
+             QStringLiteral("Download complete - install manually"));
+
+    LibraryGame installed = *game;
+    installed.installPath = installPath;
+    installed.version = "1";
+    controller.m_libraryStore.upsertGame(installed);
+    job.expectedVersion = "2";
+    seed();
+    finish(job, outsideArtifact.fileName());
+    QCOMPARE(controller.m_libraryStore.gameById(job.entryId)->version, QStringLiteral("1"));
+    QVERIFY(outsideArtifact.exists());
+    finish(job, insideArtifact.fileName());
+    QCOMPARE(controller.m_libraryStore.gameById(job.entryId)->version, QStringLiteral("2"));
+    QVERIFY(hasInstallMarker(installPath));
+
+    job.pluginDownload = true;
+    job.parentEntryId = "missing-parent"; // Plugin-owned completion takes precedence.
+    job.kind = JobKind::Update;
+    job.savePath = files.filePath("plugin-download");
+    job.expectedVersion = "3";
+    job.expectedUploadDate = "2026-01-01";
+    job.expectedSteamAppId = "123";
+    seed();
+    finish(job, installPath);
+    game = controller.m_libraryStore.gameById(job.entryId);
+    QVERIFY(game);
+    QCOMPARE(game->version, job.expectedVersion);
+    QCOMPARE(game->uploadDate, job.expectedUploadDate);
+    QCOMPARE(game->steamAppId, job.expectedSteamAppId);
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
+    QCOMPARE(controller.userNoticeSerial(), noticeSerial);
+
+    job.kind = JobKind::Verify;
+    seed();
+    finish(job, installPath);
+    QCOMPARE(controller.userNotice(), QStringLiteral("Files verified: Fixture"));
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Files verified"));
+
+    job.entryId = "completion-test-weak-markers";
+    job.kind = JobKind::Update;
+    job.expectedVersion.clear();
+    job.expectedUploadDate.clear();
+    seed();
+    QStringList notices;
+    connect(&controller, &CoreController::userNoticeChanged, this,
+            [&] { notices.append(controller.userNotice()); });
+    finish(job, installPath);
+    // ODD: The catalog refresh can immediately replace the incomplete-version notice,
+    // even though the update still commits successfully.
+    QCOMPARE(notices,
+             (QStringList{"Update finished, but version info is incomplete. "
+                          "Refresh the catalog and update again if the chip stays.",
+                          "No catalog URL configured for source completion-test-source"}));
+    QVERIFY(controller.m_libraryStore.gameById(job.entryId));
+    QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
 }
 
 int main(int argc, char* argv[])

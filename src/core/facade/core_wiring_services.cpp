@@ -740,84 +740,118 @@ void CoreController::onDownloadCompleted(const QString& jobId, const QString& en
                                          JobKind kind, const QString& libraryId)
 {
     const JobEntry* job = m_jobStore.jobById(jobId);
-    if (job && job->pluginDownload) {
-        auto entry = resolveCatalogEntry(entryId, sourceId, job);
-        if (!entry) {
-            showNotice(QCoreApplication::translate(
-                           "Core", "Could not find game to install: %1")
-                           .arg(entryId));
-            return;
-        }
-
-        CatalogEntry resolved = *entry;
-        if (kind == JobKind::Update) {
-            // Prefer job expected markers / merged cache over plugin->entryById
-            // (CatalogEntry still crosses the DLL on API 4).
-            if (!job->expectedVersion.isEmpty()
-                && (resolved.version.isEmpty()
-                    || job->expectedVersion > resolved.version))
-                resolved.version = job->expectedVersion;
-            if (!job->expectedUploadDate.isEmpty()
-                && (resolved.uploadDate.isEmpty()
-                    || job->expectedUploadDate > resolved.uploadDate))
-                resolved.uploadDate = job->expectedUploadDate;
-            if (resolved.steamAppId.isEmpty() && !job->expectedSteamAppId.isEmpty())
-                resolved.steamAppId = job->expectedSteamAppId;
-
-            const bool weakMarkers =
-                resolved.uploadDate.isEmpty() && resolved.version.isEmpty();
-            if (weakMarkers) {
-                qWarning().noquote()
-                    << "[update-commit] weak remote markers for" << entryId
-                    << "source" << sourceId
-                    << "- committing without advancing version/uploadDate";
-                showNotice(QCoreApplication::translate(
-                    "Core",
-                    "Update finished, but version info is incomplete. "
-                    "Refresh the catalog and update again if the chip stays."));
-                if (m_catalogController && !sourceId.isEmpty())
-                    m_catalogController->requestCatalogLoad(sourceId);
-            } else {
-                qInfo().noquote()
-                    << "[update-commit]" << entryId
-                    << "version" << resolved.version
-                    << "uploadDate" << resolved.uploadDate;
-            }
-        }
-
-        if (kind == JobKind::Verify)
-            beginGameFilesVerifyCommit(jobId, entryId, sourceId);
-        m_installSessionService->completePluginDownload(
-            resolved, sourceId, job->savePath, libraryId, artifactPath, jobId);
-        if (kind == JobKind::Verify)
-            finishGameFilesVerify(jobId, entryId);
+    const bool owned = job && job->pluginDownload;
+    if (!owned && job && !job->parentEntryId.isEmpty()) {
+        completeAddonDownload(job->parentEntryId, entryId);
         return;
     }
 
-    if (job && !job->parentEntryId.isEmpty()) {
-        const CatalogEntry* parent = findCatalogEntry(job->parentEntryId);
-        if (!parent) {
-            showNotice(QCoreApplication::translate("Core", "Game not found for add-on"));
-            return;
-        }
-        const CatalogComponent* addon = findCatalogAddon(*parent, entryId);
-        if (!addon) {
-            showNotice(QCoreApplication::translate("Core", "Add-on not found in catalog"));
-            return;
-        }
-
-        advanceInstallSession(job->parentEntryId);
-        return;
-    }
-
-    const JobEntry* jobHint = job;
-    const auto entry = resolveCatalogEntry(entryId, sourceId, jobHint);
+    auto entry = resolveCatalogEntry(entryId, sourceId, job);
     if (!entry) {
         showNotice(QCoreApplication::translate("Core", "Could not find game to install: %1")
                           .arg(entryId));
         return;
     }
 
+    if (owned)
+        completeOwnedDownload(*entry, *job, jobId, entryId, sourceId, artifactPath, kind, libraryId);
+    else
+        completeExternalDownload(*entry, jobId, entryId, sourceId, artifactPath, kind, libraryId);
+}
+
+void CoreController::applyOwnedUpdateMarkers(CatalogEntry& entry, const JobEntry& job,
+                                             const QString& entryId, const QString& sourceId)
+{
+    // Prefer job expected markers / merged cache over plugin->entryById
+    // (CatalogEntry still crosses the DLL on API 4).
+    if (!job.expectedVersion.isEmpty()
+        && (entry.version.isEmpty() || job.expectedVersion > entry.version))
+        entry.version = job.expectedVersion;
+    if (!job.expectedUploadDate.isEmpty()
+        && (entry.uploadDate.isEmpty() || job.expectedUploadDate > entry.uploadDate))
+        entry.uploadDate = job.expectedUploadDate;
+    if (entry.steamAppId.isEmpty() && !job.expectedSteamAppId.isEmpty())
+        entry.steamAppId = job.expectedSteamAppId;
+
+    const bool weakMarkers = entry.uploadDate.isEmpty() && entry.version.isEmpty();
+    if (weakMarkers) {
+        qWarning().noquote()
+            << "[update-commit] weak remote markers for" << entryId
+            << "source" << sourceId
+            << "- committing without advancing version/uploadDate";
+        showNotice(QCoreApplication::translate(
+            "Core",
+            "Update finished, but version info is incomplete. "
+            "Refresh the catalog and update again if the chip stays."));
+        if (m_catalogController && !sourceId.isEmpty())
+            m_catalogController->requestCatalogLoad(sourceId);
+    } else {
+        qInfo().noquote()
+            << "[update-commit]" << entryId
+            << "version" << entry.version
+            << "uploadDate" << entry.uploadDate;
+    }
+}
+
+void CoreController::completeOwnedDownload(CatalogEntry& entry, const JobEntry& job,
+                                           const QString& jobId, const QString& entryId,
+                                           const QString& sourceId, const QString& artifactPath,
+                                           JobKind kind, const QString& libraryId)
+{
+    if (kind == JobKind::Update)
+        applyOwnedUpdateMarkers(entry, job, entryId, sourceId);
+
+    if (kind == JobKind::Verify)
+        beginGameFilesVerifyCommit(jobId, entryId, sourceId);
+    m_installSessionService->completePluginDownload(
+        entry, sourceId, job.savePath, libraryId, artifactPath, jobId);
+    if (kind == JobKind::Verify)
+        finishGameFilesVerify(jobId, entryId);
+}
+
+void CoreController::completeAddonDownload(const QString& parentEntryId, const QString& entryId)
+{
+    const CatalogEntry* parent = findCatalogEntry(parentEntryId);
+    if (!parent) {
+        showNotice(QCoreApplication::translate("Core", "Game not found for add-on"));
+        return;
+    }
+    if (!findCatalogAddon(*parent, entryId)) {
+        showNotice(QCoreApplication::translate("Core", "Add-on not found in catalog"));
+        return;
+    }
+    advanceInstallSession(parentEntryId);
+}
+
+namespace {
+
+bool artifactLandedInGame(const QString& artifact, const QString& root)
+{
+    if (artifact.isEmpty() || root.isEmpty())
+        return false;
+    const auto resolved = [](const QString& path) {
+        const QFileInfo info(path);
+        const QString canonical = info.canonicalFilePath();
+        return QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath() : canonical);
+    };
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    const QString artifactPath = resolved(artifact);
+    const QString rootPath = resolved(root);
+    return artifactPath.compare(rootPath, cs) == 0
+        || artifactPath.startsWith(rootPath + QLatin1Char('/'), cs);
+}
+
+} // namespace
+
+void CoreController::completeExternalDownload(const CatalogEntry& entry, const QString& jobId,
+                                              const QString& entryId, const QString& sourceId,
+                                              const QString& artifactPath, JobKind kind,
+                                              const QString& libraryId)
+{
     InstallContext probeCtx;
     probeCtx.sourceId = sourceId;
     probeCtx.downloadPath = artifactPath;
@@ -826,7 +860,7 @@ void CoreController::onDownloadCompleted(const QString& jobId, const QString& en
         const InstallKind detectedKind =
             detectInstallKindForEntry(sourceId, artifactPath);
         syncCatalogInstallKind(entryId, detectedKind);
-        startPluginInstall(*entry, sourceId, artifactPath, kind, libraryId, jobId);
+        startPluginInstall(entry, sourceId, artifactPath, kind, libraryId, jobId);
         return;
     }
 
@@ -838,31 +872,13 @@ void CoreController::onDownloadCompleted(const QString& jobId, const QString& en
     // the downloads folder that no installer took was never copied in: committing
     // it recorded the new version over the old files and then deleted the payload.
     // Treat it like a fresh install with no installer - offer a manual install.
-    const auto landedInGame = [](const QString& artifact, const QString& root) {
-        if (artifact.isEmpty() || root.isEmpty())
-            return false;
-        const auto resolved = [](const QString& path) {
-            const QFileInfo info(path);
-            const QString canonical = info.canonicalFilePath();
-            return QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath()
-                                                       : canonical);
-        };
-#ifdef Q_OS_WIN
-        constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
-#else
-        constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
-#endif
-        const QString a = resolved(artifact);
-        const QString r = resolved(root);
-        return a.compare(r, cs) == 0 || a.startsWith(r + QLatin1Char('/'), cs);
-    };
-    if (!installPath.isEmpty() && landedInGame(artifactPath, installPath)) {
-        commitInstalledCatalogGame(*entry, sourceId, artifactPath, libraryId, installPath,
-                                   entry->installKind);
+    if (artifactLandedInGame(artifactPath, installPath)) {
+        commitInstalledCatalogGame(entry, sourceId, artifactPath, libraryId, installPath,
+                                   entry.installKind);
         return;
     }
 
-    ensureLibraryPlaceholder(*entry, libraryId);
+    ensureLibraryPlaceholder(entry, libraryId);
     m_jobOrchestrator->setJobPhase(
         jobId, QStringLiteral("completed"),
         QCoreApplication::translate("Core", "Download complete - install manually"));

@@ -17,6 +17,16 @@
     void onCatalogMetadataReady(const QString& entryId, const GameMetadata& metadata);
     void onDownloadCompleted(const QString& jobId, const QString& entryId, const QString& sourceId,
                              const QString& artifactPath, JobKind kind, const QString& libraryId);
+    void applyOwnedUpdateMarkers(CatalogEntry& entry, const JobEntry& job, const QString& entryId,
+                                 const QString& sourceId);
+    void completeOwnedDownload(CatalogEntry& entry, const JobEntry& job, const QString& jobId,
+                               const QString& entryId, const QString& sourceId,
+                               const QString& artifactPath, JobKind kind, const QString& libraryId);
+    void completeAddonDownload(const QString& parentEntryId, const QString& entryId);
+    void completeExternalDownload(const CatalogEntry& entry, const QString& jobId,
+                                  const QString& entryId, const QString& sourceId,
+                                  const QString& artifactPath, JobKind kind,
+                                  const QString& libraryId);
     void onDownloadFailed(const QString& jobId, const QString& error);
     void refreshGameAchievementsForSession(const QString& gameId, bool force, bool notifyUnlocks);
 

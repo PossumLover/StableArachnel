@@ -12,6 +12,8 @@
 #include <functional>
 #include <optional>
 
+class CoreFlowTests;
+
 namespace arachnel::core {
 
 struct ResolvedLaunch;
@@ -67,6 +69,8 @@ signals:
                                         const QVector<arachnel::core::GameLaunchOption>& options);
 
 private:
+    friend class ::CoreFlowTests;
+
     void launchAfterRuntime(const LibraryGame& gameCopy);
     void runSteamless(const LibraryGame& game);
     /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
@@ -86,9 +90,16 @@ private:
     void markRunning(const LibraryGame& game, qint64 processId, bool watchingOnlineFix,
                      const WineErrorWatchHints& watchHints);
     void clearRunning(bool allowOnlineFixFallback, bool suppressQuickExitLog = false,
-                     int exitCode = -1, bool discardPlaytime = false);
+                      int exitCode = -1, bool discardPlaytime = false);
+    QString combinedLaunchLog() const;
+    qint64 recordSessionEnd(const QString& endedId, bool cleanQuit);
+    void resetRunningState();
+    void handleEarlySessionExit(const QString& endedId, bool retryWithoutOnlineFix);
     void checkpointPlaytime(qint64 elapsedMs, bool ended, bool discard);
     void pollRunningGame();
+    bool pollOnlineFixSelfProtection();
+    bool pollOnlineFixLaunchFailure();
+    void queueRunningGameExit(int exitCode);
     /** Online Fix refused the game ("Self-protection failed"): switch to SteamFix. */
     void handleOnlineFixSelfProtection(const QString& gameId);
     void handleOnlineFixLaunchFailure(const QString& gameId, const QString& reason);

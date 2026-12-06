@@ -32,6 +32,8 @@ class QTimer;
 class QQmlEngine;
 class QJSEngine;
 
+class CoreFlowTests;
+
 namespace arachnel::core {
 
 struct GameMetadata;
@@ -246,6 +248,7 @@ signals:
     void catalogAddonsReady(const QString& entryId);
 
 private:
+    friend class ::CoreFlowTests;
 #include "core_controller_p.h"
 };
 

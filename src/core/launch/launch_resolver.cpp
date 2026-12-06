@@ -239,18 +239,154 @@ QString realSteamAppId(const LibraryGame& game)
     return match.hasMatch() ? match.captured(1) : QString();
 }
 
+namespace {
+
+bool selectProtonCommand(ResolvedLaunch& resolved, ProtonManager& manager, const QString& proton,
+                         const QStringList& protonArgs, const QString& runtimeMode)
+{
+    // SOFL Online-Fix can use legacy steam-runtime/run.sh, except on hosts where
+    // it breaks /usr/bin/env. Legacy does not count as a Steam Linux Runtime container.
+    if (runtimeMode == QStringLiteral("legacy") && !hostBreaksWithLegacySteamRuntime()) {
+        const QString legacyRuntime = manager.findLegacySteamRuntime();
+        if (!legacyRuntime.isEmpty()) {
+            resolved.program = legacyRuntime;
+            resolved.arguments = QStringList{proton} + protonArgs;
+            return false;
+        }
+    } else if (runtimeMode == QStringLiteral("1") && !hostBreaksWithLegacySteamRuntime()) {
+        const QString steamRuntime = manager.findSteamLinuxRuntime();
+        if (!steamRuntime.isEmpty() && manager.steamLinuxRuntimeUsable()) {
+            // "--" ends pressure-vessel's own options. Its option parser permutes, so
+            // without it a game argument like Valheim's -force-vulkan is taken as a
+            // runtime option and the launch dies at once ("Unknown option").
+            resolved.program = steamRuntime;
+            resolved.arguments = QStringList{QStringLiteral("--"), proton} + protonArgs;
+            return true;
+        }
+        if (!steamRuntime.isEmpty() && manager.canAaExecSteamProfile()) {
+            resolved.program = QStringLiteral("/usr/bin/aa-exec");
+            resolved.arguments =
+                QStringList{QStringLiteral("-p"), QStringLiteral("steam"), QStringLiteral("--"),
+                            steamRuntime, QStringLiteral("--"), proton}
+                + protonArgs;
+            return true;
+        }
+    }
+
+    resolved.program = proton;
+    resolved.arguments = protonArgs;
+    return false;
+}
+
+void appendWineDllOverrides(QProcessEnvironment& environment, const QString& overrides)
+{
+    if (overrides.trimmed().isEmpty())
+        return;
+
+    const QString existing = environment.value(QStringLiteral("WINEDLLOVERRIDES"));
+    const QString merged = existing.isEmpty() ? overrides : existing + QLatin1Char(';') + overrides;
+    environment.insert(QStringLiteral("WINEDLLOVERRIDES"), merged);
+}
+
+void applyPluginPreload(ResolvedLaunch& resolved, const QString& preload, bool insideSteamRuntime,
+                        int gameBits)
+{
+    const QString key = QStringLiteral("LD_PRELOAD");
+    const QString existing = resolved.viaProton ? resolved.environment.value(key) : QString();
+    QString added = preload.trimmed();
+    // Pressure-vessel rewrites LD_PRELOAD per architecture. It needs both
+    // overlay libraries; only filter by game bitness when Proton runs on the host.
+    if (resolved.viaProton && !insideSteamRuntime)
+        added = filterOverlayPreloadForHost(added, gameBits);
+    while (added.startsWith(QLatin1Char(':')))
+        added.remove(0, 1);
+    if (added.isEmpty()) {
+        // Empty extra strips the overlay preload for this launch.
+        resolved.environment.remove(key);
+        return;
+    }
+
+    resolved.environment.insert(key, existing.isEmpty() ? added : existing + QLatin1Char(':') + added);
+}
+
+void applyPluginEnvironment(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
+                            bool insideSteamRuntime, int gameBits)
+{
+    for (auto it = pluginInfo.environmentExtras.constBegin();
+         it != pluginInfo.environmentExtras.constEnd(); ++it) {
+        if (it.key().isEmpty() || it.key() == QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME")
+            || (resolved.unsetSteamAppId && it.key() == QStringLiteral("SteamAppId")))
+            continue;
+        // Never inherit Steam-runtime library paths from extras when using Proton.
+        if (resolved.viaProton && it.key() == QStringLiteral("LD_LIBRARY_PATH"))
+            continue;
+        if (it.key() == QStringLiteral("LD_PRELOAD"))
+            applyPluginPreload(resolved, it.value(), insideSteamRuntime, gameBits);
+        else
+            resolved.environment.insert(it.key(), it.value());
+    }
+}
+
+bool prepareProtonLaunch(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
+                         const LibraryGame& game, const SettingsStore& settings,
+                         ProtonManager& manager, const QString& executable, const QString& workDir,
+                         const QStringList& arguments, int gameBits)
+{
+    const QString protonId = settings.resolvedProtonId(game.protonId, manager);
+    const QString proton = manager.executableForId(protonId);
+    if (proton.isEmpty())
+        return false;
+
+    QStringList protonArgs = pluginInfo.argumentsPrefix;
+    // Protonfixes needs Steam's `waitforexitandrun` verb for game fixes and -pf_*
+    // launch options. It also waits for the prefix's wineserver to go idle first
+    // (see LaunchController for the Unsteam shim exception).
+    protonArgs += QStringList{QStringLiteral("waitforexitandrun"), executable};
+    protonArgs += arguments;
+
+    const QString runtimeMode =
+        pluginInfo.environmentExtras.value(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
+    const bool insideSteamRuntime = selectProtonCommand(resolved, manager, proton, protonArgs,
+                                                       runtimeMode);
+    resolved.workingDirectory = workDir;
+    resolved.viaProton = true;
+    resolved.environment =
+        buildProtonEnvironment(game.id, manager.installDirForId(protonId), manager);
+
+    appendWineDllOverrides(resolved.environment, pluginInfo.wineDllOverrides);
+    applyPluginEnvironment(resolved, pluginInfo, insideSteamRuntime, gameBits);
+    return true;
+}
+
+void prepareNativeLaunch(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
+                         const QString& executable, const QString& workDir,
+                         const QStringList& arguments)
+{
+    resolved.program = executable;
+    resolved.arguments = pluginInfo.argumentsPrefix + arguments;
+    resolved.workingDirectory = workDir;
+    resolved.environment = QProcessEnvironment::systemEnvironment();
+    resolved.environment.remove(QStringLiteral("LD_PRELOAD"));
+    applyPluginEnvironment(resolved, pluginInfo, false, 0);
+#if defined(Q_OS_LINUX)
+    // Only Wine reads this. A native Linux launch can still be a script that starts
+    // Wine itself; a game on Windows never runs under it.
+    appendWineDllOverrides(resolved.environment, pluginInfo.wineDllOverrides);
+#endif
+}
+
+} // namespace
+
 ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& game,
                              const SettingsStore& settings, ProtonManager* protonManager)
 {
     ResolvedLaunch resolved;
-
     bool fromOverride = false;
     const QString executable = chooseLaunchExecutable(pluginInfo, game, &fromOverride);
     if (executable.isEmpty())
         return resolved;
 
     const int gameBits = peImageBits(executable);
-
     QString workDir = pluginInfo.workingDirectory;
     if (workDir.isEmpty() || fromOverride)
         workDir = QFileInfo(executable).absolutePath();
@@ -259,163 +395,28 @@ ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& ga
     const LaunchOptions gameOptions = parseLaunchOptions(game.launchArgs);
     const QString steamAppId = QStringLiteral("SteamAppId");
     // A null SteamAppId extra requests removal without changing the plugin ABI.
-    const bool unsetSteamAppId = pluginInfo.environmentExtras.contains(steamAppId)
+    resolved.unsetSteamAppId = pluginInfo.environmentExtras.contains(steamAppId)
         && pluginInfo.environmentExtras.value(steamAppId).isNull();
-    resolved.unsetSteamAppId = unsetSteamAppId;
 
     QStringList arguments = pluginInfo.arguments;
     arguments += globalOptions.arguments;
     arguments += gameOptions.arguments;
 
-    const bool useProton = shouldUseProton(executable);
-
-    if (useProton) {
+    if (shouldUseProton(executable)) {
         ProtonManager localManager;
         ProtonManager& manager = protonManager ? *protonManager : localManager;
-        const QString protonId = settings.resolvedProtonId(game.protonId, manager);
-        const QString proton = manager.executableForId(protonId);
-        if (proton.isEmpty())
+        if (!prepareProtonLaunch(resolved, pluginInfo, game, settings, manager, executable,
+                                 workDir, arguments, gameBits))
             return resolved;
-
-        QStringList protonArgs = pluginInfo.argumentsPrefix;
-        // `waitforexitandrun`, the verb Steam itself uses, not `run`: protonfixes
-        // only runs when argv[1] contains "waitforexitandrun" (check_conditions() in
-        // protonfixes/__init__.py). With `run` every launch logged "Skipping fix
-        // execution. We are probably running a unit test." and got no game fixes and
-        // no -pf_* launch-option support. The verb also waits for the prefix's
-        // wineserver to go idle first - see LaunchController for the one case
-        // (the Unsteam steam.exe shim) where that must not happen.
-        protonArgs += QStringList{QStringLiteral("waitforexitandrun"), executable};
-        protonArgs += arguments;
-
-        // SOFL Online-Fix: optionally prefix with legacy steam-runtime/run.sh.
-        // Skip legacy on NixOS / hosts where steam-runtime breaks /usr/bin/env.
-        const QString runtimeMode =
-            pluginInfo.environmentExtras.value(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
-        // Whether the launch really runs inside the Steam Linux Runtime - not merely
-        // whether it was asked to (it falls back to bare Proton when unusable).
-        bool insideSteamRuntime = false;
-        const bool allowLegacy = runtimeMode == QStringLiteral("legacy")
-                                 && !hostBreaksWithLegacySteamRuntime();
-        if (allowLegacy) {
-            const QString legacyRuntime = manager.findLegacySteamRuntime();
-            if (!legacyRuntime.isEmpty()) {
-                resolved.program = legacyRuntime;
-                resolved.arguments = QStringList{proton} + protonArgs;
-            } else {
-                resolved.program = proton;
-                resolved.arguments = protonArgs;
-            }
-        } else if (runtimeMode == QStringLiteral("1") && !hostBreaksWithLegacySteamRuntime()) {
-            const QString steamRuntime = manager.findSteamLinuxRuntime();
-            if (!steamRuntime.isEmpty() && manager.steamLinuxRuntimeUsable()) {
-                // "--" ends pressure-vessel's own options. Its option parser permutes, so
-                // without it a game argument like Valheim's -force-vulkan is taken as a
-                // runtime option and the launch dies at once ("Unknown option").
-                resolved.program = steamRuntime;
-                resolved.arguments = QStringList{QStringLiteral("--"), proton} + protonArgs;
-                insideSteamRuntime = true;
-            } else if (!steamRuntime.isEmpty() && manager.canAaExecSteamProfile()) {
-                insideSteamRuntime = true;
-                resolved.program = QStringLiteral("/usr/bin/aa-exec");
-                resolved.arguments =
-                    QStringList{QStringLiteral("-p"), QStringLiteral("steam"), QStringLiteral("--"),
-                                steamRuntime, QStringLiteral("--"), proton}
-                    + protonArgs;
-            } else {
-                resolved.program = proton;
-                resolved.arguments = protonArgs;
-            }
-        } else {
-            resolved.program = proton;
-            resolved.arguments = protonArgs;
-        }
-        resolved.workingDirectory = workDir;
-        resolved.viaProton = true;
-        resolved.environment =
-            buildProtonEnvironment(game.id, manager.installDirForId(protonId), manager);
-
-        if (!pluginInfo.wineDllOverrides.trimmed().isEmpty()) {
-            const QString existing = resolved.environment.value(QStringLiteral("WINEDLLOVERRIDES"));
-            const QString merged = existing.isEmpty()
-                                       ? pluginInfo.wineDllOverrides
-                                       : existing + QLatin1Char(';') + pluginInfo.wineDllOverrides;
-            resolved.environment.insert(QStringLiteral("WINEDLLOVERRIDES"), merged);
-        }
-
-        // Skip internal launch hints when applying env extras.
-        for (auto it = pluginInfo.environmentExtras.constBegin();
-             it != pluginInfo.environmentExtras.constEnd(); ++it) {
-            if (it.key().isEmpty() || it.key() == QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME")
-                || (unsetSteamAppId && it.key() == steamAppId))
-                continue;
-            if (it.key() == QStringLiteral("LD_PRELOAD")) {
-                const QString existing = resolved.environment.value(QStringLiteral("LD_PRELOAD"));
-                // pressure-vessel copies the overlay into the container and rewrites
-                // LD_PRELOAD as /tmp/pressure-vessel-libs-*/${LIB}/gameoverlayrenderer.so,
-                // where ${LIB} resolves per architecture. Filtering to the game's bitness
-                // first hands it only half the pair; SOFL passes both.
-                QString added = insideSteamRuntime
-                                    ? it.value().trimmed()
-                                    : filterOverlayPreloadForHost(it.value().trimmed(), gameBits);
-                while (added.startsWith(QLatin1Char(':')))
-                    added.remove(0, 1);
-                if (added.isEmpty()) {
-                    // Empty extra = strip host/Steam overlay preload for this launch.
-                    resolved.environment.remove(QStringLiteral("LD_PRELOAD"));
-                    continue;
-                }
-                resolved.environment.insert(QStringLiteral("LD_PRELOAD"),
-                                            existing.isEmpty() ? added
-                                                               : existing + QLatin1Char(':') + added);
-            } else if (it.key() == QStringLiteral("LD_LIBRARY_PATH")) {
-                // Never inherit Steam-runtime library paths from extras.
-                continue;
-            } else {
-                resolved.environment.insert(it.key(), it.value());
-            }
-        }
         applyUserLaunchOptions(&resolved, globalOptions, gameOptions);
-        if (unsetSteamAppId)
+        if (resolved.unsetSteamAppId)
             resolved.environment.remove(steamAppId);
         return resolved;
     }
 
-    resolved.program = executable;
-    resolved.arguments = pluginInfo.argumentsPrefix + arguments;
-    resolved.workingDirectory = workDir;
-    resolved.environment = QProcessEnvironment::systemEnvironment();
-    resolved.environment.remove(QStringLiteral("LD_PRELOAD"));
-    for (auto it = pluginInfo.environmentExtras.constBegin();
-         it != pluginInfo.environmentExtras.constEnd(); ++it) {
-        if (it.key().isEmpty() || it.key() == QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME")
-            || (unsetSteamAppId && it.key() == steamAppId))
-            continue;
-        if (it.key() == QStringLiteral("LD_PRELOAD")) {
-            QString added = it.value().trimmed();
-            while (added.startsWith(QLatin1Char(':')))
-                added.remove(0, 1);
-            if (added.isEmpty()) {
-                resolved.environment.remove(QStringLiteral("LD_PRELOAD"));
-                continue;
-            }
-            resolved.environment.insert(QStringLiteral("LD_PRELOAD"), added);
-        } else {
-            resolved.environment.insert(it.key(), it.value());
-        }
-    }
-#if defined(Q_OS_LINUX)
-    // Only Wine reads this. A native Linux launch can still be a script that starts
-    // Wine itself; a game on Windows never runs under it.
-    if (!pluginInfo.wineDllOverrides.trimmed().isEmpty()) {
-        const QString existing = resolved.environment.value(QStringLiteral("WINEDLLOVERRIDES"));
-        const QString merged = existing.isEmpty() ? pluginInfo.wineDllOverrides
-                                                  : existing + QLatin1Char(';') + pluginInfo.wineDllOverrides;
-        resolved.environment.insert(QStringLiteral("WINEDLLOVERRIDES"), merged);
-    }
-#endif
+    prepareNativeLaunch(resolved, pluginInfo, executable, workDir, arguments);
     applyUserLaunchOptions(&resolved, globalOptions, gameOptions);
-    if (unsetSteamAppId)
+    if (resolved.unsetSteamAppId)
         resolved.environment.remove(steamAppId);
     return resolved;
 }
