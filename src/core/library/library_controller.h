@@ -92,6 +92,7 @@ public:
         QString libraryId;
         QString sourceId;
         bool sourceIdFromMarker = false;
+        bool versionFromMarker = false;
         QString version;
         QString uploadDate;
     };
@@ -107,6 +108,9 @@ public:
 
 private:
     void sync() const;
+    void stampKnownInstalls();
+    void applyCatalogToRecoveredGame(LibraryGame& game, const ScanCandidate& c,
+                                     const CatalogEntry& entry) const;
     /** Of `paths`, those an uninstall of `gameId` must not wipe (shared or library folders). */
     QStringList pathsHoldingOtherData(const QString& gameId, const QStringList& paths) const;
 

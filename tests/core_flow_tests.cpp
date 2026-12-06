@@ -1,5 +1,6 @@
 #include "catalog_controller.h"
 #include "catalog_disk_cache.h"
+#include "catalog_genre_normalize.h"
 #include "catalog_model.h"
 #include "catalog_snapshot.h"
 #include "core_controller.h"
@@ -22,6 +23,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -77,6 +81,16 @@ private slots:
     void normaliseExecutableOverride();
     void detailsUseStoredLaunchOption_data();
     void detailsUseStoredLaunchOption();
+    void detailsUsePluginLaunchOption_data();
+    void detailsUsePluginLaunchOption();
+    void detailsUseMarkerLaunchOption_data();
+    void detailsUseMarkerLaunchOption();
+    void detailsEnrichMedia();
+    void detailsCountCatalogAddons_data();
+    void detailsCountCatalogAddons();
+    void detailsReportInstallState_data();
+    void detailsReportInstallState();
+    void detailsWithOptionalServicesAbsent();
     void clearRunning_data();
     void clearRunning();
     void pollRunningGame();
@@ -365,6 +379,9 @@ void CoreFlowTests::rescanInstallIdentity_data()
     // Older markers have no source: the catalog's wins over the folder guess.
     QTest::newRow("marker id without source") << QByteArray(R"({"schemaVersion":1,"id":"abc123"})")
                                               << QString("abc123") << QString("catalog-source") << false;
+    // Ids name folders, so one that is not a plain folder name falls back to the folder.
+    QTest::newRow("marker id with a path") << QByteArray(R"({"schemaVersion":1,"id":"../escaped"})")
+                                           << QString("prefix-My Game") << QString("prefix") << false;
     QTest::newRow("known marker id") << identified << QString("abc123")
                                       << QString("original-source") << true;
 }
@@ -422,15 +439,27 @@ void CoreFlowTests::rescanInstallVersion_data()
 {
     QTest::addColumn<QString>("installedVersion");
     QTest::addColumn<QString>("installedUploadDate");
+    QTest::addColumn<bool>("legacyMarkerFirst");
+    QTest::addColumn<QString>("expectedVersion");
+    QTest::addColumn<QString>("expectedUploadDate");
 
-    QTest::newRow("stamped installed version") << QString("1.0") << QString("2025-01-01");
-    QTest::newRow("legacy marker without version") << QString() << QString();
+    QTest::newRow("stamped installed version")
+        << QString("1.0") << QString("2025-01-01") << false << QString("1.0") << QString("2025-01-01");
+    // An older marker gains the version while the library still knows it.
+    QTest::newRow("legacy marker backfilled")
+        << QString("1.0") << QString("2025-01-01") << true << QString("1.0") << QString("2025-01-01");
+    // Nothing recorded the installed version: assume the catalog's, as rescans always did.
+    QTest::newRow("legacy marker without version")
+        << QString() << QString() << true << QString("2.0") << QString("2026-01-01");
 }
 
 void CoreFlowTests::rescanInstallVersion()
 {
     QFETCH(QString, installedVersion);
     QFETCH(QString, installedUploadDate);
+    QFETCH(bool, legacyMarkerFirst);
+    QFETCH(QString, expectedVersion);
+    QFETCH(QString, expectedUploadDate);
 
     QTemporaryDir library;
     QVERIFY(library.isValid());
@@ -453,9 +482,9 @@ void CoreFlowTests::rescanInstallVersion()
     core.m_catalogIdToCacheIndex.insert(entry.id, 0);
 
     auto* scanner = core.m_libraryController;
-    if (installedVersion.isEmpty()) {
+    if (legacyMarkerFirst)
         QVERIFY(writeInstallMarker(installPath, id));
-    } else {
+    if (!installedVersion.isEmpty()) {
         LibraryGame installed;
         installed.id = id;
         installed.installPath = installPath;
@@ -471,8 +500,8 @@ void CoreFlowTests::rescanInstallVersion()
     const auto* game = core.m_libraryStore.gameById(id);
     QVERIFY(game);
     QCOMPARE(game->title, entry.title);
-    QCOMPARE(game->version, installedVersion);
-    QCOMPARE(game->uploadDate, installedUploadDate);
+    QCOMPARE(game->version, expectedVersion);
+    QCOMPARE(game->uploadDate, expectedUploadDate);
 }
 
 void CoreFlowTests::installCleanupWithLibraryAlias_data()
@@ -1259,6 +1288,409 @@ void CoreFlowTests::detailsUseStoredLaunchOption()
     const QVariantMap details = core.entryDetails(game.id);
     QCOMPARE(details.value("defaultExecutable").toString(), expected);
     QCOMPARE(details.value("defaultExecutableName").toString(), QFileInfo(expected).fileName());
+}
+
+void CoreFlowTests::detailsUsePluginLaunchOption_data()
+{
+    QTest::addColumn<QString>("fixture");
+    QTest::addColumn<QString>("selectedId");
+    QTest::addColumn<QStringList>("files");
+    QTest::addColumn<QString>("expectedName");
+    QTest::newRow("selected beats default even for an excluded name")
+        << "options" << "selected" << QStringList{"dowser.exe", "PluginDefault.bin", "PluginInfo.bin"}
+        << "dowser.exe";
+    QTest::newRow("default beats first")
+        << "options" << "selected" << QStringList{"PluginFirst.bin", "PluginDefault.bin", "PluginInfo.bin"}
+        << "PluginDefault.bin";
+    QTest::newRow("selected first beats default")
+        << "options" << "first" << QStringList{"PluginFirst.bin", "PluginDefault.bin"} << "PluginFirst.bin";
+    QTest::newRow("first when default is missing")
+        << "options" << "" << QStringList{"PluginFirst.bin", "PluginInfo.bin"} << "PluginFirst.bin";
+    QTest::newRow("launch info when neither default nor first exists")
+        << "options" << "" << QStringList{"dowser.exe", "PluginInfo.bin"} << "PluginInfo.bin";
+    QTest::newRow("launch info beats persisted even with no plugin options")
+        << "empty" << "stored" << QStringList{"PluginInfo.bin"} << "PluginInfo.bin";
+    QTest::newRow("no options permits persisted selection")
+        << "empty" << "stored" << QStringList{} << "Stored.bin";
+    QTest::newRow("unusable options suppress persisted selection but allow marker")
+        << "options" << "stored" << QStringList{} << "Marker.bin";
+    QTest::newRow("excluded launch info falls through")
+        << "excluded" << "stored" << QStringList{"dowser.exe"} << "Marker.bin";
+}
+
+void CoreFlowTests::detailsUsePluginLaunchOption()
+{
+    QFETCH(QString, fixture);
+    QFETCH(QString, selectedId);
+    QFETCH(QStringList, files);
+    QFETCH(QString, expectedName);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    for (const QString& name : files + QStringList{"Stored.bin", "Marker.bin"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    QFile marker(install.filePath(".arachnel-steamidra"));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    const QJsonArray options{QJsonObject{{"id", "marker"}, {"path", install.filePath("Marker.bin")}}};
+    QVERIFY(marker.write(QJsonDocument(QJsonObject{{"launchOptions", options}}).toJson()) > 0);
+    marker.close();
+
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("launch-options-test-XXXXXX"));
+    QVERIFY(pluginDir.isValid());
+    CoreController core;
+    const QString pluginPath = QStringLiteral(CORE_FLOW_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginPath, pluginDir.filePath(QFileInfo(pluginPath).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    const QByteArray manifestJson =
+        R"({"id":"boundary-test","name":"Boundary Test","library":"core_flow_test_plugin","apiVersion":4})";
+    QCOMPARE(manifest.write(manifestJson), manifestJson.size());
+    manifest.close();
+    core.m_pluginHost->scan();
+    QVERIFY2(core.m_pluginHost->hasPlugin("boundary-test"),
+             qPrintable(core.m_pluginHost->lastLoadRejectReason()));
+
+    LibraryGame game;
+    game.id = "plugin-launch-option-" + fixture;
+    game.title = "Plugin launch fixture";
+    game.sourceId = "boundary-test";
+    game.installPath = install.path();
+    game.selectedLaunchOptionId = selectedId;
+    GameLaunchOption stored;
+    stored.id = "stored";
+    stored.executable = install.filePath("Stored.bin");
+    game.launchOptions = {stored};
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+
+    const QVariantMap details = core.entryDetails(game.id);
+    QCOMPARE(details.value("defaultExecutable").toString(), install.filePath(expectedName));
+    QCOMPARE(details.value("defaultExecutableName").toString(), expectedName);
+}
+
+void CoreFlowTests::detailsUseMarkerLaunchOption_data()
+{
+    QTest::addColumn<QString>("markerKind");
+    QTest::addColumn<QString>("selectedId");
+    QTest::addColumn<QString>("expectedName");
+    QTest::newRow("persisted beats marker") << "defaults" << "stored" << "Stored.bin";
+    QTest::newRow("selected wins before later defaults") << "defaults" << "first" << "First.bin";
+    QTest::newRow("selected wins after defaults") << "defaults" << "legacy" << "Legacy.bin";
+    QTest::newRow("last valid default wins") << "defaults" << "" << "LastDefault.bin";
+    QTest::newRow("first valid option without a default") << "options" << "missing" << "First.bin";
+    QTest::newRow("invalid or excluded options fall back to tree") << "invalid-options" << "excluded" << "Game.exe";
+    QTest::newRow("malformed marker falls back to tree") << "malformed" << "" << "Game.exe";
+    QTest::newRow("marker path is a directory") << "directory" << "" << "Game.exe";
+    QTest::newRow("no marker falls back to tree") << "absent" << "" << "Game.exe";
+}
+
+void CoreFlowTests::detailsUseMarkerLaunchOption()
+{
+    QFETCH(QString, markerKind);
+    QFETCH(QString, selectedId);
+    QFETCH(QString, expectedName);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    for (const QString& name : {"Game.exe", "Stored.bin", "First.bin", "Default.bin",
+                                "LastDefault.bin", "Legacy.bin", "dowser.exe"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    const QString markerPath = install.filePath(".arachnel-steamidra");
+    if (markerKind == "directory") {
+        QVERIFY(QDir().mkdir(markerPath));
+    } else if (markerKind != "absent") {
+        QFile marker(markerPath);
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        if (markerKind == "malformed") {
+            QVERIFY(marker.write("{") > 0);
+        } else {
+            QJsonArray options{
+                42,
+                QJsonObject{{"id", "empty"}},
+                QJsonObject{{"id", "missing"}, {"path", install.filePath("Missing.bin")}, {"isDefault", true}},
+                QJsonObject{{"id", "excluded"}, {"path", install.filePath("dowser.exe")}, {"isDefault", true}},
+            };
+            if (markerKind != "invalid-options") {
+                const bool defaults = markerKind == "defaults";
+                options.append(QJsonObject{{"id", "first"}, {"path", install.filePath("First.bin")},
+                                           {"executable", install.filePath("Legacy.bin")}});
+                options.append(QJsonObject{{"id", "default"}, {"path", install.filePath("Default.bin")},
+                                           {"isDefault", defaults}});
+                options.append(QJsonObject{{"id", "last"}, {"path", install.filePath("LastDefault.bin")},
+                                           {"isDefault", defaults}});
+                options.append(QJsonObject{{"id", "legacy"}, {"executable", install.filePath("Legacy.bin")}});
+            }
+            QVERIFY(marker.write(QJsonDocument(QJsonObject{{"launchOptions", options}}).toJson()) > 0);
+        }
+    }
+
+    LibraryGame game;
+    game.id = "marker-launch-option-game";
+    game.title = "Game";
+    game.installPath = install.path();
+    game.selectedLaunchOptionId = selectedId;
+    GameLaunchOption stored;
+    stored.id = "stored";
+    stored.executable = install.filePath("Stored.bin");
+    game.launchOptions = {stored};
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+
+    const QVariantMap details = core.entryDetails(game.id);
+    QCOMPARE(details.value("defaultExecutable").toString(), install.filePath(expectedName));
+    QCOMPARE(details.value("defaultExecutableName").toString(), expectedName);
+}
+
+void CoreFlowTests::detailsEnrichMedia()
+{
+    const QDir appData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    QVERIFY(QDir().mkpath(appData.absolutePath()));
+    QFile cache(appData.filePath("metadata-cache.json"));
+    QVERIFY(cache.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+    const QByteArray metadataJson = R"({
+        "_version": 2,
+        "Details fixture": {
+            "description": "Cached description",
+            "screenshotUrls": ["https://cache.example/shot.jpg"],
+            "trailerUrl": "https://cache.example/trailer.mp4",
+            "trailerThumbnailUrl": "https://cache.example/trailer.jpg"
+        }
+    })";
+    QCOMPARE(cache.write(metadataJson), metadataJson.size());
+    cache.close();
+    CoreController core;
+    QVERIFY(cache.remove());
+
+    CatalogEntry entry;
+    entry.id = "details-media-game";
+    entry.title = "Catalog title";
+    entry.sourceId = "freetp";
+    entry.description = "Catalog description";
+    entry.coverUrl = "https://catalog.example/cover.jpg";
+    entry.sizeLabel = "5 GB";
+    entry.sourcePageUrl = "https://catalog.example/game";
+    entry.steamAppId = "12345";
+    entry.version = "Catalog version";
+    entry.uploadDate = "2026-01-02";
+    entry.installKind = InstallKind::BundledFix;
+    entry.genreBits = genreBitsFromTokens({"Action"});
+    entry.screenshotUrls = {"https://catalog.example/shot.jpg"};
+    entry.trailerUrl = "https://catalog.example/trailer.mp4";
+    entry.trailerThumbnailUrl = "https://catalog.example/trailer.jpg";
+    core.m_catalogCache = {entry};
+    core.m_catalogIdToCacheIndex.insert(entry.id, 0);
+
+    const QVariantMap catalog = core.entryDetails(entry.id);
+    QCOMPARE(catalog.value("title").toString(), entry.title);
+    QCOMPARE(catalog.value("sourceWebsiteUrl").toString(), QString("https://freetp.org/"));
+    QCOMPARE(catalog.value("steamStoreUrl").toString(), QString("https://store.steampowered.com/app/12345/"));
+
+    LibraryGame game;
+    game.id = entry.id;
+    game.title = "Details fixture";
+    game.sourceId = "freetp";
+    game.version = "Installed version";
+    game.installKind = InstallKind::PortableArchive;
+    game.description = "Library description";
+    game.genres = "Library genres";
+    core.m_library.setGames({game});
+    const QVariantMap merged = core.entryDetails(game.id);
+    QCOMPARE(merged.value("title").toString(), game.title);
+    QCOMPARE(merged.value("version").toString(), game.version);
+    QCOMPARE(merged.value("description").toString(), game.description);
+    QCOMPARE(merged.value("genres").toString(), game.genres);
+    QCOMPARE(merged.value("installKind").toInt(), static_cast<int>(game.installKind));
+    QCOMPARE(merged.value("installKindLabel").toString(), installKindLabel(game.installKind));
+    for (const QString& key : {"coverUrl", "sizeLabel", "uploadDate", "sourcePageUrl", "steamAppId",
+                               "screenshotUrls", "trailerUrl", "trailerThumbnailUrl"}) {
+        QVERIFY2(catalog.contains(key), qPrintable(key));
+        QCOMPARE(merged.value(key), catalog.value(key));
+    }
+
+    game.description.clear();
+    game.genres.clear();
+    core.m_library.setGames({game});
+    const QVariantMap catalogFallback = core.entryDetails(game.id);
+    QCOMPARE(catalogFallback.value("description").toString(), entry.description);
+    QCOMPARE(catalogFallback.value("genres").toString(), QString("Action"));
+
+    game.id = "details-metadata-only-game";
+    core.m_library.setGames({game});
+    const QVariantMap metadata = core.entryDetails(game.id);
+    QCOMPARE(metadata.value("description").toString(), QString("Cached description"));
+    QCOMPARE(metadata.value("screenshotUrls").toStringList(), QStringList{"https://cache.example/shot.jpg"});
+    QCOMPARE(metadata.value("trailerUrl").toString(), QString("https://cache.example/trailer.mp4"));
+    QCOMPARE(metadata.value("trailerThumbnailUrl").toString(), QString("https://cache.example/trailer.jpg"));
+    QVERIFY(!metadata.contains("steamStoreUrl"));
+    QVERIFY(!metadata.contains("addonCount"));
+
+    const QVariantMap unknown = core.entryDetails("details-unknown-game");
+    QVERIFY(!unknown.contains("title"));
+    QVERIFY(!unknown.contains("description"));
+    QVERIFY(!unknown.contains("screenshotUrls"));
+    QVERIFY(!unknown.contains("downloadPath"));
+    QVERIFY(unknown.contains("sourceWebsiteUrl"));
+    QCOMPARE(unknown.value("installed"), QVariant(false));
+}
+
+void CoreFlowTests::detailsCountCatalogAddons_data()
+{
+    QTest::addColumn<QString>("sourceId");
+    QTest::addColumn<bool>("hasValidSteamAddons");
+    QTest::addColumn<int>("relayCount");
+    QTest::addColumn<int>("expectedCount");
+    QTest::newRow("other sources count all addons") << "freetp" << true << 9 << 4;
+    QTest::newRow("steamidra counts only store DLC and addons") << "steamidra" << true << 9 << 2;
+    QTest::newRow("steamidra falls back to relay count") << "steamidra" << false << 9 << 9;
+    QTest::newRow("steamidra with no selectable addons") << "steamidra" << false << 0 << 0;
+}
+
+void CoreFlowTests::detailsCountCatalogAddons()
+{
+    QFETCH(QString, sourceId);
+    QFETCH(bool, hasValidSteamAddons);
+    QFETCH(int, relayCount);
+    QFETCH(int, expectedCount);
+    CatalogEntry entry;
+    entry.id = "details-addons-game";
+    entry.sourceId = sourceId;
+    entry.dlcCount = relayCount;
+    entry.hasWorkshop = true;
+    entry.hasDrm = true;
+    entry.genreBits = genreBitsFromTokens({"Action"});
+    CatalogComponent nonStore;
+    nonStore.id = "steam-123-fix.zip";
+    CatalogComponent wrongKind;
+    wrongKind.id = "steam-124";
+    wrongKind.kind = CatalogItemKind::Game;
+    entry.addons = {nonStore, wrongKind};
+    if (hasValidSteamAddons) {
+        CatalogComponent dlc;
+        dlc.id = "steam-125";
+        CatalogComponent addon;
+        addon.id = "steam-126";
+        addon.kind = CatalogItemKind::Addon;
+        entry.addons.append(dlc);
+        entry.addons.append(addon);
+    }
+
+    CoreController core;
+    core.m_catalogCache = {entry};
+    core.m_catalogIdToCacheIndex.insert(entry.id, 0);
+    // Exercise the catalog hook independently of the catalog model's map.
+    core.m_catalog.bindSource(nullptr);
+    core.m_catalog.setExtraEntryLookup({});
+    LibraryGame game;
+    game.id = entry.id;
+    game.title = "Add-on fixture";
+    core.m_library.setGames({game});
+    const QVariantMap details = core.entryDetails(game.id);
+    QCOMPARE(details.value("addonCount").toInt(), expectedCount);
+    QCOMPARE(details.value("hasAddons"), QVariant(expectedCount > 0));
+    QCOMPARE(details.value("hasWorkshop"), QVariant(true));
+    QCOMPARE(details.value("hasDrm"), QVariant(true));
+    QCOMPARE(details.value("genres").toString(), QString("Action"));
+}
+
+void CoreFlowTests::detailsReportInstallState_data()
+{
+    QTest::addColumn<QString>("state");
+    QTest::addColumn<int>("installKind");
+    QTest::addColumn<bool>("hasFix");
+    QTest::addColumn<bool>("fixRelevant");
+    QTest::newRow("playable and plain") << "playable" << int(InstallKind::PortableArchive) << false << false;
+    QTest::newRow("playable with on-disk fix") << "playable" << int(InstallKind::PortableArchive) << true << true;
+    QTest::newRow("missing install with bundled fix") << "missing" << int(InstallKind::BundledFix) << false << true;
+    QTest::newRow("empty install path with downloadable fix") << "unset" << int(InstallKind::FixDownload) << false << true;
+}
+
+void CoreFlowTests::detailsReportInstallState()
+{
+    QFETCH(QString, state);
+    QFETCH(int, installKind);
+    QFETCH(bool, hasFix);
+    QFETCH(bool, fixRelevant);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    LibraryGame game;
+    game.id = "details-install-state-game";
+    game.title = "Game";
+    game.installKind = static_cast<InstallKind>(installKind);
+    if (state != "unset")
+        game.installPath = files.filePath("game");
+    const bool playable = state == "playable";
+    const QString executableName = "Game.exe";
+    const QString executablePath = QDir(game.installPath).filePath(executableName);
+    if (playable) {
+        QVERIFY(QDir().mkpath(game.installPath));
+        for (const QString& name : {"Game.exe", "Game.exe.steamstub-bak"}) {
+            QFile file(QDir(game.installPath).filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        game.downloadPath = files.filePath("library-download");
+    }
+    if (hasFix) {
+        QFile fix(QDir(game.installPath).filePath("OnlineFix.ini"));
+        QVERIFY(fix.open(QIODevice::WriteOnly));
+    }
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    JobEntry job;
+    job.id = "details-install-state-job";
+    job.entryId = game.id;
+    job.status = "completed";
+    job.savePath = files.filePath("job-download");
+    core.m_jobStore.upsertJob(job);
+
+    const QVariantMap details = core.entryDetails(game.id);
+    QCOMPARE(details.value("downloadPath").toString(), playable ? game.downloadPath : job.savePath);
+    QCOMPARE(details.value("installed"), QVariant(playable));
+    QCOMPARE(details.value("installUnavailable"), QVariant(state == "missing"));
+    QCOMPARE(details.value("onlineFixPresent"), QVariant(hasFix));
+    QCOMPARE(details.value("onlineFixRelevant"), QVariant(fixRelevant));
+    QCOMPARE(details.value("onlineFixPackageBackup"), QVariant(false));
+    QCOMPARE(details.value("unsteamPresent"), QVariant(false));
+    QCOMPARE(details.value("steamlessApplied"), QVariant(playable));
+    if (playable) {
+        QCOMPARE(details.value("defaultExecutable").toString(), executablePath);
+        QCOMPARE(details.value("defaultExecutableName").toString(), executableName);
+    } else {
+        QVERIFY(!details.contains("defaultExecutable"));
+        QVERIFY(!details.contains("defaultExecutableName"));
+    }
+}
+
+void CoreFlowTests::detailsWithOptionalServicesAbsent()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "details-no-services-game";
+    game.title = "Bare install";
+    game.installPath = install.path();
+    LibraryModel library;
+    library.setGames({game});
+    CatalogModel catalog;
+    LibraryStore store;
+    store.upsertGame(game);
+    JobStore jobs;
+    LibraryController controller(&library, &catalog, &store, &jobs, nullptr, nullptr, nullptr, {});
+
+    const QVariantMap details = controller.entryDetails(game.id);
+    QCOMPARE(details.value("title").toString(), game.title);
+    QCOMPARE(details.value("installed"), QVariant(false));
+    QCOMPARE(details.value("installUnavailable"), QVariant(false));
+    QVERIFY(details.value("downloadPath").toString().isEmpty());
+    QVERIFY(!details.contains("sourceWebsiteUrl"));
+    QVERIFY(!details.contains("screenshotUrls"));
+    QVERIFY(!details.contains("defaultExecutable"));
+    QVERIFY(!details.contains("defaultExecutableName"));
 }
 
 void CoreFlowTests::clearRunning_data()

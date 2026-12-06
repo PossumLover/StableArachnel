@@ -820,11 +820,12 @@ void LibraryController::moveGame(const QString& gameId, const QString& targetLib
     const QString sourceDir = m_settings->gameDirFor(sourceId, gameId);
     const QString targetDir = m_settings->gameDirFor(targetLibraryId, gameId);
 
+    // The recorded install path wins: a folder named after the id may be another game's.
     QString fromPath;
-    if (QDir(sourceDir).exists())
-        fromPath = sourceDir;
-    else if (!game.installPath.isEmpty() && QDir(game.installPath).exists())
+    if (!game.installPath.isEmpty() && QDir(game.installPath).exists())
         fromPath = game.installPath;
+    else if (QDir(sourceDir).exists())
+        fromPath = sourceDir;
 
     if (fromPath.isEmpty()) {
         m_hooks.notice(QCoreApplication::translate("Core", "Game files are unavailable: %1").arg(game.title));
@@ -1004,6 +1005,19 @@ QString pluginDisplayName(PluginHost* plugins, const QString& sourceId)
     return sourceId;
 }
 
+// Game ids name folders (gameDirFor), so a marker id must be a plain folder name.
+bool isUsableMarkerId(const QString& id)
+{
+    if (id.isEmpty() || id == QStringLiteral(".") || id == QStringLiteral(".."))
+        return false;
+    for (const QChar ch : id) {
+        if (ch == QLatin1Char('/') || ch == QLatin1Char('\\') || ch == QLatin1Char(':')
+            || ch.category() == QChar::Other_Control)
+            return false;
+    }
+    return true;
+}
+
 bool installPathTaken(const LibraryStore* store, const QString& installPath)
 {
     const QString clean = QDir::cleanPath(installPath);
@@ -1063,7 +1077,7 @@ QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCand
 
             const InstallMarker marker = readInstallMarker(installPath);
             const QString markerId = marker.id.trimmed();
-            const QString id = markerId.isEmpty() ? folderName : markerId;
+            const QString id = isUsableMarkerId(markerId) ? markerId : folderName;
             if (input.knownIds.contains(id))
                 continue;
 
@@ -1080,6 +1094,7 @@ QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCand
             const QString markerSourceId = marker.sourceId.trimmed();
             c.sourceIdFromMarker = !markerSourceId.isEmpty();
             c.sourceId = c.sourceIdFromMarker ? markerSourceId : guessSourceIdFromFolder(folderName);
+            c.versionFromMarker = !marker.version.isEmpty() || !marker.uploadDate.isEmpty();
             c.version = marker.version;
             c.uploadDate = marker.uploadDate;
             out.append(std::move(c));
@@ -1088,19 +1103,61 @@ QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCand
     return out;
 }
 
+void LibraryController::stampKnownInstalls()
+{
+    // Stamp known library installs so re-scan keeps only Arachnel-managed folders.
+    for (const LibraryGame& game : m_store->games()) {
+        if (game.installPath.isEmpty() || !QFileInfo::exists(game.installPath))
+            continue;
+        const bool knowsVersion = !game.version.isEmpty() || !game.uploadDate.isEmpty();
+        bool stamp = !hasInstallMarker(game.installPath);
+        if (!stamp && knowsVersion) {
+            // Older markers carry no version: add it while the library still knows it.
+            const InstallMarker marker = readInstallMarker(game.installPath);
+            stamp = marker.version.isEmpty() && marker.uploadDate.isEmpty();
+        }
+        if (stamp)
+            writeInstallMarker(game.installPath, game.id, game.sourceId, game.version,
+                               game.uploadDate);
+    }
+}
+
+void LibraryController::applyCatalogToRecoveredGame(LibraryGame& game, const ScanCandidate& c,
+                                                    const CatalogEntry& entry) const
+{
+    game.title = entry.title;
+    if (entry.coverUrl.startsWith(QStringLiteral("file:")))
+        game.coverUrl = entry.coverUrl;
+    // A marker without a source (older installs) falls back to the catalog's, then the guess.
+    if (!c.sourceIdFromMarker && !entry.sourceId.isEmpty()) {
+        game.sourceId = entry.sourceId;
+        game.sourceName = pluginDisplayName(m_plugins, game.sourceId);
+    }
+    // An older marker has no installed version: assume the catalog's, as rescans
+    // always did, so later catalog updates are still detected.
+    if (!c.versionFromMarker) {
+        game.version = entry.version;
+        game.uploadDate = entry.uploadDate;
+    }
+    game.description = entry.description;
+    game.genres = entry.genres;
+    game.sizeLabel = entry.sizeLabel;
+    game.magnetUri = entry.magnetUris.value(0);
+    game.steamAppId = entry.steamAppId;
+    game.installKind = entry.installKind;
+    QVector<InstalledComponent> components;
+    components.reserve(entry.addons.size());
+    for (const auto& addon : entry.addons)
+        components.append({addon.id, addon.title, addon.uploadDate, false});
+    game.components = components;
+}
+
 int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candidates)
 {
     if (!m_settings || !m_store)
         return 0;
 
-    // Stamp known library installs so re-scan keeps only Arachnel-managed folders.
-    for (const LibraryGame& game : m_store->games()) {
-        if (game.installPath.isEmpty() || !QFileInfo::exists(game.installPath))
-            continue;
-        if (!hasInstallMarker(game.installPath))
-            writeInstallMarker(game.installPath, game.id, game.sourceId, game.version,
-                               game.uploadDate);
-    }
+    stampKnownInstalls();
 
     int added = 0;
     for (const ScanCandidate& c : candidates) {
@@ -1123,27 +1180,8 @@ int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candid
         game.installKind = InstallKind::PortableArchive;
 
         if (m_hooks.findCatalogEntry) {
-            if (const CatalogEntry* entry = m_hooks.findCatalogEntry(c.id)) {
-                game.title = entry->title;
-                if (entry->coverUrl.startsWith(QStringLiteral("file:")))
-                    game.coverUrl = entry->coverUrl;
-                // A marker without a source (older installs) falls back to the catalog's, then the guess.
-                if (!c.sourceIdFromMarker && !entry->sourceId.isEmpty()) {
-                    game.sourceId = entry->sourceId;
-                    game.sourceName = pluginDisplayName(m_plugins, game.sourceId);
-                }
-                game.description = entry->description;
-                game.genres = entry->genres;
-                game.sizeLabel = entry->sizeLabel;
-                game.magnetUri = entry->magnetUris.value(0);
-                game.steamAppId = entry->steamAppId;
-                game.installKind = entry->installKind;
-                QVector<InstalledComponent> components;
-                components.reserve(entry->addons.size());
-                for (const auto& addon : entry->addons)
-                    components.append({addon.id, addon.title, addon.uploadDate, false});
-                game.components = components;
-            }
+            if (const CatalogEntry* entry = m_hooks.findCatalogEntry(c.id))
+                applyCatalogToRecoveredGame(game, c, *entry);
         }
 
         if (game.title.isEmpty())

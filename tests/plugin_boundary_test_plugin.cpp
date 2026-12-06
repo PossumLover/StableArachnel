@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <QDir>
 #include <QSemaphore>
 
 using namespace arachnel::core;
@@ -87,9 +88,15 @@ public:
         return QStringLiteral("build 42");
     }
 
-    LaunchInfo launchInfo(const LibraryGame&) const override
+    LaunchInfo launchInfo(const LibraryGame& game) const override
     {
         LaunchInfo info;
+        if (game.id.startsWith(QStringLiteral("plugin-launch-option-"))) {
+            const QString name = game.id.endsWith(QStringLiteral("-excluded"))
+                ? QStringLiteral("dowser.exe") : QStringLiteral("PluginInfo.bin");
+            info.executable = QDir(game.installPath).filePath(name);
+            return info;
+        }
         info.executable = QStringLiteral("/games/spacewar/spacewar.exe");
         info.workingDirectory = QStringLiteral("/games/spacewar");
         info.arguments = {QStringLiteral("-windowed")};
@@ -119,8 +126,24 @@ public:
             stopped.release();
     }
 
-    QVector<GameLaunchOption> launchOptions(const LibraryGame&) const override
+    QVector<GameLaunchOption> launchOptions(const LibraryGame& game) const override
     {
+        if (game.id.startsWith(QStringLiteral("plugin-launch-option-"))) {
+            if (game.id.endsWith(QStringLiteral("-empty")))
+                return {};
+            const QDir dir(game.installPath);
+            GameLaunchOption first;
+            first.id = QStringLiteral("first");
+            first.executable = dir.filePath(QStringLiteral("PluginFirst.bin"));
+            GameLaunchOption preferred;
+            preferred.id = QStringLiteral("default");
+            preferred.executable = dir.filePath(QStringLiteral("PluginDefault.bin"));
+            preferred.isDefault = true;
+            GameLaunchOption selected;
+            selected.id = QStringLiteral("selected");
+            selected.executable = dir.filePath(QStringLiteral("dowser.exe"));
+            return {first, preferred, selected};
+        }
         GameLaunchOption option;
         option.id = QStringLiteral("dx11");
         option.title = QStringLiteral("DirectX 11");
