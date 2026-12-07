@@ -904,7 +904,6 @@ Item {
 
     GameSettingsSheet {
         id: gameSettingsSheet
-        anchors.fill: parent
     }
 
     LaunchLogDialog {

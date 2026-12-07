@@ -474,9 +474,10 @@ Item {
         }
     }
 
+    // No size here: a sized Loader would force the sheet to this page's size, but the
+    // modal sheet reparents itself to the window and must cover all of it.
     Loader {
         id: settingsLoader
-        anchors.fill: parent
         active: false
         sourceComponent: GameSettingsSheet {}
     }
