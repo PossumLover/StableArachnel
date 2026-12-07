@@ -323,6 +323,12 @@ if(TARGET Qt6::Test)
     arachnel_copy_libtorrent_runtime(core_flow_tests)
     add_test(NAME core_flow_tests COMMAND core_flow_tests)
 
+    add_executable(cli_install_tests tests/cli_install_tests.cpp)
+    target_link_libraries(cli_install_tests PRIVATE arachnel_core arachnel_app_support
+        Qt6::Concurrent Qt6::Network Qt6::Test)
+    arachnel_copy_libtorrent_runtime(cli_install_tests)
+    add_test(NAME cli_install_tests COMMAND cli_install_tests)
+
     add_executable(torrent_shutdown_tests EXCLUDE_FROM_ALL
         tests/torrent_shutdown_tests.cpp
         src/core/torrent/torrent_metadata_fetcher.cpp

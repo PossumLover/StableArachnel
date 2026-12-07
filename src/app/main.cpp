@@ -14,6 +14,8 @@
 #include <QWindow>
 #include <QString>
 #include <QTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #if defined(Q_OS_UNIX)
 #include <sys/resource.h>
@@ -29,6 +31,7 @@
 #endif
 
 #include "core/facade/core_controller.h"
+#include "core/install/cli_install.h"
 #include "core/util/process_memory.h"
 #include "core/settings/settings_store.h"
 #include "core/i18n/translation_service.h"
@@ -106,6 +109,49 @@ void launchFromCli(const QString& gameId)
         return;
     arachnel::logDiagnostic(QStringLiteral("[cli] launch requested: %1").arg(gameId));
     arachnel::core::CoreController::instance().launchGame(gameId);
+}
+
+/** The game id after `--launch`, or empty. */
+QString cliLaunchArgument(const QStringList& args)
+{
+    const int at = args.indexOf(QStringLiteral("--launch"));
+    if (at >= 0 && at + 1 < args.size())
+        return args.at(at + 1).trimmed();
+    return {};
+}
+
+/** One line for whoever ran `--install`; a Windows GUI build first finds its console. */
+void printCliLine(const QByteArray& line)
+{
+#if defined(Q_OS_WIN)
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if ((out == nullptr || out == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        FILE* reopened = nullptr;
+        freopen_s(&reopened, "CONOUT$", "w", stdout);
+    }
+#endif
+    fwrite(line.constData(), 1, size_t(line.size()), stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+}
+
+/**
+ * `--install <gameId or title> [--source <sourceId>]`: ask the running instance to install a
+ * catalog game through its real install path and print its one-line JSON answer. Like
+ * `--launch` this is never a URL verb; unlike it, nothing starts when Sprout is not running,
+ * because the answer could not reach the caller.
+ */
+int runCliInstall(const arachnel::core::cli_install::Request& request,
+                  arachnel::SingleInstanceGuard& guard)
+{
+    namespace cli = arachnel::core::cli_install;
+    QJsonObject result;
+    if (request.query.isEmpty())
+        result = cli::run(request, {});
+    else
+        result = cli::interpretReply(guard.requestFromPrimary(cli::encodePayload(request), 30000));
+    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    return cli::exitCode(result);
 }
 
 #if defined(Q_OS_UNIX)
@@ -203,6 +249,8 @@ int main(int argc, char* argv[])
         arachnel::registerGameDeepLinkProtocol();
 
         singleInstance = new arachnel::SingleInstanceGuard(&app);
+        if (const auto install = arachnel::core::cli_install::parseArguments(app.arguments()))
+            return runCliInstall(*install, *singleInstance);
         const QString launchLink = arachnel::findDeepLinkArgument(app.arguments());
 
         // `--launch <gameId>`: launch a game through the running instance's real
@@ -212,13 +260,7 @@ int main(int argc, char* argv[])
         // payload scheme below can only come from this flag or a local process of
         // the same user on the single-instance socket.
         static const QString kCliLaunchPrefix = QStringLiteral("arachnel-cli:launch/");
-        QString cliLaunchId;
-        {
-            const QStringList args = app.arguments();
-            const int at = args.indexOf(QStringLiteral("--launch"));
-            if (at >= 0 && at + 1 < args.size())
-                cliLaunchId = args.at(at + 1).trimmed();
-        }
+        const QString cliLaunchId = cliLaunchArgument(app.arguments());
 
         if (!singleInstance->tryBecomePrimary()) {
             const bool handedOff = singleInstance->forwardToPrimary(
@@ -230,6 +272,9 @@ int main(int argc, char* argv[])
         }
         singleInstance->setShuttingDownCheck([]() {
             return arachnel::core::CoreController::instance().quitRequested();
+        });
+        singleInstance->setRequestHandler([](const QString& payload) {
+            return arachnel::core::CoreController::instance().answerCliInstall(payload);
         });
 
         QObject::connect(singleInstance, &arachnel::SingleInstanceGuard::messageReceived, &app,

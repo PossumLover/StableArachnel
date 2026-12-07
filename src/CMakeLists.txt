@@ -19,6 +19,7 @@ set(ARACHNEL_APP_SUPPORT_SOURCES
 
 set(ARACHNEL_CORE_SOURCES
     src/core/install/install_kind.cpp
+    src/core/install/cli_install.cpp
     src/core/jobs/job_display.cpp
     src/core/jobs/job_kind.cpp
     src/core/catalog/catalog_types.cpp
@@ -127,6 +128,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/catalog/catalog_facade_presentation.cpp
     src/core/catalog/catalog_facade_query.cpp
     src/core/catalog/catalog_facade_install.cpp
+    src/core/catalog/catalog_facade_cli_install.cpp
     src/core/facade/crash_facade.cpp
     src/core/facade/share_facade.cpp
     src/core/jobs/job_facade_lifecycle.cpp

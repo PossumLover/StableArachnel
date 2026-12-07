@@ -182,6 +182,8 @@ public:
     QString protonLatestRelease() const;
     bool protonReady() const;
     QString protonVersion() const;
+    /** Answer an `arachnel-cli:install/` payload (`--install`); empty for any other payload. */
+    QString answerCliInstall(const QString& payload);
     QVariantList availableProtons() const;
 
     int catalogTypeFilter() const;

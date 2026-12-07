@@ -15,6 +15,8 @@
 #include <QUrl>
 #include <QWindow>
 
+#include <algorithm>
+
 #if defined(Q_OS_WIN)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -304,6 +306,35 @@ bool SingleInstanceGuard::forwardToPrimary(const QString& payload)
     return !primaryQuitting;
 }
 
+std::optional<QString> SingleInstanceGuard::requestFromPrimary(const QString& payload,
+                                                              int timeoutMs)
+{
+    QLocalSocket socket;
+    socket.connectToServer(m_serverName);
+    if (!socket.waitForConnected(1500))
+        return std::nullopt;
+
+    socket.write(payload.toUtf8() + '\n');
+    socket.flush();
+    socket.waitForBytesWritten(1500);
+    // The reply is one line; read until it is complete or the primary hangs up.
+    QByteArray reply;
+    QElapsedTimer waited;
+    waited.start();
+    while (!reply.contains('\n') && waited.elapsed() < timeoutMs) {
+        if (socket.bytesAvailable() == 0
+            && !socket.waitForReadyRead(int(std::max<qint64>(1, timeoutMs - waited.elapsed())))) {
+            break;
+        }
+        reply += socket.readAll();
+    }
+    reply += socket.readAll();
+    socket.disconnectFromServer();
+    if (socket.state() != QLocalSocket::UnconnectedState)
+        socket.waitForDisconnected(1500);
+    return QString::fromUtf8(reply).trimmed();
+}
+
 bool SingleInstanceGuard::waitToBecomePrimary(int timeoutMs)
 {
     QElapsedTimer waited;
@@ -346,10 +377,18 @@ void SingleInstanceGuard::readSocket(QLocalSocket* socket)
         socket->flush();
         return;
     }
+    const QString payload = QString::fromUtf8(data).trimmed();
+    if (m_requestHandler) {
+        const QString reply = m_requestHandler(payload);
+        if (!reply.isEmpty()) {
+            socket->write(reply.toUtf8() + '\n');
+            socket->flush();
+            return;
+        }
+    }
     // Answer so the sender can leave at once instead of waiting out its read timeout.
     socket->write("ok\n");
     socket->flush();
-    const QString payload = QString::fromUtf8(data).trimmed();
     emit messageReceived(payload);
 }
 

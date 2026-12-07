@@ -114,9 +114,10 @@
     void syncCatalogInstallKind(const QString&, InstallKind);
     void syncInstallKindProbeSuspension();
     void applyCachedMetadata(CatalogEntry&) const;
-    void installResolvedCatalogEntry(const CatalogEntry& entry, const QString& libraryId,
-                                     const QVariantList& addonIdsVariant,
-                                     const QString& installMode);
+    /** Returns the started job id, empty when the install did not start (a notice says why). */
+    QString installResolvedCatalogEntry(const CatalogEntry& entry, const QString& libraryId,
+                                        const QVariantList& addonIdsVariant,
+                                        const QString& installMode);
     void enrichLibraryGameCover(LibraryGame&) const;
     void ensureRuntimeDependenciesForGame(const LibraryGame&, std::function<void(bool)>);
     void setRuntimeSetupActive(const LibraryGame&, const QString&);

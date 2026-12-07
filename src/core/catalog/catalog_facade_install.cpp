@@ -195,13 +195,13 @@ void CoreController::installCatalogEntry(const QString& entryId, const QString& 
     installResolvedCatalogEntry(*entryOpt, libraryId, addonIdsVariant, installMode);
 }
 
-void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
-                                                 const QString& libraryId,
-                                                 const QVariantList& addonIdsVariant,
-                                                 const QString& installMode)
+QString CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
+                                                    const QString& libraryId,
+                                                    const QVariantList& addonIdsVariant,
+                                                    const QString& installMode)
 {
     if (!ensureProtonReady())
-        return;
+        return {};
 
     const CatalogEntry& entry = entryIn;
     const QString entryId = entry.id;
@@ -211,12 +211,12 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
 
     if (!ownsDownload && entry.magnetUris.isEmpty()) {
         showNotice(QCoreApplication::translate("Core", "No download link for %1").arg(entry.title));
-        return;
+        return {};
     }
 
     if (ownsDownload && entry.steamAppId.isEmpty() && entry.magnetUris.isEmpty()) {
         showNotice(QCoreApplication::translate("Core", "No Steam App ID for %1").arg(entry.title));
-        return;
+        return {};
     }
 
     const QStringList addonIds = variantListToStringList(addonIdsVariant);
@@ -230,7 +230,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
         ISourcePlugin* plugin = m_pluginHost->plugin(entry.sourceId);
         if (!plugin) {
             showNotice(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(entry.sourceId));
-            return;
+            return {};
         }
 
         const bool isUpdate =
@@ -243,7 +243,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
             if (job.entryId == entry.id && isJobInProgress(job.status)) {
                 showNotice(QCoreApplication::translate("Core", "%1 is already downloading")
                                .arg(entry.title));
-                return;
+                return {};
             }
         }
         const QString jobId = m_jobOrchestrator->startPluginOwnedDownload(entry, kind, libId);
@@ -253,7 +253,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
                                  .arg(entry.title)
                            : QCoreApplication::translate("Core", "Could not start download for %1")
                                  .arg(entry.title));
-            return;
+            return {};
         }
 
         ensureLibraryPlaceholder(entry, libId, addonIds);
@@ -301,13 +301,13 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
                           << "target" << ctx.targetPath;
 
         runOwnedDownload(plugin, ctx, QCoreApplication::translate("Core", "Install failed"));
-        return;
+        return jobId;
     }
 
     const QString jobId = m_jobOrchestrator->startCatalogDownload(entry, JobKind::Download, libId);
     if (jobId.isEmpty()) {
         showNotice(QCoreApplication::translate("Core", "Could not start download for %1").arg(entry.title));
-        return;
+        return {};
     }
 
     ensureLibraryPlaceholder(entry, libId, addonIds);
@@ -322,6 +322,7 @@ void CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
             continue;
         m_jobOrchestrator->startAddonDownload(entry, *addon);
     }
+    return jobId;
 }
 
 bool CoreController::needsInstallLocationChoice() const

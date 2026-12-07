@@ -5,6 +5,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 
 class QLocalServer;
 class QLocalSocket;
@@ -42,6 +43,11 @@ public:
      */
     bool forwardToPrimary(const QString& payload);
     /**
+     * Send a request the primary answers (see setRequestHandler) and return its reply.
+     * nullopt when no primary is listening; an empty reply when it did not answer in time.
+     */
+    std::optional<QString> requestFromPrimary(const QString& payload, int timeoutMs);
+    /**
      * Wait (pumping nothing) until the shutting-down primary is gone, then take over.
      * Returns true once this process is the primary.
      */
@@ -49,6 +55,15 @@ public:
 
     /** While this returns true, the primary refuses messages and tells the sender so. */
     void setShuttingDownCheck(std::function<bool()> check) { m_shuttingDown = std::move(check); }
+
+    /**
+     * Answer some payloads instead of emitting them: a non-empty return is written back to the
+     * sender as the reply and messageReceived is not emitted. Runs on the primary's thread.
+     */
+    void setRequestHandler(std::function<QString(const QString&)> handler)
+    {
+        m_requestHandler = std::move(handler);
+    }
 
 signals:
     void messageReceived(const QString& payload);
@@ -60,6 +75,7 @@ private:
     QString m_serverName;
     QLocalServer* m_server = nullptr;
     std::function<bool()> m_shuttingDown;
+    std::function<QString(const QString&)> m_requestHandler;
 };
 
 } // namespace arachnel
