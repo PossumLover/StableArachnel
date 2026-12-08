@@ -55,7 +55,7 @@ MD.ApplicationWindow {
         repeat: false
         onTriggered: {
             if (stage === 0 && page >= 0) {
-                root.goToPage(page)
+                appNavigation.goToPage(page)
                 stage = 1
                 interval = 2500
                 start()
@@ -115,9 +115,9 @@ MD.ApplicationWindow {
             const step = steps[at++]
             console.info("[memtour] " + step)
             if (step.indexOf("search:") === 0)
-                root.openCatalogWithQuery(step.slice(7))
+                appNavigation.openCatalogWithQuery(step.slice(7))
             else if (step.indexOf("page:") === 0)
-                root.goToPage(parseInt(step.slice(5)))
+                appNavigation.goToPage(parseInt(step.slice(5)))
             else if (step === "feed:next") {
                 const pages = pageStack.currentItem
                 if (pages && pages.discoverPage)
@@ -147,79 +147,18 @@ MD.ApplicationWindow {
         }
     }
 
-    property int pageIndex: 0
     property bool detailsOpen: pageStack.depth > 1
-    property string detailsGameId: ""
     property bool detailsFromCatalog: false
     readonly property int downloadBadge: Core.jobs.activeCount + (Core.pluginAutoUpdating ? 1 : 0)
 
-    function goToPage(index) {
-        if (pageStack.depth > 1)
-            pageStack.navigateToRoot()
-
-        root.detailsGameId = ""
-        root.pageIndex = index
-        // Tab opacity crossfade can leave Discover/Catalog scrolled under the clip.
-        Qt.callLater(function () {
-            if (pageStack.currentItem && pageStack.currentItem.fixCatalogViewports)
-                pageStack.currentItem.fixCatalogViewports()
-        })
-    }
-
-    function openCatalogWithQuery(query) {
-        // Discover "All games" / search / filters → Catalog tab in the rail.
-        root.goToPage(2)
-        const q = query || ""
-        function tryShow(attempt) {
-            const pages = pageStack.currentItem
-            const page = pages && pages.catalogBrowsePage
-            if (page) {
-                page.showBrowseAll(q)
-                return
-            }
-            if (attempt < 30)
-                Qt.callLater(function () { tryShow(attempt + 1) })
-        }
-        Qt.callLater(function () { tryShow(0) })
-    }
-
-    function openSettingsSection(sectionId, createSource) {
-        root.goToPage(6)
-        function tryOpen(attempt) {
-            const pages = pageStack.currentItem
-            const screen = pages && pages.settingsScreen
-            if (screen) {
-                screen.open(sectionId, createSource)
-                return
-            }
-            if (attempt < 30)
-                Qt.callLater(function () { tryOpen(attempt + 1) })
-        }
-        Qt.callLater(function () { tryOpen(0) })
-    }
-
-    // The rail's search pill and Ctrl+K: open the catalog with the search field focused.
-    function openCatalogSearch() {
-        root.goToPage(2)
-        function tryFocus(attempt) {
-            const pages = pageStack.currentItem
-            const page = pages && pages.catalogBrowsePage
-            if (page && page.focusSearch) {
-                page.focusSearch()
-                return
-            }
-            if (attempt < 30)
-                Qt.callLater(function () { tryFocus(attempt + 1) })
-        }
-        Qt.callLater(function () { tryFocus(0) })
-    }
+    AppNavigation { id: appNavigation; navigator: pageStack }
 
     function openGameDetails(gameId, fromCatalog) {
         // Capture before push - StackView hide can zero catalog contentY.
         if (fromCatalog && pageStack.currentItem
                 && pageStack.currentItem.captureActiveCatalogScroll)
             pageStack.currentItem.captureActiveCatalogScroll(gameId)
-        root.detailsGameId = gameId
+        appNavigation.detailsGameId = gameId
         root.detailsFromCatalog = !!fromCatalog
         pageStack.navigatePush(detailsPageComponent, {
                                    "gameId": gameId,
@@ -251,39 +190,13 @@ MD.ApplicationWindow {
     function closeGameDetails() {
         if (pageStack.canPop)
             pageStack.navigatePop()
-        root.detailsGameId = ""
+        appNavigation.detailsGameId = ""
         Qt.callLater(function () {
             if (pageStack.currentItem && pageStack.currentItem.fixCatalogViewports)
                 pageStack.currentItem.fixCatalogViewports()
             if (pageStack.currentItem && pageStack.currentItem.restoreActiveCatalogScroll)
                 pageStack.currentItem.restoreActiveCatalogScroll()
         })
-    }
-
-    function addonIdsForInstall(addonIds) {
-        const out = []
-        if (!addonIds)
-            return out
-        const len = addonIds.length !== undefined ? addonIds.length : 0
-        for (let i = 0; i < len; ++i) {
-            const id = String(addonIds[i] || "").trim()
-            if (id.length)
-                out.push(id)
-        }
-        return out
-    }
-
-    function beginCatalogInstall(entryId, libraryId, addonIds, sourceId) {
-        if (Core.needsProtonOnPlatform() && !Core.protonReady) {
-            protonRequiredDialog.open()
-            return
-        }
-        const sid = sourceId || ""
-        if (sid.length)
-            Core.installCatalogEntryFromSource(entryId, sid, libraryId || "",
-                                               root.addonIdsForInstall(addonIds))
-        else
-            Core.installCatalogEntry(entryId, libraryId || "", root.addonIdsForInstall(addonIds))
     }
 
     Component.onCompleted: {
@@ -301,7 +214,7 @@ MD.ApplicationWindow {
             Qt.callLater(function () { root.handleDeepLink(id) })
         }
         Qt.callLater(function () {
-            updateSuggestionOverlay()
+            suggestionOverlay.updateSuggestionOverlay()
         })
     }
 
@@ -410,233 +323,10 @@ MD.ApplicationWindow {
 
     Component {
         id: mainPagesComponent
-        Item {
-            id: mainPages
-
-            // Always follow the window rail index. Writing this property used to
-            // break the binding and leave Discover visible while Catalog was selected.
-            readonly property int pageIndex: root.pageIndex
-            // Loader.item — null until Catalog tab is opened once.
-            readonly property var catalogBrowsePage: catalogBrowseLoader.item
-            readonly property var settingsScreen: settingsLoader.item
-            readonly property var discoverPage: discoverLoader.item
-
-            transformOrigin: Item.Center
-
-            function activeCatalogPage() {
-                if (mainPages.pageIndex === 1)
-                    return discoverLoader.item
-                if (mainPages.pageIndex === 2)
-                    return catalogBrowseLoader.item
-                return null
-            }
-
-            function captureActiveCatalogScroll(entryId) {
-                const page = mainPages.activeCatalogPage()
-                if (page && page.captureBrowseScroll)
-                    page.captureBrowseScroll(entryId || "")
-            }
-
-            function restoreActiveCatalogScroll() {
-                const page = mainPages.activeCatalogPage()
-                if (page && page.restoreBrowseScroll)
-                    page.restoreBrowseScroll()
-            }
-
-            function fixCatalogViewports() {
-                // Discover + Catalog tabs both host scrollable headers.
-                for (let i = 0; i < children.length; ++i) {
-                    const child = children[i]
-                    if (child && child.fixViewport)
-                        child.fixViewport()
-                    // Loader hosts CatalogPage as item.
-                    if (child && child.item && child.item.fixViewport)
-                        child.item.fixViewport()
-                }
-            }
-
-            function warmCatalogLoaders() {
-                // Warm disabled pages without replacing the loader's activation binding.
-                discoverLoader.keepAlive = true
-                catalogBrowseLoader.keepAlive = true
-            }
-
-            StackView.onStatusChanged: {
-                if (StackView.status === StackView.Active) {
-                    opacity = 1
-                    scale = 1
-                    Qt.callLater(function () {
-                        mainPages.fixCatalogViewports()
-                        mainPages.restoreActiveCatalogScroll()
-                    })
-                }
-            }
-
-            // Soft opacity crossfade only. Scale on mounted Flickables (Discover
-            // shelves) throws contentY under the pane clip after tab switches.
-            LibraryPage {
-                anchors.fill: parent
-                opacity: mainPages.pageIndex === 0 ? 1 : 0
-                // Fully faded-out tabs stop painting (they stay mounted for instant switches).
-                visible: opacity > 0
-                enabled: mainPages.pageIndex === 0 && opacity > 0.99
-                onOpenGame: function (id) { root.openGameDetails(id, false) }
-                onOpenCatalog: root.goToPage(2)
-                onOpenDownloads: root.goToPage(5)
-                onOpenSettings: settingsSheet.openSettings()
-                onAddSourceRequested: settingsSheet.openPlugins()
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            ResidentPageLoader {
-                id: discoverLoader
-                anchors.fill: parent
-                requested: mainPages.pageIndex === 1
-                // A faded-out page must not stay visible: its shimmer animations would keep the
-                // scene graph rendering ~140 frames/s while the app is idle.
-                visible: status === Loader.Ready && opacity > 0
-                opacity: mainPages.pageIndex === 1 ? 1 : 0
-                sourceComponent: Component {
-                    CatalogPage {
-                        anchors.fill: parent
-                        browseOnly: false
-                        peekLeftEdge: navRail.width
-                        enabled: mainPages.pageIndex === 1
-                        onOpenGame: function (id) { root.openGameDetails(id, true) }
-                        onOpenSettings: settingsSheet.openSettings()
-                        onAddSourceRequested: settingsSheet.openPlugins()
-                        onOpenFullCatalog: function (query) {
-                            browseAllMode = false
-                            root.openCatalogWithQuery(query)
-                        }
-                    }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            ResidentPageLoader {
-                id: catalogBrowseLoader
-                anchors.fill: parent
-                requested: mainPages.pageIndex === 2
-                // A faded-out page must not stay visible: its shimmer animations would keep the
-                // scene graph rendering ~140 frames/s while the app is idle.
-                visible: status === Loader.Ready && opacity > 0
-                opacity: mainPages.pageIndex === 2 ? 1 : 0
-                sourceComponent: Component {
-                    CatalogPage {
-                        anchors.fill: parent
-                        browseOnly: true
-                        peekLeftEdge: navRail.width
-                        enabled: mainPages.pageIndex === 2
-                        onOpenGame: function (id) { root.openGameDetails(id, true) }
-                        onOpenSettings: settingsSheet.openSettings()
-                        onAddSourceRequested: settingsSheet.openPlugins()
-                    }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            // Building a CatalogPage takes over a second (async, time-sliced), so a first click on
-            // the Catalog tab used to show an empty page for that long. Build that page in the
-            // background shortly after startup instead; it only binds the model once enabled.
-            // Discover stays lazy: its shelves load covers, which costs ~25 MB nobody asked for.
-            Timer {
-                id: catalogPreloadTimer
-                interval: 1500
-                running: true
-                onTriggered: catalogBrowseLoader.keepAlive = true
-            }
-
-            Loader {
-                id: settingsLoader
-                anchors.fill: parent
-                property bool keepAlive: false
-                active: mainPages.pageIndex === 6 || keepAlive
-                visible: status === Loader.Ready && opacity > 0
-                opacity: mainPages.pageIndex === 6 ? 1 : 0
-                onLoaded: keepAlive = true
-                sourceComponent: Component {
-                    SettingsScreen {
-                        enabled: mainPages.pageIndex === 6
-                    }
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            BookmarksPage {
-                anchors.fill: parent
-                opacity: mainPages.pageIndex === 4 ? 1 : 0
-                // Fully faded-out tabs stop painting (they stay mounted for instant switches).
-                visible: opacity > 0
-                enabled: mainPages.pageIndex === 4 && opacity > 0.99
-                onOpenGame: function (id) { root.openGameDetails(id, true) }
-                onOpenCatalog: root.goToPage(2)
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            DownloadsPage {
-                anchors.fill: parent
-                opacity: mainPages.pageIndex === 5 ? 1 : 0
-                // Fully faded-out tabs stop painting (they stay mounted for instant switches).
-                visible: opacity > 0
-                enabled: mainPages.pageIndex === 5 && opacity > 0.99
-                onOpenGame: function (id) { root.openGameDetails(id, false) }
-                onOpenCatalog: root.goToPage(2)
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
-
-            FriendsPage {
-                anchors.fill: parent
-                opacity: mainPages.pageIndex === 3 ? 1 : 0
-                // Fully faded-out tabs stop painting (they stay mounted for instant switches).
-                visible: opacity > 0
-                enabled: mainPages.pageIndex === 3 && opacity > 0.99
-                onOpenGame: function (id) { root.openGameDetails(id, true) }
-                onOpenSettings: settingsSheet.openFriends()
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.mainTabDuration
-                        easing: AppMotion.emphasizedDecelerate
-                    }
-                }
-            }
+        MainPages {
+            window: root
+            navigation: appNavigation
+            peekLeftEdge: navRail.width
         }
     }
 
@@ -646,17 +336,13 @@ MD.ApplicationWindow {
             transformOrigin: Item.Center
             onBackRequested: root.closeGameDetails()
             onOpenSourcePicker: function (entryId, title) {
-                installSourceSheet.openForEntry(entryId, title)
+                catalogInstall.sourceSheet.openForEntry(entryId, title)
             }
             onOpenAddonPicker: function (entryId, title) {
-                installAddonSheet.openForEntry(entryId, title)
+                catalogInstall.addonSheet.openForEntry(entryId, title)
             }
             onOpenInstallPicker: function (entryId, title, selectedAddonIds, sourceId) {
-                const catalogAddons = Core.catalog.addonsFor(entryId)
-                const fromPicker = (selectedAddonIds && selectedAddonIds.length > 0)
-                                   || (catalogAddons && catalogAddons.length > 0)
-                installLocationSheet.openForEntry(entryId, title, selectedAddonIds, fromPicker,
-                                                  sourceId || "")
+                catalogInstall.openInstallPicker(entryId, title, selectedAddonIds, sourceId)
             }
             onOpenSteamidraTrust: steamidraTrustSheet.openTrust()
             onOpenSourcesRequested: settingsSheet.openSources()
@@ -670,7 +356,7 @@ MD.ApplicationWindow {
         delegate: Shortcut {
             required property int index
             sequence: "Ctrl+" + (index + 1)
-            onActivated: root.goToPage(index)
+            onActivated: appNavigation.goToPage(index)
         }
     }
 
@@ -681,7 +367,7 @@ MD.ApplicationWindow {
 
     Shortcut {
         sequence: "Ctrl+K"
-        onActivated: root.openCatalogSearch()
+        onActivated: appNavigation.openCatalogSearch()
     }
 
     ColumnLayout {
@@ -713,13 +399,13 @@ MD.ApplicationWindow {
                 id: navRail
                 Layout.fillHeight: true
                 model: root.navModel
-                currentIndex: root.pageIndex
+                currentIndex: appNavigation.pageIndex
                 downloadBadge: root.downloadBadge
                 narrowWindow: root.width < 1100
-                showRunningGame: Core.gameRunning && !(root.pageIndex === 0 && !root.detailsOpen)
-                onActivated: function (index) { root.goToPage(index) }
+                showRunningGame: Core.gameRunning && !(appNavigation.pageIndex === 0 && !root.detailsOpen)
+                onActivated: function (index) { appNavigation.goToPage(index) }
                 onSettingsRequested: settingsSheet.openSettings()
-                onSearchRequested: root.openCatalogSearch()
+                onSearchRequested: appNavigation.openCatalogSearch()
             }
 
             ColumnLayout {
@@ -745,10 +431,7 @@ MD.ApplicationWindow {
                         anchors.fill: parent
                         clip: true
 
-                        // Rounded corners without an offscreen layer. A layer + RoundClip over the
-                        // whole pane re-rendered every page into a texture on every frame (each
-                        // scrolled pixel). Instead the four corner gaps are covered with the window
-                        // colour: a frame-shaped path (outer rect minus rounded rect, odd-even fill).
+                        // A corner mask avoids re-rendering the whole pane into an offscreen texture.
                         Shape {
                             id: cornerMask
                             anchors.fill: parent
@@ -762,7 +445,6 @@ MD.ApplicationWindow {
                                 strokeColor: "transparent"
                                 strokeWidth: 0
 
-                                // outer rectangle
                                 startX: 0
                                 startY: 0
                                 PathLine { x: cornerMask.width; y: 0 }
@@ -770,7 +452,6 @@ MD.ApplicationWindow {
                                 PathLine { x: 0; y: cornerMask.height }
                                 PathLine { x: 0; y: 0 }
 
-                                // inner rounded rectangle
                                 PathMove { x: cornerMask.r; y: 0 }
                                 PathLine { x: cornerMask.width - cornerMask.r; y: 0 }
                                 PathArc {
@@ -799,8 +480,6 @@ MD.ApplicationWindow {
                             }
                         }
 
-                        // Painted rolling hills along the bottom of every page, behind
-                        // the content: it shows between cards and at the end of lists.
                         Image {
                             id: meadowHills
                             anchors.left: parent.left
@@ -836,18 +515,15 @@ MD.ApplicationWindow {
         z: 1000
     }
 
-    // Heavy, rarely used sheets are created on first use. Each Loader exposes the same open*()
-    // functions as the sheet it wraps, so call sites stay unchanged.
-    // v2: settings are a page of the shell (index 6). Same open*() API as the old sheet.
     QtObject {
         id: settingsSheet
-        function openSettings() { root.openSettingsSection("", false) }
-        function openPlugins() { root.openSettingsSection("plugins", false) }
-        function openSources(createSource) { root.openSettingsSection("sources", !!createSource) }
-        function openFriends() { root.openSettingsSection("friends", false) }
+        function openSettings() { appNavigation.openSettingsSection("", false) }
+        function openPlugins() { appNavigation.openSettingsSection("plugins", false) }
+        function openSources(createSource) { appNavigation.openSettingsSection("sources", !!createSource) }
+        function openFriends() { appNavigation.openSettingsSection("friends", false) }
         function openLaunch() {
             if (Qt.platform.os === "linux")
-                root.openSettingsSection("launch", false)
+                appNavigation.openSettingsSection("launch", false)
         }
     }
 
@@ -867,72 +543,12 @@ MD.ApplicationWindow {
         function openWizard() { active = true; item.openWizard() }
     }
 
-    Loader {
-        id: installLocationSheet
+    CatalogInstallFlow {
+        id: catalogInstall
         anchors.fill: parent
-        active: false
-        sourceComponent: Component {
-            InstallLocationSheet {
-                anchors.fill: parent
-                installEntry: function (entryId, libraryId, addonIds, sourceId) {
-                    root.beginCatalogInstall(entryId, libraryId, addonIds, sourceId)
-                }
-                onBackToAddons: function (entryId, title, selectedAddonIds) {
-                    installAddonSheet.openForEntry(entryId, title)
-                }
-            }
-        }
-        function openForEntry(entryId, title, selectedAddonIds, fromPicker, sourceId) {
-            active = true
-            item.openForEntry(entryId, title, selectedAddonIds, fromPicker, sourceId)
-        }
-    }
-
-    InstallSourceSheet {
-        id: installSourceSheet
-        anchors.fill: parent
-        onSourceChosen: function (entryId, offerEntryId, sourceId, title) {
-            const page = pageStack.currentItem
-            if (page && typeof page.afterSourceSelected === "function") {
-                page.afterSourceSelected(offerEntryId, sourceId)
-                return
-            }
-            // Fallback when details page is not current (should be rare).
-            if (Core.needsInstallLocationChoice())
-                installLocationSheet.openForEntry(offerEntryId || entryId, title, [], false,
-                                                  sourceId || "")
-            else
-                Core.installCatalogEntryFromSource(entryId, sourceId, "", [])
-        }
-    }
-
-    Loader {
-        id: installAddonSheet
-        anchors.fill: parent
-        active: false
-        sourceComponent: Component {
-            InstallAddonSelectionSheet {
-                anchors.fill: parent
-                onConfirmed: function (entryId, title, selectedAddonIds) {
-                    const page = pageStack.currentItem
-                    if (page && typeof page.afterAddonsSelected === "function")
-                        page.afterAddonsSelected(selectedAddonIds)
-                    else if (Core.needsInstallLocationChoice()) {
-                        const catalogAddons = Core.catalog.addonsFor(entryId)
-                        const fromPicker = (selectedAddonIds && selectedAddonIds.length > 0)
-                                           || (catalogAddons && catalogAddons.length > 0)
-                        const details = Core.entryDetails(entryId)
-                        installLocationSheet.openForEntry(entryId, title, selectedAddonIds, fromPicker,
-                                                          details.sourceId || "")
-                    } else
-                        root.beginCatalogInstall(entryId, "", selectedAddonIds)
-                }
-            }
-        }
-        function openForEntry(entryId, title) {
-            active = true
-            item.openForEntry(entryId, title)
-        }
+        core: Core
+        navigator: pageStack
+        protonDialog: protonRequiredDialog
     }
 
     SteamidraTrustSheet {
@@ -975,139 +591,15 @@ MD.ApplicationWindow {
     }
 
     // Global incoming suggestions: card overlay, works regardless of which tab/page is open.
-    // Driven purely from FriendsModel roles (suggestedGameId/title/suggestedAt), so it doesn't
-    // depend on C++ Q_PROPERTY changes being reflected in the running binary.
-    property string suggestionOverlayFriend: ""
-    property string suggestionOverlayGameId: ""
-    property string suggestionOverlayGameTitle: ""
-    property string suggestionOverlayCoverUrl: ""
-    property string suggestionOverlaySuggestedAt: ""
-    property string suggestionOverlayConsumedAt: ""
-    property string suggestionOverlayConsumedKey: ""
-    property bool suggestionOverlayPrimed: false
-
-    function suggestionOverlayKey(friendName, gameId, gameTitle, suggestedAt) {
-        return [friendName || "", gameId || "", gameTitle || "", suggestedAt || ""].join("|")
-    }
-
-    function clearSuggestionOverlay() {
-        suggestionOverlayFriend = ""
-        suggestionOverlayGameId = ""
-        suggestionOverlayGameTitle = ""
-        suggestionOverlayCoverUrl = ""
-        suggestionOverlaySuggestedAt = ""
-    }
-
-    function consumeCurrentSuggestion() {
-        suggestionOverlayConsumedAt = suggestionOverlaySuggestedAt
-        suggestionOverlayConsumedKey = suggestionOverlayKey(suggestionOverlayFriend,
-                                                            suggestionOverlayGameId,
-                                                            suggestionOverlayGameTitle,
-                                                            suggestionOverlaySuggestedAt)
-        clearSuggestionOverlay()
-    }
-
-    function updateSuggestionOverlay() {
-        const model = Core.social && Core.social.friends
-        const count = model ? model.count : 0
-        if (!count || count <= 0) {
-            clearSuggestionOverlay()
-            return
-        }
-
-        let chosen = null
-        for (let i = 0; i < count; ++i) {
-            const row = model.get ? model.get(i)
-                                   : (model.friendInfo ? model.friendInfo(i) : null)
-            if (!row)
-                continue
-            const gid = (row.suggestedGameId || "").toString()
-            if (gid.length) {
-                chosen = row
-                break
-            }
-        }
-        if (!chosen) {
-            clearSuggestionOverlay()
-            return
-        }
-
-        const nextSuggestedAt = (chosen.suggestedAt || "").toString()
-        const nextKey = suggestionOverlayKey((chosen.friendId || chosen.publicKey || chosen.nickname || "").toString(),
-                                             (chosen.suggestedGameId || "").toString(),
-                                             (chosen.suggestedGameTitle || "").toString(),
-                                             nextSuggestedAt)
-
-        if (!suggestionOverlayPrimed) {
-            suggestionOverlayPrimed = true
-            // Stale suggestions from a previous session stay silent. Fresh ones
-            // (e.g. friend suggested while you were offline) still show once.
-            if (nextSuggestedAt.length) {
-                const ageMs = Date.now() - Date.parse(nextSuggestedAt)
-                if (Number.isNaN(ageMs) || ageMs > 15 * 60 * 1000) {
-                    suggestionOverlayConsumedAt = nextSuggestedAt
-                    suggestionOverlayConsumedKey = nextKey
-                    clearSuggestionOverlay()
-                    return
-                }
-            }
-        }
-
-        if ((nextSuggestedAt.length && nextSuggestedAt === suggestionOverlayConsumedAt)
-            || (nextKey.length && nextKey === suggestionOverlayConsumedKey)) {
-            // User dismissed this exact suggestion already.
-            return
-        }
-
-        suggestionOverlayFriend = (chosen.nickname || "").toString()
-        suggestionOverlayGameId = (chosen.suggestedGameId || "").toString()
-        suggestionOverlayGameTitle = (chosen.suggestedGameTitle || chosen.suggestedGameId || "").toString()
-        suggestionOverlayCoverUrl = (chosen.suggestedCoverUrl || chosen.currentGameCoverUrl || "").toString()
-        suggestionOverlaySuggestedAt = nextSuggestedAt
-
-        if ((suggestionOverlayGameId || "").length)
-            suggestionDismissTimer.restart()
-    }
-
-    Connections {
-        target: Core.social
-        function onFriendsChanged() { updateSuggestionOverlay() }
-    }
-
-    Connections {
-        target: Core.social && Core.social.friends
-        function onCountChanged() { updateSuggestionOverlay() }
-    }
-
-    Timer {
-        id: suggestionDismissTimer
-        interval: 9000
-        repeat: false
-        onTriggered: {
-            consumeCurrentSuggestion()
-        }
-    }
-
-    SuggestionOverlayCard {
+    FriendSuggestionOverlay {
         id: suggestionOverlay
+        social: Core.social
         z: 3300
         anchors.right: parent.right
         anchors.rightMargin: 20
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        friendName: suggestionOverlayFriend
-        gameId: suggestionOverlayGameId
-        gameTitle: suggestionOverlayGameTitle
-        fallbackCoverUrl: suggestionOverlayCoverUrl
-        onOpenRequested: function (gameId) {
-            suggestionDismissTimer.stop()
-            consumeCurrentSuggestion()
-            root.openGameDetails(gameId, true)
-        }
-        onDismissed: {
-            suggestionDismissTimer.stop()
-            consumeCurrentSuggestion()
-        }
+        onDetailsRequested: function (gameId, fromCatalog) { root.openGameDetails(gameId, fromCatalog) }
     }
 
 }
