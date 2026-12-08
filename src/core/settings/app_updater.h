@@ -22,6 +22,7 @@ class AppUpdater : public QObject
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
     Q_PROPERTY(QString releasePageUrl READ releasePageUrl NOTIFY stateChanged)
+    Q_PROPERTY(QString manualUpdateHint READ manualUpdateHint CONSTANT)
     Q_PROPERTY(bool includePreReleases READ includePreReleases WRITE setIncludePreReleases NOTIFY
                    includePreReleasesChanged)
 
@@ -37,6 +38,8 @@ public:
     QString statusText() const { return m_statusText; }
     QString lastError() const { return m_lastError; }
     QString releasePageUrl() const { return m_releasePageUrl; }
+    /** Empty when Sprout installs updates itself; otherwise what the user does instead. */
+    QString manualUpdateHint() const;
     bool includePreReleases() const { return m_includePreReleases; }
     void setIncludePreReleases(bool enabled);
 

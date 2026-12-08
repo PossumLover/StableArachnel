@@ -338,6 +338,10 @@ if(TARGET Qt6::Test)
     target_link_libraries(cli_launch_tests PRIVATE arachnel_core Qt6::Test)
     arachnel_copy_libtorrent_runtime(cli_launch_tests)
     add_test(NAME cli_launch_tests COMMAND cli_launch_tests)
+    add_executable(app_update_hint_tests tests/app_update_hint_tests.cpp)
+    target_link_libraries(app_update_hint_tests PRIVATE arachnel_core Qt6::Test)
+    arachnel_copy_libtorrent_runtime(app_update_hint_tests)
+    add_test(NAME app_update_hint_tests COMMAND app_update_hint_tests)
 
     add_executable(torrent_shutdown_tests EXCLUDE_FROM_ALL
         tests/torrent_shutdown_tests.cpp

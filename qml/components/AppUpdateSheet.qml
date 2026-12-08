@@ -36,9 +36,14 @@ MD.BottomSheet {
             Layout.fillWidth: true
             Layout.leftMargin: MD.Token.spacing.large
             Layout.rightMargin: MD.Token.spacing.large
-            text: qsTr("Sprout %1 is ready to install. Update now to get the latest fixes and features.")
-                      .arg(root.pendingVersion.length ? root.pendingVersion
-                                                       : (Core.appUpdater ? Core.appUpdater.latestVersion : ""))
+            readonly property string version: root.pendingVersion.length
+                                              ? root.pendingVersion
+                                              : (Core.appUpdater ? Core.appUpdater.latestVersion : "")
+            readonly property string manualHint: Core.appUpdater ? Core.appUpdater.manualUpdateHint : ""
+            text: manualHint.length
+                  ? qsTr("Sprout %1 is available. %2").arg(version).arg(manualHint)
+                  : qsTr("Sprout %1 is ready to install. Update now to get the latest fixes and features.")
+                        .arg(version)
             color: MD.Token.color.on_surface_variant
             typescale: MD.Token.typescale.body_medium
             wrapMode: Text.WordWrap
@@ -86,6 +91,7 @@ MD.BottomSheet {
                 text: Core.appUpdater && Core.appUpdater.downloading
                       ? qsTr("Downloading… %1%").arg(Core.appUpdater.downloadProgress)
                       : qsTr("Update now")
+                visible: !(Core.appUpdater && Core.appUpdater.manualUpdateHint.length)
                 enabled: Core.appUpdater && Core.appUpdater.updateAvailable
                          && !Core.appUpdater.checking
                          && !Core.appUpdater.downloading

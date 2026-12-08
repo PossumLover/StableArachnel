@@ -1,5 +1,7 @@
 #include "app_updater.h"
 
+#include "app_update_hint.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -140,6 +142,19 @@ AppUpdater::AppUpdater(QObject* parent)
 QString AppUpdater::currentVersion() const
 {
     return normalizeVersion(QCoreApplication::applicationVersion());
+}
+
+QString AppUpdater::manualUpdateHint() const
+{
+#if defined(Q_OS_WIN)
+    return {};
+#elif defined(Q_OS_LINUX)
+    return linuxManualUpdateHint(qEnvironmentVariable("APPIMAGE"),
+                                 !replaceableAppImagePath().isEmpty());
+#else
+    return QCoreApplication::translate(
+        "Core", "Download the latest version for your platform from the release page.");
+#endif
 }
 
 void AppUpdater::setIncludePreReleases(bool enabled)
@@ -423,6 +438,10 @@ void AppUpdater::handleReleaseObject(const QJsonObject& release, bool notifyIfUp
         } else {
             setStatusText(QCoreApplication::translate("Core", "Sprout %1 is available").arg(tag));
         }
+        // Without an in-app install, say what to do instead.
+        const QString hint = manualUpdateHint();
+        if (!hint.isEmpty())
+            setStatusText(m_statusText + QStringLiteral(". ") + hint);
     } else if (cmp >= 0) {
         setStatusText(QCoreApplication::translate("Core", "Sprout is up to date (%1)")
                           .arg(currentVersion()));
@@ -454,10 +473,14 @@ void AppUpdater::downloadAndInstall()
         startAppImageDownload(QUrl(m_downloadUrl), appImage);
         return;
     }
+    // A source build updates from its checkout: the release page has nothing for it.
+    if (qEnvironmentVariable("APPIMAGE").isEmpty()) {
+        setStatusText(manualUpdateHint());
+        return;
+    }
 #endif
     openReleasePage();
-    setStatusText(QCoreApplication::translate(
-        "Core", "Open the release page to download the latest package for your platform"));
+    setStatusText(manualUpdateHint());
 #endif
 }
 

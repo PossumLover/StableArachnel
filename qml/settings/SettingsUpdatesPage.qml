@@ -82,6 +82,7 @@ Flickable {
                             icon.name: MD.Token.icon.download
                             mdState.type: MD.Enum.BtFilled
                             visible: Core.appUpdater.updateAvailable
+                                     && !Core.appUpdater.manualUpdateHint.length
                             enabled: !Core.appUpdater.checking && !Core.appUpdater.downloading
                             onClicked: Core.appUpdater.downloadAndInstall()
                         }

@@ -44,6 +44,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/util/file_utils.cpp
     src/core/util/process_memory.cpp
     src/core/util/cli_common.cpp
+    src/core/settings/app_update_hint.cpp
     src/core/library/library_store.cpp
     src/core/library/achievement_files.cpp
     src/core/library/achievement_service.cpp
