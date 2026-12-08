@@ -21,6 +21,7 @@ struct FakeSprout
     QVector<cli_install::CatalogRow> rows;
     QHash<QString, cli_install::CatalogRow> deepRows;
     QSet<QString> installed;
+    QHash<QString, QStringList> installedDlc;
     QHash<QString, QString> activeJobs;
     QHash<QString, QVector<cli_install::Offer>> offers;
     QHash<QString, std::optional<QVector<cli_install::Addon>>> addonLists;
@@ -30,6 +31,7 @@ struct FakeSprout
     QStringList openedPages;
     QList<QPair<QString, QString>> started;
     QList<QStringList> startedDlc;
+    QList<QPair<QString, QStringList>> addedDlc;
     QString nextJobId = QStringLiteral("job-1");
 
     cli_install::Hooks hooks()
@@ -52,6 +54,11 @@ struct FakeSprout
             return addonLists.contains(id) ? addonLists.value(id)
                                            : std::optional<QVector<cli_install::Addon>>(
                                                  QVector<cli_install::Addon>{});
+        };
+        h.installedDlc = [this](const QString& id) { return installedDlc.value(id); };
+        h.addDlc = [this](const QString& id, const QStringList& dlc) {
+            addedDlc.append({id, dlc});
+            return nextJobId;
         };
         h.blockingChoice = [this]() { return blockingChoice; };
         h.openGamePage = [this](const QString& id) { openedPages.append(id); };
@@ -92,6 +99,12 @@ private slots:
     void reportsNoMatch();
     void reportsBusyWhileCatalogLoads();
     void reportsAlreadyInstalled();
+    void installedGameListsItsDlc();
+    void addsDlcToInstalledGame_data();
+    void addsDlcToInstalledGame();
+    void installedGameAlreadyHasDlc();
+    void installedGameRejectsUnknownDlc();
+    void installedGameWaitsForDlcList();
     void reportsRunningDownload();
     void asksForSourceWhenSeveralOffers();
     void installsFromChosenSource();
@@ -251,6 +264,95 @@ void CliInstallTests::reportsAlreadyInstalled()
     QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("installed"));
     QCOMPARE(result.value(QStringLiteral("entryId")).toString(), QStringLiteral("p1"));
     QVERIFY(sprout.started.isEmpty());
+}
+
+void CliInstallTests::installedGameListsItsDlc()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    sprout.installedDlc.insert(QStringLiteral("g"), {QStringLiteral("steam-12")});
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("installed"));
+    const QJsonArray addons = result.value(QStringLiteral("addons")).toArray();
+    QCOMPARE(addons.size(), 2);
+    QCOMPARE(addons.at(0).toObject().value(QStringLiteral("installed")).toBool(), false);
+    QCOMPARE(addons.at(1).toObject().value(QStringLiteral("installed")).toBool(), true);
+    QVERIFY(sprout.addedDlc.isEmpty());
+}
+
+void CliInstallTests::addsDlcToInstalledGame_data()
+{
+    QTest::addColumn<QString>("dlc");
+    QTest::addColumn<QStringList>("added");
+    QTest::newRow("all skips what is there") << QStringLiteral("all") << QStringList{"steam-11"};
+    QTest::newRow("one id") << QStringLiteral("steam-11") << QStringList{"steam-11"};
+    QTest::newRow("installed one listed too") << QStringLiteral("steam-12,steam-11")
+                                              << QStringList{"steam-11"};
+}
+
+void CliInstallTests::addsDlcToInstalledGame()
+{
+    QFETCH(QString, dlc);
+    QFETCH(QStringList, added);
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    sprout.installedDlc.insert(QStringLiteral("g"), {QStringLiteral("steam-12")});
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}, dlc}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("started"));
+    QCOMPARE(result.value(QStringLiteral("jobId")).toString(), QStringLiteral("job-1"));
+    QStringList reported;
+    for (const QJsonValue& id : result.value(QStringLiteral("dlc")).toArray())
+        reported.append(id.toString());
+    QCOMPARE(reported, added);
+    QCOMPARE(sprout.addedDlc.size(), 1);
+    QCOMPARE(sprout.addedDlc.first().first, QStringLiteral("g"));
+    QCOMPARE(sprout.addedDlc.first().second, added);
+    // Adding DLC never reinstalls the base game through the fresh-install path.
+    QVERIFY(sprout.started.isEmpty());
+}
+
+void CliInstallTests::installedGameAlreadyHasDlc()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    sprout.installedDlc.insert(QStringLiteral("g"), {QStringLiteral("steam-11"), QStringLiteral("steam-12")});
+    for (const QString& dlc : {QStringLiteral("all"), QStringLiteral("steam-11"), QStringLiteral("none")}) {
+        const QJsonObject result = cli_install::run({QStringLiteral("g"), {}, dlc}, sprout.hooks());
+        QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("installed"));
+    }
+    QVERIFY(sprout.addedDlc.isEmpty());
+}
+
+void CliInstallTests::installedGameRejectsUnknownDlc()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    const QJsonObject result =
+        cli_install::run({QStringLiteral("g"), {}, QStringLiteral("steam-99")}, sprout.hooks());
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("addons"));
+    QVERIFY(sprout.addedDlc.isEmpty());
+}
+
+void CliInstallTests::installedGameWaitsForDlcList()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), std::nullopt);
+    const QJsonObject result =
+        cli_install::run({QStringLiteral("g"), {}, QStringLiteral("all")}, sprout.hooks());
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("busy"));
+    QVERIFY(sprout.addedDlc.isEmpty());
 }
 
 void CliInstallTests::reportsRunningDownload()

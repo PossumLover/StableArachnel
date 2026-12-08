@@ -35,7 +35,7 @@ Catalog ids for Steam games are `steam-<appid>`.
 | `sources` | 3 | Several install sources, or `--source` named none of them. Run again with a `sourceId` from `sources[]`. |
 | `addons` | 3 | The game has DLC and no `--dlc` was given, or `--dlc` named ids it doesn't have. `addons[]` holds `{id, title}`; run again with `--dlc all`, `--dlc none`, or `--dlc <id,id>`. |
 | `not_found` | 4 | Nothing in the catalog matches. |
-| `installed` | 5 | Already installed. |
+| `installed` | 5 | Already installed (with the DLC `--dlc` asked for). `addons[]` lists its DLC as `{id, title, installed}`. |
 | `downloading` | 6 | Already downloading; `jobId`. |
 | `needs_choice` | 7 | Only the UI can settle it (`reason`: `library` = several game libraries, `proton` = Proton-GE missing). Sprout opened the game's page; the user finishes there. |
 | `busy` | 8 | The catalog or the game's DLC list is still loading. Retry in a few seconds. |
@@ -44,6 +44,11 @@ Catalog ids for Steam games are `steam-<appid>`.
 
 `--dlc` is checked against the game's own DLC list, so `--dlc all` on a game without DLC
 simply installs the game. A game with DLC is never installed without an answer to `--dlc`.
+
+On an installed game, `--dlc` adds the DLC it does not have yet and answers `started` with
+`dlc[]` listing only what is added. A source that owns its downloads (steamidra) gets them
+through an update of the game carrying its installed DLC plus the new ones, so a newer build
+of the game comes along if there is one; other sources download each DLC on its own.
 
 ## `--launch`
 

@@ -116,6 +116,72 @@ DlcChoice chooseDlc(const QString& choice, const QVector<Addon>& addons)
     return chosen;
 }
 
+/** An installed game: list its DLC, or add the DLC `--dlc` names that it lacks. */
+QJsonObject installedGame(const CatalogRow& game, const QString& requestedDlc, const Hooks& hooks)
+{
+    const QString alreadyMessage = QStringLiteral("%1 is already installed.").arg(game.title);
+    const std::optional<QVector<Addon>> addons = hooks.addons(game.id);
+    if (requestedDlc.trimmed().isEmpty()) {
+        QJsonObject result = answerFor(QStringLiteral("installed"), alreadyMessage, game);
+        if (addons && !addons->isEmpty()) {
+            const QStringList have = hooks.installedDlc(game.id);
+            QJsonArray list;
+            for (const Addon& addon : *addons) {
+                QJsonObject item;
+                item.insert(QStringLiteral("id"), addon.id);
+                item.insert(QStringLiteral("title"), addon.title);
+                item.insert(QStringLiteral("installed"), have.contains(addon.id));
+                list.append(item);
+            }
+            result.insert(QStringLiteral("addons"), list);
+            result.insert(QStringLiteral("message"),
+                          QStringLiteral("%1 is already installed. Add DLC with --dlc <id,id>.")
+                              .arg(game.title));
+        }
+        return result;
+    }
+    if (!addons) {
+        return answerFor(QStringLiteral("busy"),
+                         QStringLiteral("Sprout is still loading the DLC list for %1. Run the "
+                                        "same command again in a few seconds.")
+                             .arg(game.title),
+                         game);
+    }
+    const DlcChoice dlc = chooseDlc(requestedDlc, *addons);
+    if (!dlc.unknown.isEmpty()) {
+        return addonsAnswer(QStringLiteral("%1 has no DLC %2. Pick ids from addons.")
+                                .arg(game.title, dlc.unknown.join(QStringLiteral(", "))),
+                            game, *addons);
+    }
+    const QStringList have = hooks.installedDlc(game.id);
+    QStringList missing;
+    for (const QString& id : dlc.ids) {
+        if (!have.contains(id))
+            missing.append(id);
+    }
+    if (missing.isEmpty()) {
+        return answerFor(QStringLiteral("installed"),
+                         QStringLiteral("%1 is already installed with that DLC.").arg(game.title),
+                         game);
+    }
+    const QString jobId = hooks.addDlc(game.id, missing);
+    if (jobId.isEmpty()) {
+        return answerFor(QStringLiteral("error"),
+                         QStringLiteral("Sprout could not start the DLC download for %1. Its "
+                                        "notice in Sprout says why.")
+                             .arg(game.title),
+                         game);
+    }
+    QJsonObject result = answerFor(QStringLiteral("started"),
+                                   QStringLiteral("Adding %1 DLC to %2.")
+                                       .arg(missing.size())
+                                       .arg(game.title),
+                                   game);
+    result.insert(QStringLiteral("jobId"), jobId);
+    result.insert(QStringLiteral("dlc"), QJsonArray::fromStringList(missing));
+    return result;
+}
+
 struct Lookup
 {
     std::optional<CatalogRow> game;
@@ -342,10 +408,8 @@ QJsonObject run(const Request& request, const Hooks& hooks)
         result.insert(QStringLiteral("jobId"), runningJob);
         return result;
     }
-    if (hooks.isInstalled(game.id)) {
-        return answerFor(QStringLiteral("installed"),
-                         QStringLiteral("%1 is already installed.").arg(game.title), game);
-    }
+    if (hooks.isInstalled(game.id))
+        return installedGame(game, request.dlc, hooks);
     return install(game, request.sourceId, request.dlc, hooks);
 }
 

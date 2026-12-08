@@ -70,6 +70,10 @@ struct Hooks
     std::function<QVector<Offer>(const QString& entryId)> offers;
     /** DLC the user would be asked to pick from; nullopt while the list still loads. */
     std::function<std::optional<QVector<Addon>>(const QString& entryId)> addons;
+    /** DLC ids an installed game already has. */
+    std::function<QStringList(const QString& entryId)> installedDlc;
+    /** Adds DLC to an installed game; returns the job id, empty on failure. */
+    std::function<QString(const QString& entryId, const QStringList& dlcIds)> addDlc;
     /** A dialog the UI would show before any install: "library", "proton", or empty. */
     std::function<QString()> blockingChoice;
     std::function<void(const QString& entryId)> openGamePage;
@@ -85,8 +89,11 @@ struct Hooks
 /**
  * Resolve the request and start the install. The answer always has `status` and `message`:
  * started (jobId, dlc[]), matches (matches[]), sources (sources[]), addons (addons[]),
- * not_found, installed, downloading (jobId), needs_choice (reason; the game's page was
- * opened), busy (try again), usage, error.
+ * not_found, installed (addons[] with an `installed` flag), downloading (jobId),
+ * needs_choice (reason; the game's page was opened), busy (try again), usage, error.
+ *
+ * For an installed game, `--dlc` adds the DLC it does not have yet (`started`, dlc[] lists
+ * only what is added); `installed` when it already has everything asked for.
  */
 QJsonObject run(const Request& request, const Hooks& hooks);
 

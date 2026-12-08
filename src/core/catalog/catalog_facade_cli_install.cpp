@@ -69,6 +69,46 @@ QString CoreController::answerCliInstall(const QString& payload)
         }
         return addons;
     };
+    hooks.installedDlc = [this](const QString& id) {
+        const LibraryGame* game = m_libraryStore.gameById(id);
+        return game ? installedAddonIds(*game) : QStringList();
+    };
+    // Adding DLC to an installed game. A plugin that owns its downloads gets the DLC with
+    // an update carrying what is installed plus the new ids, as startOwnedUpdate() does;
+    // other sources download each DLC on its own, as installCatalogAddon() does.
+    hooks.addDlc = [this](const QString& id, const QStringList& dlcIds) {
+        const LibraryGame* game = m_libraryStore.gameById(id);
+        const std::optional<CatalogEntry> entry = resolveCatalogEntry(id);
+        if (!game || !entry) {
+            showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(id));
+            return QString();
+        }
+        if (m_pluginHost && m_pluginHost->pluginOwnsDownload(entry->sourceId)) {
+            QVariantList addonIds;
+            for (const QString& have : installedAddonIds(*game))
+                addonIds.append(have);
+            for (const QString& add : dlcIds) {
+                if (!addonIds.contains(add))
+                    addonIds.append(add);
+            }
+            const QString libraryId =
+                game->libraryId.isEmpty() ? m_settings.defaultLibraryId() : game->libraryId;
+            return installResolvedCatalogEntry(*entry, libraryId, addonIds,
+                                               QStringLiteral("update"));
+        }
+        QString lastJob;
+        for (const QString& add : dlcIds) {
+            const CatalogComponent* addon = findCatalogAddon(*entry, add);
+            if (!addon)
+                continue;
+            const QString job = m_jobOrchestrator->startAddonDownload(*entry, *addon);
+            if (!job.isEmpty())
+                lastJob = job;
+        }
+        if (lastJob.isEmpty())
+            showNotice(QCoreApplication::translate("Core", "Could not start add-on download"));
+        return lastJob;
+    };
     hooks.blockingChoice = [this]() {
         if (!protonReady())
             return QStringLiteral("proton");
