@@ -148,6 +148,10 @@ signals:
 private:
     struct PluginLoad;
 
+    bool validateBundle(const QString& bundleRoot, QString& id);
+    bool replacePluginFiles(const QString& id, const QString& targetRoot,
+                            const QString& stagingRoot, const QString& backupRoot);
+    bool loadInstalledBundle(const QString& id, const QString& targetRoot, const QString& backupRoot);
     bool loadPluginDir(const QString& dirPath);
     void setLoadRejectReason(const QString& reason);
     /** Load one plugin id from disk search roots (no unloadAll). */

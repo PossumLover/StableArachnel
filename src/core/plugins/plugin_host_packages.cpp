@@ -133,38 +133,8 @@ bool PluginHost::findPluginBundleRoot(const QString& extractedDir, QString* bund
     return false;
 }
 
-bool PluginHost::installFromArach(const QString& archivePath)
+bool PluginHost::validateBundle(const QString& bundleRoot, QString& id)
 {
-    m_lastError.clear();
-
-    QFileInfo archiveInfo(archivePath);
-    if (!archiveInfo.exists() || !archiveInfo.isFile()) {
-        m_lastError = QCoreApplication::translate("Core", "File not found: %1").arg(archivePath);
-        return false;
-    }
-    if (archiveInfo.suffix().compare(QStringLiteral("arach"), Qt::CaseInsensitive) != 0) {
-        m_lastError = QCoreApplication::translate("Core", "Only .arach packages are supported");
-        return false;
-    }
-
-    QTemporaryDir tempDir;
-    if (!tempDir.isValid()) {
-        m_lastError = QCoreApplication::translate("Core", "Failed to create temporary folder");
-        return false;
-    }
-
-    QString extractError;
-    if (!extractArachArchive(archiveInfo.absoluteFilePath(), tempDir.path(), &extractError)) {
-        m_lastError = extractError;
-        return false;
-    }
-
-    QString bundleRoot;
-    if (!findPluginBundleRoot(tempDir.path(), &bundleRoot)) {
-        m_lastError = QCoreApplication::translate("Core", "Archive has no plugin.json");
-        return false;
-    }
-
     QFile manifestFile(bundleRoot + QStringLiteral("/plugin.json"));
     if (!manifestFile.open(QIODevice::ReadOnly)) {
         m_lastError = QCoreApplication::translate("Core", "Failed to read plugin.json");
@@ -172,22 +142,20 @@ bool PluginHost::installFromArach(const QString& archivePath)
     }
 
     const QJsonObject manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
-    const QString id = manifest.value(QStringLiteral("id")).toString();
+    id = manifest.value(QStringLiteral("id")).toString();
     const QString libraryBase = manifest.value(QStringLiteral("library")).toString();
     // The id becomes a folder name under the plugins directory, and that folder (plus
-    // its .staging/.bak siblings) is deleted and replaced below: "../x" would reach
-    // outside it.
+    // its .staging/.bak siblings) is deleted and replaced: "../x" would reach outside it.
     static const QRegularExpression kPluginId(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
     if (id.isEmpty() || libraryBase.isEmpty() || !kPluginId.match(id).hasMatch()
         || id.contains(QStringLiteral(".."))) {
         m_lastError = QCoreApplication::translate("Core", "Invalid plugin.json");
         return false;
     }
-
-    // This plugin's own workers still hold ISourcePlugin* into the library, and
-    // an owned download runs for as long as the download does. Waiting on them
-    // would block the GUI thread for minutes or hours, so say so instead - and say
-    // it before copying the bundle or touching the previous backup.
+    // This plugin's own workers still hold ISourcePlugin* into the library, and an owned
+    // download runs for as long as the download does. Waiting on them would block the GUI
+    // thread for minutes or hours, so say so instead - before copying the bundle or
+    // touching the previous backup.
     if (hasInFlightPluginWorkers(id)) {
         m_lastError = QCoreApplication::translate(
             "Core",
@@ -202,96 +170,69 @@ bool PluginHost::installFromArach(const QString& archivePath)
             platformLibraryName(libraryBase));
         return false;
     }
+    return true;
+}
 
-    const QString pluginsRoot = writablePluginsDir();
-    if (pluginsRoot.isEmpty()) {
-        m_lastError = QCoreApplication::translate("Core", "Failed to create plugin folder");
-        return false;
+static bool copyBundleToStaging(const QString& srcRoot, const QString& dstRoot, QString& error)
+{
+    QDir bundleDir(srcRoot);
+    const QStringList files = bundleDir.entryList(QDir::Files);
+    for (const QString& fileName : files) {
+        if (!QFile::copy(bundleDir.absoluteFilePath(fileName),
+                         dstRoot + QLatin1Char('/') + fileName)) {
+            error = QCoreApplication::translate("Core", "Failed to copy %1").arg(fileName);
+            return false;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     }
 
-    const QString targetRoot = pluginsRoot + QLatin1Char('/') + id;
-    const QString stagingRoot = targetRoot + QStringLiteral(".staging");
-    const QString backupRoot = targetRoot + QStringLiteral(".bak");
-
-    // Build into staging first so a failed install never deletes the working plugin.
-    removePathRecursive(stagingRoot);
-    removePathRecursive(backupRoot);
-    if (!QDir().mkpath(stagingRoot)) {
-        m_lastError = QCoreApplication::translate("Core", "Failed to create plugin folder");
-        return false;
-    }
-
-    auto copyTree = [](const QString& srcRoot, const QString& dstRoot, QString* errorOut) -> bool {
-        QDir bundleDir(srcRoot);
-        const QStringList files = bundleDir.entryList(QDir::Files);
-        for (const QString& fileName : files) {
-            if (!QFile::copy(bundleDir.absoluteFilePath(fileName),
-                             dstRoot + QLatin1Char('/') + fileName)) {
-                if (errorOut)
-                    *errorOut = QCoreApplication::translate("Core", "Failed to copy %1").arg(fileName);
+    const QStringList subdirs = bundleDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& subdir : subdirs) {
+        const QString srcSubdir = bundleDir.absoluteFilePath(subdir);
+        const QString dstSubdir = dstRoot + QLatin1Char('/') + subdir;
+        QDirIterator it(srcSubdir, QDir::Files, QDirIterator::Subdirectories);
+        int copied = 0;
+        while (it.hasNext()) {
+            it.next();
+            const QString relativePath = QDir(srcSubdir).relativeFilePath(it.filePath());
+            const QString destination = dstSubdir + QLatin1Char('/') + relativePath;
+            if (!QDir().mkpath(QFileInfo(destination).path())) {
+                error = QCoreApplication::translate("Core", "Failed to create plugin folder");
                 return false;
             }
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        }
-
-        const QStringList subdirs = bundleDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const QString& subdir : subdirs) {
-            const QString srcSubdir = bundleDir.absoluteFilePath(subdir);
-            const QString dstSubdir = dstRoot + QLatin1Char('/') + subdir;
-            QDirIterator it(srcSubdir, QDir::Files, QDirIterator::Subdirectories);
-            int copied = 0;
-            while (it.hasNext()) {
-                it.next();
-                const QString relativePath = QDir(srcSubdir).relativeFilePath(it.filePath());
-                const QString destination = dstSubdir + QLatin1Char('/') + relativePath;
-                if (!QDir().mkpath(QFileInfo(destination).path())) {
-                    if (errorOut)
-                        *errorOut =
-                            QCoreApplication::translate("Core", "Failed to create plugin folder");
-                    return false;
-                }
-                if (!QFile::copy(it.filePath(), destination)) {
-                    if (errorOut)
-                        *errorOut =
-                            QCoreApplication::translate("Core", "Failed to copy %1").arg(relativePath);
-                    return false;
-                }
-                if ((++copied % 8) == 0)
-                    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            if (!QFile::copy(it.filePath(), destination)) {
+                error = QCoreApplication::translate("Core", "Failed to copy %1").arg(relativePath);
+                return false;
             }
+            if ((++copied % 8) == 0)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         }
-        return true;
-    };
-
-    QString copyError;
-    if (!copyTree(bundleRoot, stagingRoot, &copyError)) {
-        m_lastError = copyError;
-        removePathRecursive(stagingRoot);
-        return false;
     }
+    return true;
+}
 
-
+bool PluginHost::replacePluginFiles(const QString& id, const QString& targetRoot,
+                                    const QString& stagingRoot, const QString& backupRoot)
+{
+    QString copyError;
     // Unlock only this plugin's library before replacing files (do not tear down
     // every other source - that destroyed FreeTP's catalog and crashed on Linux).
     if (m_beforeUnload)
         m_beforeUnload(id);
     unloadPlugin(id);
 
-    if (QDir(targetRoot).exists()) {
-        if (!QDir().rename(targetRoot, backupRoot)) {
-            // Fallback when rename across volumes / locks fails.
-            if (!copyPathRecursive(targetRoot, backupRoot, &copyError)
-                || !removePathRecursive(targetRoot, &copyError)) {
-                m_lastError = QCoreApplication::translate("Core", "Failed to replace existing plugin");
-                if (!copyError.isEmpty())
-                    m_lastError += QStringLiteral(": ") + copyError;
-                removePathRecursive(stagingRoot);
-                if (!loadPluginById(id))
-                    logDiagnostic(QStringLiteral("Plugin restore after failed replace: %1 not loaded")
-                                      .arg(id));
-                emit pluginsChanged();
-                return false;
-            }
+    if (QDir(targetRoot).exists() && !QDir().rename(targetRoot, backupRoot)) {
+        // Fallback when rename across volumes / locks fails.
+        if (!copyPathRecursive(targetRoot, backupRoot, &copyError)
+            || !removePathRecursive(targetRoot, &copyError)) {
+            m_lastError = QCoreApplication::translate("Core", "Failed to replace existing plugin");
+            if (!copyError.isEmpty())
+                m_lastError += QStringLiteral(": ") + copyError;
+            removePathRecursive(stagingRoot);
+            if (!loadPluginById(id))
+                logDiagnostic(QStringLiteral("Plugin restore after failed replace: %1 not loaded")
+                                  .arg(id));
+            return false;
         }
     }
 
@@ -306,12 +247,15 @@ bool PluginHost::installFromArach(const QString& archivePath)
             if (!loadPluginById(id))
                 logDiagnostic(QStringLiteral("Plugin restore after failed install: %1 not loaded")
                                   .arg(id));
-            emit pluginsChanged();
             return false;
         }
         removePathRecursive(stagingRoot);
     }
+    return true;
+}
 
+bool PluginHost::loadInstalledBundle(const QString& id, const QString& targetRoot, const QString& backupRoot)
+{
     // Only reload this plugin - full scan() would unloadAll() and tear down every other
     // source (FreeTP CatalogEntry dtor / UAF; issues #25-27, #29).
     if (!loadPluginDir(targetRoot)) {
@@ -336,13 +280,103 @@ bool PluginHost::installFromArach(const QString& archivePath)
                                       .arg(id));
             }
         }
-        emit pluginsChanged();
         return false;
     }
 
     removePathRecursive(backupRoot);
-    emit pluginsChanged();
     return true;
+}
+
+bool PluginHost::installFromArach(const QString& archivePath)
+{
+    m_lastError.clear();
+
+    QFileInfo archiveInfo(archivePath);
+    if (!archiveInfo.exists() || !archiveInfo.isFile()) {
+        m_lastError = QCoreApplication::translate("Core", "File not found: %1").arg(archivePath);
+        return false;
+    }
+    if (archiveInfo.suffix().compare(QStringLiteral("arach"), Qt::CaseInsensitive) != 0) {
+        m_lastError = QCoreApplication::translate("Core", "Only .arach packages are supported");
+        return false;
+    }
+
+    QTemporaryDir tempDir;
+    if (!tempDir.isValid()) {
+        m_lastError = QCoreApplication::translate("Core", "Failed to create temporary folder");
+        return false;
+    }
+
+    if (!extractArachArchive(archiveInfo.absoluteFilePath(), tempDir.path(), &m_lastError))
+        return false;
+
+    QString bundleRoot;
+    if (!findPluginBundleRoot(tempDir.path(), &bundleRoot)) {
+        m_lastError = QCoreApplication::translate("Core", "Archive has no plugin.json");
+        return false;
+    }
+
+    QString id;
+    if (!validateBundle(bundleRoot, id))
+        return false;
+
+    const QString pluginsRoot = writablePluginsDir();
+    if (pluginsRoot.isEmpty()) {
+        m_lastError = QCoreApplication::translate("Core", "Failed to create plugin folder");
+        return false;
+    }
+
+    const QString targetRoot = pluginsRoot + QLatin1Char('/') + id;
+    const QString stagingRoot = targetRoot + QStringLiteral(".staging");
+    const QString backupRoot = targetRoot + QStringLiteral(".bak");
+
+    // Build into staging first so a failed install never deletes the working plugin.
+    removePathRecursive(stagingRoot);
+    removePathRecursive(backupRoot);
+    if (!QDir().mkpath(stagingRoot)) {
+        m_lastError = QCoreApplication::translate("Core", "Failed to create plugin folder");
+        return false;
+    }
+
+    if (!copyBundleToStaging(bundleRoot, stagingRoot, m_lastError)) {
+        removePathRecursive(stagingRoot);
+        return false;
+    }
+
+    const bool installed = replacePluginFiles(id, targetRoot, stagingRoot, backupRoot)
+        && loadInstalledBundle(id, targetRoot, backupRoot);
+    emit pluginsChanged();
+    return installed;
+}
+
+static bool removePluginDirectory(const QString& path, QString& error)
+{
+    if (!QDir(path).exists())
+        return true;
+    // A few retries: Windows can keep the handle briefly after FreeLibrary.
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        if (attempt > 0) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+#if defined(Q_OS_WIN)
+            Sleep(100u * static_cast<DWORD>(attempt));
+#else
+            QThread::msleep(100u * static_cast<unsigned>(attempt));
+#endif
+        }
+        QString err;
+        if (removePathRecursive(path, &err))
+            return true;
+        error = err;
+    }
+    // Last resort: rename out of the way so a fresh install can proceed.
+    const QString tombstone =
+        path + QStringLiteral(".deleted-")
+        + QString::number(QDateTime::currentMSecsSinceEpoch());
+    if (QDir().rename(path, tombstone)) {
+        removePathRecursive(tombstone); // best-effort; ignore failure
+        return true;
+    }
+    return false;
 }
 
 bool PluginHost::uninstallPlugin(const QString& pluginId)
@@ -376,43 +410,13 @@ bool PluginHost::uninstallPlugin(const QString& pluginId)
     if (!roots.contains(writablePluginsDir(), Qt::CaseInsensitive))
         roots.prepend(writablePluginsDir());
 
-    auto tryRemoveDir = [](const QString& path, QString* errorOut) -> bool {
-        if (!QDir(path).exists())
-            return true;
-        // A few retries: Windows can keep the handle briefly after FreeLibrary.
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            if (attempt > 0) {
-                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-#if defined(Q_OS_WIN)
-                Sleep(100u * static_cast<DWORD>(attempt));
-#else
-                QThread::msleep(100u * static_cast<unsigned>(attempt));
-#endif
-            }
-            QString err;
-            if (removePathRecursive(path, &err))
-                return true;
-            if (errorOut)
-                *errorOut = err;
-        }
-        // Last resort: rename out of the way so a fresh install can proceed.
-        const QString tombstone =
-            path + QStringLiteral(".deleted-")
-            + QString::number(QDateTime::currentMSecsSinceEpoch());
-        if (QDir().rename(path, tombstone)) {
-            removePathRecursive(tombstone); // best-effort; ignore failure
-            return true;
-        }
-        return false;
-    };
-
     for (const QString& root : roots) {
         const QString pluginPath = root + QLatin1Char('/') + id;
         QDir dir(pluginPath);
         if (!dir.exists())
             continue;
         QString err;
-        if (!tryRemoveDir(pluginPath, &err)) {
+        if (!removePluginDirectory(pluginPath, err)) {
             m_lastError = QCoreApplication::translate("Core", "Could not delete plugin files");
             if (!err.isEmpty())
                 m_lastError += QStringLiteral(": ") + err;

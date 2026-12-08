@@ -202,6 +202,35 @@ private:
 
 extern "C" {
 
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_source_ext_version()
+{
+    return qEnvironmentVariableIsSet("SPROUT_TEST_DESCRIPTOR") ? ARACHNEL_PLUGIN_SOURCE_EXT_VERSION : 0;
+}
+
+static int returnJson(const QByteArray& json, char** out, size_t* len)
+{
+    *len = static_cast<size_t>(json.size());
+    *out = static_cast<char*>(std::malloc(*len + 1));
+    std::memcpy(*out, json.constData(), *len + 1);
+    return 0;
+}
+
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_catalog_source(ISourcePlugin*, char** out, size_t* len)
+{
+    return returnJson(qgetenv("SPROUT_TEST_DESCRIPTOR"), out, len);
+}
+
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_normalize_rows(ISourcePlugin*, const char* rows,
+                                                         size_t size, char** out, size_t* len)
+{
+    return returnJson("{\"supersedes\":[\"old\"],\"entries\":" + QByteArray(rows, size) + '}', out, len);
+}
+
+ARACHNEL_PLUGIN_EXPORT void arachnel_plugin_source_free(char* p)
+{
+    std::free(p);
+}
+
 ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_api_version()
 {
     return ARACHNEL_PLUGIN_API_VERSION;

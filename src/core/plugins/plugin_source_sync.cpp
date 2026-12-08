@@ -146,38 +146,36 @@ FetchStatus fetchToFile(const SourceDescriptor& d, const QByteArray& etag, const
     return FetchStatus::Ok;
 }
 
+qsizetype previewArrayStart(const QByteArray& prefix, const QByteArrayList& rowsKeys)
+{
+    const char* p = prefix.constData();
+    const qsizetype n = prefix.size();
+    const qsizetype first = skipSpace(p, n, 0);
+    if (first == n || p[first] == '[')
+        return first;
+    for (const QByteArray& key : rowsKeys) {
+        const QByteArray needle = '"' + key + '"';
+        for (qsizetype k = prefix.indexOf(needle); k >= 0; k = prefix.indexOf(needle, k + 1)) {
+            const qsizetype colon = skipSpace(p, n, k + needle.size());
+            if (colon == n || p[colon] != ':')
+                continue;
+            const qsizetype array = skipSpace(p, n, colon + 1);
+            if (array < n && p[array] == '[')
+                return array;
+        }
+    }
+    return n;
+}
+
 // Rows of the feed's array that are complete inside `prefix` (the start of the download).
 QByteArray previewRowsJson(const QByteArray& prefix, const QByteArrayList& rowsKeys)
 {
     const char* p = prefix.constData();
     const qsizetype n = prefix.size();
-    qsizetype i = skipSpace(p, n, 0);
-    if (i >= n)
+    qsizetype i = previewArrayStart(prefix, rowsKeys);
+    if (i == n)
         return {};
-    if (p[i] != '[') {
-        qsizetype at = -1;
-        for (const QByteArray& key : rowsKeys) {
-            const QByteArray needle = '"' + key + '"';
-            qsizetype k = prefix.indexOf(needle);
-            while (k >= 0) {
-                qsizetype j = skipSpace(p, n, k + needle.size());
-                if (j < n && p[j] == ':') {
-                    j = skipSpace(p, n, j + 1);
-                    if (j < n && p[j] == '[') {
-                        at = j;
-                        break;
-                    }
-                }
-                k = prefix.indexOf(needle, k + 1);
-            }
-            if (at >= 0)
-                break;
-        }
-        if (at < 0)
-            return {};
-        i = at;
-    }
-    ++i; // past '['
+    ++i;
 
     QByteArray rows("[");
     qsizetype count = 0;
@@ -211,12 +209,6 @@ QByteArray keySuffix(const QString& pluginVersion)
     return '|' + pluginVersion.toUtf8() + "|x" + QByteArray::number(ARACHNEL_PLUGIN_SOURCE_EXT_VERSION);
 }
 
-QByteArray keyPrefix(const QByteArray& key)
-{
-    const qsizetype bar = key.indexOf('|');
-    return bar < 0 ? key : key.left(bar);
-}
-
 QString pluginVersionOf(const PluginHost& host, const QString& id)
 {
     for (const SourcePluginInfo& info : host.pluginInfos()) {
@@ -224,6 +216,239 @@ QString pluginVersionOf(const PluginHost& host, const QString& id)
             return info.pluginVersion;
     }
     return {};
+}
+
+QMutex* mutexForSource(const QString& sourceId)
+{
+    // One sync per source at a time. The first load and a background revalidation can
+    // overlap; on Windows the one still mapping <source>.src blocked the other from
+    // replacing it, and both downloaded into the same .tmp: 58 "cannot store downloaded
+    // catalog" fallbacks in a week of run.log. The second caller now waits, then finds
+    // the feed fresh and returns from the cache.
+    static QMutex registryMutex;
+    static QHash<QString, QMutex*> sourceMutexes; // one per source id, never freed
+    QMutexLocker registryLock(&registryMutex);
+    QMutex*& slot = sourceMutexes[sourceId];
+    if (!slot)
+        slot = new QMutex;
+    return slot;
+}
+
+struct RawFeed {
+    QString path;
+    QByteArray storedKey;
+    QByteArray etag;
+    qint64 savedAtMs = 0;
+    bool available = false;
+};
+
+RawFeed cachedRawFeed(const QString& sourceId)
+{
+    RawFeed feed;
+    feed.path = CatalogDiskCache::sidecarPath(sourceId, QStringLiteral(".src"));
+    QDir().mkpath(CatalogDiskCache::cacheDir());
+    feed.storedKey = CatalogDiskCache::storedPayloadKey(sourceId);
+    CatalogDiskCache::loadPayload(sourceId, nullptr, &feed.etag, &feed.savedAtMs);
+    feed.available = QFileInfo(feed.path).size() > 0 && feed.storedKey.contains('|');
+    if (!feed.available)
+        feed.etag.clear(); // A 304 without the matching bytes is unusable.
+    return feed;
+}
+
+bool isFresh(const RawFeed& feed, qint64 ttlSeconds)
+{
+    const qint64 age = QDateTime::currentMSecsSinceEpoch() - feed.savedAtMs;
+    return feed.available && feed.savedAtMs > 0 && age >= 0 && age < ttlSeconds * 1000;
+}
+
+struct BatchOut {
+    bool ok = false;
+    QVector<CatalogEntry> entries;
+    QStringList supersedes;
+};
+
+BatchOut normalizeRows(const PluginHost& host, const QString& sourceId, const QByteArray& rows)
+{
+    BatchOut out;
+    const QByteArray json = host.pluginNormalizeRows(sourceId, rows.constData(), rows.size());
+    if (!json.isEmpty()) {
+        out.entries = parsePluginCatalogJsonEx(json, sourceId, &out.supersedes);
+        out.ok = true;
+    }
+    return out;
+}
+
+void removeSuperseded(QVector<CatalogEntry>& entries, const QSet<QString>& hidden)
+{
+    if (!hidden.isEmpty())
+        entries.removeIf([&](const CatalogEntry& entry) { return hidden.contains(entry.id); });
+}
+
+FetchStatus refreshRawFeed(const PluginHost& host, const QString& sourceId, const SourceDescriptor& desc,
+                           RawFeed& feed, const PluginSourcePreview& preview, QString& error)
+{
+    std::function<void(const QByteArray&)> onPrefix;
+    if (preview && !feed.available) {
+        onPrefix = [&](const QByteArray& prefix) {
+            const QByteArray rows = previewRowsJson(prefix, desc.rowsKeys);
+            if (rows.isEmpty())
+                return;
+            auto batch = normalizeRows(host, sourceId, rows);
+            removeSuperseded(batch.entries, QSet<QString>(batch.supersedes.begin(), batch.supersedes.end()));
+            if (!batch.entries.isEmpty())
+                preview(std::move(batch.entries));
+        };
+    }
+    const QString tmp = feed.path + QStringLiteral(".tmp");
+    QByteArray tag;
+    const auto status = fetchToFile(desc, feed.etag, tmp, &tag, &error, onPrefix);
+    if (status == FetchStatus::Ok) {
+        QFile::remove(feed.path);
+        if (!QFile::rename(tmp, feed.path)) {
+            QFile::remove(tmp);
+            error = QStringLiteral("cannot store downloaded catalog");
+            return FetchStatus::Error;
+        }
+        feed.etag = tag;
+    } else if (feed.available) {
+        error.clear(); // Keep serving cached bytes offline without renewing their TTL.
+    }
+    return status;
+}
+
+bool reuseCatalog(const QString& sourceId, const QByteArray& key, const QByteArray& knownKey,
+                 bool allowSnapshot, PluginSourceSyncResult& result)
+{
+    if (key == knownKey)
+        result.status = PluginSourceSyncResult::Status::Unchanged;
+    else if (allowSnapshot && CatalogSnapshot::load(sourceId, key, &result.entries))
+        result.status = PluginSourceSyncResult::Status::Loaded;
+    else {
+        result.entries.clear();
+        return false;
+    }
+    result.payloadKey = key;
+    return true;
+}
+
+QVector<BatchOut> normalizeBatches(const PluginHost& host, const QString& sourceId, const char* data,
+                                   const QVector<RowSpan>& spans, bool parallel)
+{
+    struct Batch {
+        qsizetype first;
+        qsizetype last; // exclusive
+    };
+    QVector<Batch> batches;
+    for (qsizetype i = 0; i < spans.size(); i += kRowsPerBatch)
+        batches.append({i, std::min<qsizetype>(i + kRowsPerBatch, spans.size())});
+
+    const auto runBatch = [&](const Batch& b) {
+        QByteArray input;
+        qsizetype total = 2;
+        for (qsizetype i = b.first; i < b.last; ++i)
+            total += spans.at(i).end - spans.at(i).begin + 1;
+        input.reserve(total);
+        input.append('[');
+        for (qsizetype i = b.first; i < b.last; ++i) {
+            if (i > b.first)
+                input.append(',');
+            input.append(data + spans.at(i).begin, spans.at(i).end - spans.at(i).begin);
+        }
+        input.append(']');
+        return normalizeRows(host, sourceId, input);
+    };
+
+    QVector<BatchOut> outs;
+    if (parallel && batches.size() > 1) {
+        // At most 4 batches in flight. Each holds its input rows, the plugin's output and a
+        // QJsonDocument at once; on every core that was ~250 MB of transient memory for a
+        // 64k-row feed (56 MB of rows), for under a second saved.
+        QThreadPool pool;
+        pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 4));
+        outs = QtConcurrent::blockingMapped<QVector<BatchOut>>(
+            &pool, batches, [&](const Batch& b) { return runBatch(b); });
+    } else {
+        outs.reserve(batches.size());
+        for (const Batch& b : batches)
+            outs.append(runBatch(b));
+    }
+    return outs;
+}
+
+void mergeBatches(QVector<BatchOut>& outs, int minRows, PluginSourceSyncResult& result)
+{
+    QSet<QString> superseded;
+    qsizetype total = 0;
+    for (const BatchOut& o : outs) {
+        if (!o.ok) {
+            result.error = QStringLiteral("plugin could not normalize the catalog");
+            return;
+        }
+        total += o.entries.size();
+        for (const QString& id : o.supersedes)
+            superseded.insert(id);
+    }
+
+    result.entries.reserve(total);
+    for (BatchOut& o : outs) {
+        removeSuperseded(o.entries, superseded);
+        for (CatalogEntry& entry : o.entries)
+            result.entries.append(std::move(entry));
+        o.entries.clear();
+    }
+    if (result.entries.size() < minRows) {
+        result.error = QStringLiteral("catalog has too few rows (%1)").arg(result.entries.size());
+        result.entries.clear();
+    }
+}
+
+PluginSourceSyncResult loadRawCatalog(const PluginHost& host, const QString& sourceId,
+                                      const SourceDescriptor& desc, const RawFeed& feed,
+                                      FetchStatus status, const QByteArray& knownKey, const QByteArray& suffix)
+{
+    PluginSourceSyncResult result;
+    QFile raw(feed.path);
+    if (!raw.open(QIODevice::ReadOnly)) {
+        result.error = QStringLiteral("cannot read cached catalog");
+        return result;
+    }
+    const qint64 rawSize = raw.size();
+    uchar* mapped = raw.map(0, rawSize);
+    QByteArray fallbackBuffer;
+    if (!mapped)
+        fallbackBuffer = raw.readAll();
+    const QByteArray bytes = mapped ? QByteArray::fromRawData(reinterpret_cast<const char*>(mapped), rawSize)
+                                    : fallbackBuffer;
+    const QByteArray key = CatalogDiskCache::payloadFingerprint(bytes) + suffix;
+    if (reuseCatalog(sourceId, key, knownKey, status != FetchStatus::Ok, result)) {
+        if (status != FetchStatus::Error)
+            CatalogDiskCache::saveMeta(sourceId, key, feed.etag);
+        return result;
+    }
+    Range range;
+    QVector<RowSpan> spans;
+    const bool scanned = locateRows(bytes.constData(), bytes.size(), desc.rowsKeys, &range)
+        && collectRowSpans(bytes.constData(), bytes.size(), range, &spans);
+    if (!scanned || spans.isEmpty()) {
+        result.error = QStringLiteral("unexpected catalog layout");
+        return result;
+    }
+    auto outs = normalizeBatches(host, sourceId, bytes.constData(), spans, desc.parallel);
+    raw.close(); // Releases the mapping before assembling the catalog.
+    logMemoryStage(QStringLiteral("source batches normalized %1 batches=%2").arg(sourceId).arg(outs.size()));
+    mergeBatches(outs, desc.minRows, result);
+    if (!result.error.isEmpty())
+        return result;
+    // Snapshot first, then the meta key: the two never disagree.
+    CatalogSnapshot::save(sourceId, key, result.entries);
+    CatalogDiskCache::saveMeta(sourceId, key, feed.etag);
+
+    // A stale payload from the catalog_json path must not outlive the new raw feed.
+    QFile::remove(CatalogDiskCache::sidecarPath(sourceId, QStringLiteral(".json")));
+
+    result.status = PluginSourceSyncResult::Status::Loaded;
+    result.payloadKey = key;
+    return result;
 }
 
 } // namespace
@@ -244,23 +469,7 @@ PluginSourceSyncResult syncPluginCatalogSource(const PluginHost& host, const QSt
                                                const QByteArray& knownKey, bool force,
                                                const PluginSourcePreview& onPreview)
 {
-    // One sync per source at a time. The first load and a background revalidation can
-    // overlap; on Windows the one still mapping <source>.src blocked the other from
-    // replacing it, and both downloaded into the same .tmp: 58 "cannot store downloaded
-    // catalog" fallbacks in a week of run.log. The second caller now waits, then finds
-    // the feed fresh and returns from the cache.
-    static QMutex registryMutex;
-    static QHash<QString, QMutex*> sourceMutexes; // one per source id, never freed
-    QMutex* sourceMutex = nullptr;
-    {
-        QMutexLocker registryLock(&registryMutex);
-        QMutex*& slot = sourceMutexes[sourceId];
-        if (!slot)
-            slot = new QMutex;
-        sourceMutex = slot;
-    }
-    QMutexLocker sourceLock(sourceMutex);
-
+    QMutexLocker sourceLock(mutexForSource(sourceId));
     PluginSourceSyncResult result;
     if (!pluginCatalogSourceEnabled() || !host.pluginHasCatalogSource(sourceId)) {
         result.error = QStringLiteral("catalog source not available");
@@ -273,247 +482,20 @@ PluginSourceSyncResult syncPluginCatalogSource(const PluginHost& host, const QSt
     }
 
     const QByteArray suffix = keySuffix(pluginVersionOf(host, sourceId));
-    const QString rawPath = CatalogDiskCache::sidecarPath(sourceId, QStringLiteral(".src"));
-    const QString tmpPath = rawPath + QStringLiteral(".tmp");
-    QDir().mkpath(CatalogDiskCache::cacheDir());
-
-    QByteArray storedKey = CatalogDiskCache::storedPayloadKey(sourceId);
-    QByteArray etag;
-    qint64 savedAtMs = 0;
-    CatalogDiskCache::loadPayload(sourceId, nullptr, &etag, &savedAtMs);
-    const bool haveRaw = QFileInfo(rawPath).size() > 0 && storedKey.contains('|');
-    if (!haveRaw)
-        etag.clear(); // an etag without the bytes it describes would only produce a useless 304
-
-    const auto touchMeta = [&](const QByteArray& key, const QByteArray& tag) {
-        CatalogDiskCache::saveMeta(sourceId, key, tag);
-    };
-
-    // 1. Is the cached raw feed fresh enough to skip the network?
-    bool needNetwork = force || !haveRaw;
-    if (!needNetwork && desc.ttlSeconds > 0) {
-        const qint64 ageMs = QDateTime::currentMSecsSinceEpoch() - savedAtMs;
-        needNetwork = savedAtMs <= 0 || ageMs < 0 || ageMs >= desc.ttlSeconds * 1000;
-    } else if (!needNetwork) {
-        needNetwork = true; // ttl 0: always ask (cheap with an ETag)
-    }
-
-    QByteArray newEtag = etag;
-    bool rawChanged = false;
-    bool networkOk = false;
-    if (needNetwork) {
-        QString err;
-        QByteArray fetchedEtag;
-        std::function<void(const QByteArray&)> onPrefix;
-        if (onPreview && !haveRaw) {
-            onPrefix = [&](const QByteArray& prefix) {
-                const QByteArray rows = previewRowsJson(prefix, desc.rowsKeys);
-                if (rows.isEmpty())
-                    return;
-                const QByteArray normalized = host.pluginNormalizeRows(
-                    sourceId, rows.constData(), static_cast<size_t>(rows.size()));
-                if (normalized.isEmpty())
-                    return;
-                QStringList supersedes;
-                QVector<CatalogEntry> entries = parsePluginCatalogJsonEx(normalized, sourceId, &supersedes);
-                if (!supersedes.isEmpty()) {
-                    const QSet<QString> hidden(supersedes.begin(), supersedes.end());
-                    entries.erase(std::remove_if(entries.begin(), entries.end(),
-                                                 [&hidden](const CatalogEntry& e) {
-                                                     return hidden.contains(e.id);
-                                                 }),
-                                  entries.end());
-                }
-                if (!entries.isEmpty())
-                    onPreview(std::move(entries));
-            };
-        }
-        const FetchStatus status = fetchToFile(desc, etag, tmpPath, &fetchedEtag, &err, onPrefix);
-        if (status == FetchStatus::Ok) {
-            QFile::remove(rawPath);
-            if (!QFile::rename(tmpPath, rawPath)) {
-                QFile::remove(tmpPath);
-                result.error = QStringLiteral("cannot store downloaded catalog");
-                return result;
-            }
-            newEtag = fetchedEtag;
-            rawChanged = true;
-            networkOk = true;
-        } else if (status == FetchStatus::NotModified) {
-            networkOk = true;
-        } else if (!haveRaw) {
-            result.error = err;
+    RawFeed feed = cachedRawFeed(sourceId);
+    FetchStatus status = FetchStatus::Error;
+    if (force || !isFresh(feed, desc.ttlSeconds)) {
+        status = refreshRawFeed(host, sourceId, desc, feed, onPreview, result.error);
+        if (!result.error.isEmpty())
             return result;
-        }
-        // Network error with a cached raw feed: keep working from it (offline), but do not
-        // stamp it fresh so the next refresh tries again.
     }
-
-    // 2. Same content as what the caller already shows?
-    if (!rawChanged && haveRaw && storedKey.endsWith(suffix)) {
-        if (networkOk)
-            touchMeta(storedKey, newEtag);
-        if (storedKey == knownKey) {
-            result.status = PluginSourceSyncResult::Status::Unchanged;
-            result.payloadKey = storedKey;
+    if (status != FetchStatus::Ok && feed.available && feed.storedKey.endsWith(suffix)) {
+        if (status == FetchStatus::NotModified)
+            CatalogDiskCache::saveMeta(sourceId, feed.storedKey, feed.etag);
+        if (reuseCatalog(sourceId, feed.storedKey, knownKey, true, result))
             return result;
-        }
-        // Snapshot written for this exact raw feed and plugin version.
-        if (CatalogSnapshot::load(sourceId, storedKey, &result.entries)) {
-            result.status = PluginSourceSyncResult::Status::Loaded;
-            result.payloadKey = storedKey;
-            return result;
-        }
-        result.entries.clear();
     }
-
-    // 3. Map the raw feed, fingerprint it, normalize.
-    QFile raw(rawPath);
-    if (!raw.open(QIODevice::ReadOnly)) {
-        result.error = QStringLiteral("cannot read cached catalog");
-        return result;
-    }
-    const qint64 rawSize = raw.size();
-    uchar* mapped = raw.map(0, rawSize);
-    QByteArray fallbackBuffer;
-    const char* data = nullptr;
-    if (mapped) {
-        data = reinterpret_cast<const char*>(mapped);
-    } else {
-        fallbackBuffer = raw.readAll();
-        data = fallbackBuffer.constData();
-    }
-    const qsizetype n = mapped ? static_cast<qsizetype>(rawSize) : fallbackBuffer.size();
-
-    const QByteArray fingerprint =
-        CatalogDiskCache::payloadFingerprint(QByteArray::fromRawData(data, n));
-    const QByteArray key = fingerprint + suffix;
-
-    if (key == knownKey) {
-        if (networkOk)
-            touchMeta(key, newEtag);
-        if (mapped)
-            raw.unmap(mapped);
-        result.status = PluginSourceSyncResult::Status::Unchanged;
-        result.payloadKey = key;
-        return result;
-    }
-    if (!rawChanged && CatalogSnapshot::load(sourceId, key, &result.entries)) {
-        if (mapped)
-            raw.unmap(mapped);
-        if (networkOk)
-            touchMeta(key, newEtag);
-        result.status = PluginSourceSyncResult::Status::Loaded;
-        result.payloadKey = key;
-        return result;
-    }
-    result.entries.clear();
-
-    Range range;
-    QVector<RowSpan> spans;
-    const bool scanned = locateRows(data, n, desc.rowsKeys, &range)
-        && collectRowSpans(data, n, range, &spans);
-    if (!scanned || spans.isEmpty()) {
-        if (mapped)
-            raw.unmap(mapped);
-        result.error = QStringLiteral("unexpected catalog layout");
-        return result;
-    }
-
-    struct Batch {
-        qsizetype first;
-        qsizetype last; // exclusive
-    };
-    QVector<Batch> batches;
-    for (qsizetype i = 0; i < spans.size(); i += kRowsPerBatch)
-        batches.append({i, std::min<qsizetype>(i + kRowsPerBatch, spans.size())});
-
-    struct BatchOut {
-        bool ok = false;
-        QVector<CatalogEntry> entries;
-        QStringList supersedes;
-    };
-    const auto runBatch = [&](const Batch& b) {
-        BatchOut out;
-        QByteArray input;
-        qsizetype total = 2;
-        for (qsizetype i = b.first; i < b.last; ++i)
-            total += spans.at(i).end - spans.at(i).begin + 1;
-        input.reserve(total);
-        input.append('[');
-        for (qsizetype i = b.first; i < b.last; ++i) {
-            if (i > b.first)
-                input.append(',');
-            input.append(data + spans.at(i).begin, spans.at(i).end - spans.at(i).begin);
-        }
-        input.append(']');
-        const QByteArray normalized =
-            host.pluginNormalizeRows(sourceId, input.constData(), static_cast<size_t>(input.size()));
-        if (normalized.isEmpty())
-            return out;
-        out.entries = parsePluginCatalogJsonEx(normalized, sourceId, &out.supersedes);
-        out.ok = true;
-        return out;
-    };
-
-    QVector<BatchOut> outs;
-    if (desc.parallel && batches.size() > 1) {
-        // At most 4 batches in flight. Each holds its input rows, the plugin's output and a
-        // QJsonDocument at once; on every core that was ~250 MB of transient memory for a
-        // 64k-row feed (56 MB of rows), for under a second saved.
-        QThreadPool pool;
-        pool.setMaxThreadCount(qBound(1, QThread::idealThreadCount() / 2, 4));
-        outs = QtConcurrent::blockingMapped<QVector<BatchOut>>(
-            &pool, batches, [&](const Batch& b) { return runBatch(b); });
-    } else {
-        outs.reserve(batches.size());
-        for (const Batch& b : batches)
-            outs.append(runBatch(b));
-    }
-    if (mapped)
-        raw.unmap(mapped);
-    raw.close();
-    logMemoryStage(QStringLiteral("source batches normalized %1 batches=%2").arg(sourceId).arg(outs.size()));
-
-    QSet<QString> superseded;
-    qsizetype total = 0;
-    for (const BatchOut& o : outs) {
-        if (!o.ok) {
-            result.error = QStringLiteral("plugin could not normalize the catalog");
-            return result;
-        }
-        total += o.entries.size();
-        for (const QString& id : o.supersedes)
-            superseded.insert(id);
-    }
-
-    result.entries.reserve(total);
-    for (BatchOut& o : outs) {
-        for (CatalogEntry& e : o.entries) {
-            if (!superseded.isEmpty() && superseded.contains(e.id))
-                continue;
-            result.entries.append(std::move(e));
-        }
-        o.entries.clear();
-    }
-    outs.clear();
-
-    if (result.entries.size() < desc.minRows) {
-        result.error = QStringLiteral("catalog has too few rows (%1)").arg(result.entries.size());
-        result.entries.clear();
-        return result;
-    }
-
-    // Snapshot first, then the meta key: the two never disagree.
-    CatalogSnapshot::save(sourceId, key, result.entries);
-    CatalogDiskCache::saveMeta(sourceId, key, newEtag);
-
-    // A stale payload from the catalog_json path must not outlive the new raw feed.
-    QFile::remove(CatalogDiskCache::sidecarPath(sourceId, QStringLiteral(".json")));
-
-    result.status = PluginSourceSyncResult::Status::Loaded;
-    result.payloadKey = key;
-    return result;
+    return loadRawCatalog(host, sourceId, desc, feed, status, knownKey, suffix);
 }
 
 } // namespace arachnel::core
