@@ -89,7 +89,8 @@ struct Hooks
 /**
  * Resolve the request and start the install. The answer always has `status` and `message`:
  * started (jobId, dlc[]), matches (matches[]), sources (sources[]), addons (addons[]),
- * not_found, installed (addons[] with an `installed` flag), downloading (jobId),
+ * not_found, installed (addons[] with an `installed` flag, or addonsLoading while the
+ * list is still being fetched), downloading (jobId),
  * needs_choice (reason; the game's page was opened), busy (try again), usage, error.
  *
  * For an installed game, `--dlc` adds the DLC it does not have yet (`started`, dlc[] lists

@@ -100,6 +100,7 @@ private slots:
     void reportsBusyWhileCatalogLoads();
     void reportsAlreadyInstalled();
     void installedGameListsItsDlc();
+    void installedGameSaysDlcListIsLoading();
     void addsDlcToInstalledGame_data();
     void addsDlcToInstalledGame();
     void installedGameAlreadyHasDlc();
@@ -280,7 +281,31 @@ void CliInstallTests::installedGameListsItsDlc()
     QCOMPARE(addons.size(), 2);
     QCOMPARE(addons.at(0).toObject().value(QStringLiteral("installed")).toBool(), false);
     QCOMPARE(addons.at(1).toObject().value(QStringLiteral("installed")).toBool(), true);
+    QVERIFY(!result.contains(QStringLiteral("addonsLoading")));
     QVERIFY(sprout.addedDlc.isEmpty());
+}
+
+// "Not fetched yet" must not read like "no DLC": the first ask after a restart only starts
+// the lookup, and a caller that trusted a bare `installed` would think there is none.
+void CliInstallTests::installedGameSaysDlcListIsLoading()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.installed.insert(QStringLiteral("g"));
+    sprout.addonLists.insert(QStringLiteral("g"), std::nullopt);
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("installed"));
+    QCOMPARE(cli_install::exitCode(result), 5);
+    QCOMPARE(result.value(QStringLiteral("addonsLoading")).toBool(), true);
+    QVERIFY(!result.contains(QStringLiteral("addons")));
+    QVERIFY(result.value(QStringLiteral("message")).toString().contains(QStringLiteral("loading")));
+
+    // A game with no DLC says neither.
+    sprout.addonLists.insert(QStringLiteral("g"), QVector<cli_install::Addon>{});
+    const QJsonObject none = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
+    QVERIFY(!none.contains(QStringLiteral("addonsLoading")));
+    QVERIFY(!none.contains(QStringLiteral("addons")));
 }
 
 void CliInstallTests::addsDlcToInstalledGame_data()

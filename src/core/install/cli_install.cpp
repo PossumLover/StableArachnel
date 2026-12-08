@@ -123,7 +123,16 @@ QJsonObject installedGame(const CatalogRow& game, const QString& requestedDlc, c
     const std::optional<QVector<Addon>> addons = hooks.addons(game.id);
     if (requestedDlc.trimmed().isEmpty()) {
         QJsonObject result = answerFor(QStringLiteral("installed"), alreadyMessage, game);
-        if (addons && !addons->isEmpty()) {
+        // The game is installed either way; only its DLC is not known yet.
+        if (!addons) {
+            result.insert(QStringLiteral("addonsLoading"), true);
+            result.insert(QStringLiteral("message"),
+                          QStringLiteral("%1 is already installed. Its DLC list is still loading; "
+                                         "run the same command again in a few seconds to see it.")
+                              .arg(game.title));
+            return result;
+        }
+        if (!addons->isEmpty()) {
             const QStringList have = hooks.installedDlc(game.id);
             QJsonArray list;
             for (const Addon& addon : *addons) {

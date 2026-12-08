@@ -35,7 +35,7 @@ Catalog ids for Steam games are `steam-<appid>`.
 | `sources` | 3 | Several install sources, or `--source` named none of them. Run again with a `sourceId` from `sources[]`. |
 | `addons` | 3 | The game has DLC and no `--dlc` was given, or `--dlc` named ids it doesn't have. `addons[]` holds `{id, title}`; run again with `--dlc all`, `--dlc none`, or `--dlc <id,id>`. |
 | `not_found` | 4 | Nothing in the catalog matches. |
-| `installed` | 5 | Already installed (with the DLC `--dlc` asked for). `addons[]` lists its DLC as `{id, title, installed}`. |
+| `installed` | 5 | Already installed (with the DLC `--dlc` asked for). `addons[]` lists its DLC as `{id, title, installed}`; `addonsLoading: true` instead means the DLC list is still being fetched, so run again to see it. |
 | `downloading` | 6 | Already downloading; `jobId`. |
 | `needs_choice` | 7 | Only the UI can settle it (`reason`: `library` = several game libraries, `proton` = Proton-GE missing). Sprout opened the game's page; the user finishes there. |
 | `busy` | 8 | The catalog or the game's DLC list is still loading. Retry in a few seconds. |
