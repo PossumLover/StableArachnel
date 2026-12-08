@@ -48,61 +48,7 @@ void CoreController::wireCatalogServices()
             m_metadataService->setSizeApiBaseUrl(QStringLiteral("https://ryuu.badkiko.ru"));
         }
     }
-    m_coverCache = new CoverImageCache(this);
-    m_trailerCache = new TrailerCache(this);
-    connect(m_trailerCache, &TrailerCache::ready, this, &CoreController::trailerReady);
-    connect(m_trailerCache, &TrailerCache::progress, this, &CoreController::trailerProgress);
-    connect(m_trailerCache, &TrailerCache::failed, this, &CoreController::trailerFailed);
-    m_catalogCovers = new CatalogCoverCoordinator(
-        m_coverCache, m_metadataService, &m_settings, &m_catalog,
-        [this](const QString& entryId) -> CatalogEntry* {
-            const auto index = m_catalogIdToCacheIndex.constFind(repairCatalogEntryId(entryId));
-            if (index != m_catalogIdToCacheIndex.cend() && index.value() >= 0
-                && index.value() < m_catalogCache.size()) {
-                return &m_catalogCache[index.value()];
-            }
-            for (CatalogEntry& entry : m_catalogCache) {
-                if (entry.id == entryId)
-                    return &entry;
-            }
-            return nullptr;
-        },
-        [this]() -> QVector<CatalogEntry>& { return m_catalogCache; }, this);
-    m_catalogCovers->setCacheLock(&m_catalogCacheLock);
-
-    if (qEnvironmentVariableIntValue("ARACHNEL_COVER_METRICS") > 0) {
-        auto* logTimer = new QTimer(this);
-        logTimer->setInterval(2000);
-        QObject::connect(logTimer, &QTimer::timeout, this, [this]() {
-            if (m_catalogCovers)
-                qInfo().noquote() << "[cover-metrics]" << m_catalogCovers->metricsText();
-        });
-        logTimer->start();
-    }
-    connect(m_catalogCovers, &CatalogCoverCoordinator::coverApplied, this,
-            [this](const QString& entryId, const QString& coverUrl) {
-                // Discovery shelves use CatalogShelfModel, not CatalogModel - refresh them too.
-                if (m_catalogDiscovery)
-                    m_catalogDiscovery->onEntryMetadataChanged(entryId);
-
-                // Persist only local cached covers into the library store.
-                if (!coverUrl.startsWith(QStringLiteral("file:")))
-                    return;
-                emit catalogCoverChanged(entryId);
-
-                const LibraryGame* existing = m_libraryStore.gameById(entryId);
-                if (!existing || existing->coverUrl == coverUrl)
-                    return;
-                LibraryGame game = *existing;
-                game.coverUrl = coverUrl;
-                m_libraryStore.upsertGame(game);
-                if (!m_library.replaceGame(game))
-                    syncLibraryFromStore();
-            });
-    connect(m_catalogCovers, &CatalogCoverCoordinator::heroCoverApplied, this,
-            [this](const QString& entryId, const QString&) {
-                emit catalogHeroCoverChanged(entryId);
-            });
+    wireCatalogCovers();
     CatalogController::Hooks catalogHooks;
     catalogHooks.prepareEntry = [this](CatalogEntry& entry) { applyCachedMetadata(entry); };
     catalogHooks.mergedEntriesReady = [this](QVector<CatalogEntry>& entries,
@@ -174,6 +120,65 @@ void CoreController::wireCatalogServices()
             &CoreController::catalogCountsChanged);
     connect(m_catalogController, &CatalogController::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
+}
+
+void CoreController::wireCatalogCovers()
+{
+    m_coverCache = new CoverImageCache(this);
+    m_trailerCache = new TrailerCache(this);
+    connect(m_trailerCache, &TrailerCache::ready, this, &CoreController::trailerReady);
+    connect(m_trailerCache, &TrailerCache::progress, this, &CoreController::trailerProgress);
+    connect(m_trailerCache, &TrailerCache::failed, this, &CoreController::trailerFailed);
+    m_catalogCovers = new CatalogCoverCoordinator(
+        m_coverCache, m_metadataService, &m_settings, &m_catalog,
+        [this](const QString& entryId) -> CatalogEntry* {
+            const auto index = m_catalogIdToCacheIndex.constFind(repairCatalogEntryId(entryId));
+            if (index != m_catalogIdToCacheIndex.cend() && index.value() >= 0
+                && index.value() < m_catalogCache.size()) {
+                return &m_catalogCache[index.value()];
+            }
+            for (CatalogEntry& entry : m_catalogCache) {
+                if (entry.id == entryId)
+                    return &entry;
+            }
+            return nullptr;
+        },
+        [this]() -> QVector<CatalogEntry>& { return m_catalogCache; }, this);
+    m_catalogCovers->setCacheLock(&m_catalogCacheLock);
+
+    if (qEnvironmentVariableIntValue("ARACHNEL_COVER_METRICS") > 0) {
+        auto* logTimer = new QTimer(this);
+        logTimer->setInterval(2000);
+        QObject::connect(logTimer, &QTimer::timeout, this, [this]() {
+            if (m_catalogCovers)
+                qInfo().noquote() << "[cover-metrics]" << m_catalogCovers->metricsText();
+        });
+        logTimer->start();
+    }
+    connect(m_catalogCovers, &CatalogCoverCoordinator::coverApplied, this,
+            [this](const QString& entryId, const QString& coverUrl) {
+                // Discovery shelves use CatalogShelfModel, not CatalogModel - refresh them too.
+                if (m_catalogDiscovery)
+                    m_catalogDiscovery->onEntryMetadataChanged(entryId);
+
+                // Persist only local cached covers into the library store.
+                if (!coverUrl.startsWith(QStringLiteral("file:")))
+                    return;
+                emit catalogCoverChanged(entryId);
+
+                const LibraryGame* existing = m_libraryStore.gameById(entryId);
+                if (!existing || existing->coverUrl == coverUrl)
+                    return;
+                LibraryGame game = *existing;
+                game.coverUrl = coverUrl;
+                m_libraryStore.upsertGame(game);
+                if (!m_library.replaceGame(game))
+                    syncLibraryFromStore();
+            });
+    connect(m_catalogCovers, &CatalogCoverCoordinator::heroCoverApplied, this,
+            [this](const QString& entryId, const QString&) {
+                emit catalogHeroCoverChanged(entryId);
+            });
 }
 
 void CoreController::wireJobServices()
@@ -465,16 +470,7 @@ void CoreController::startGameMove(const GameMoveWork& work)
 void CoreController::wireLaunchServices()
 {
     LaunchController::Hooks launchHooks;
-    m_achievements = new AchievementService(this);
-    connect(m_achievements, &AchievementService::changed, this, &CoreController::gameAchievementsChanged);
-    connect(m_achievements, &AchievementService::unlocked, this,
-        [this](const QString& gameId, const QString&, const QString& title) {
-            if (!m_settings.achievementNotifications())
-                return;
-            const auto* game = m_libraryStore.gameById(gameId);
-            if (game)
-                showNotice(QCoreApplication::translate("Core", "Achievement unlocked: %1 - %2").arg(game->title, title));
-        });
+    wireAchievements();
     launchHooks.notice = [this](const QString& message) { showNotice(message); };
     launchHooks.ensureRuntime = [this](const LibraryGame& game, std::function<void(bool)> done) {
         ensureRuntimeDependenciesForGame(game, std::move(done));
@@ -483,18 +479,6 @@ void CoreController::wireLaunchServices()
         touchLastPlayed(gameId);
         refreshGameAchievements(gameId);
     };
-    auto* achievementTimer = new QTimer(this);
-    achievementTimer->setInterval(15000);
-    connect(achievementTimer, &QTimer::timeout, this, [this]() {
-        if (gameRunning())
-            refreshGameAchievements(runningGameId());
-    });
-    connect(this, &CoreController::runningGameChanged, achievementTimer, [this, achievementTimer]() {
-        if (gameRunning())
-            achievementTimer->start();
-        else
-            achievementTimer->stop();
-    });
     launchHooks.playtimeProgress = [this](const QString& gameId, qint64 deltaMs,
                                          qint64 sessionMs, bool ended) {
         m_libraryStore.recordPlaytime(gameId, deltaMs, sessionMs, ended);
@@ -571,6 +555,32 @@ void CoreController::wireLaunchServices()
                                              m_launchController->runningGameId(),
                                              m_launchController->runningGameTitle(),
                                              m_launchController->runningGameCoverUrl());
+    });
+}
+
+void CoreController::wireAchievements()
+{
+    m_achievements = new AchievementService(this);
+    connect(m_achievements, &AchievementService::changed, this, &CoreController::gameAchievementsChanged);
+    connect(m_achievements, &AchievementService::unlocked, this,
+        [this](const QString& gameId, const QString&, const QString& title) {
+            if (!m_settings.achievementNotifications())
+                return;
+            const auto* game = m_libraryStore.gameById(gameId);
+            if (game)
+                showNotice(QCoreApplication::translate("Core", "Achievement unlocked: %1 - %2").arg(game->title, title));
+        });
+    auto* achievementTimer = new QTimer(this);
+    achievementTimer->setInterval(15000);
+    connect(achievementTimer, &QTimer::timeout, this, [this]() {
+        if (gameRunning())
+            refreshGameAchievements(runningGameId());
+    });
+    connect(this, &CoreController::runningGameChanged, achievementTimer, [this, achievementTimer]() {
+        if (gameRunning())
+            achievementTimer->start();
+        else
+            achievementTimer->stop();
     });
 }
 

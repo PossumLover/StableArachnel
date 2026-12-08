@@ -1,4 +1,6 @@
 #include "catalog_controller.h"
+#include "catalog_cover_coordinator.h"
+#include "achievement_service.h"
 #include "catalog_disk_cache.h"
 #include "catalog_genre_normalize.h"
 #include "catalog_model.h"
@@ -18,6 +20,7 @@
 #include "source_plugin_model.h"
 #include "vr_service.h"
 #include "wine_error_probe.h"
+#include "trailer_cache.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -106,6 +109,17 @@ private slots:
     void catalogSourceDiskLoad();
     void steamidraDlcLookupSettles_data();
     void steamidraDlcLookupSettles();
+    void cachedAddonSelection();
+    void missingInstallLink();
+    void reusedInstallJob_data();
+    void reusedInstallJob();
+    void ownedInstallGuards();
+    void facadeServiceSignals();
+    void facadeHooks();
+    void moveJobResult_data();
+    void moveJobResult();
+    void shutdownIsIdempotent();
+    void shutdownAfterDataClear();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -2440,10 +2454,6 @@ void CoreFlowTests::steamidraDlcLookupSettles_data()
     QTest::newRow("DLC the relay has not titled") << "steam-placeholder-dlc" << 1;
 }
 
-// `--install` asks again until the DLC list is ready. Only a steamidra list holding DLC
-// with real titles looked complete, so for a game with no DLC, or with DLC the relay
-// had not titled yet, every call started a new lookup and answered "not ready", and
-// `--install` said busy forever.
 void CoreFlowTests::steamidraDlcLookupSettles()
 {
     QFETCH(QString, entryId);
@@ -2467,13 +2477,19 @@ void CoreFlowTests::steamidraDlcLookupSettles()
     CatalogEntry entry;
     entry.id = entryId;
     entry.title = "DLC lookup fixture";
+    entry.dlcCount = 7;
     entry.sourceId = "steamidra";
     core.m_catalogCache = {entry};
     core.rebuildCatalogIdIndex();
 
     QSignalSpy ready(&core, &CoreController::catalogAddonsReady);
     QVERIFY(!core.ensureCatalogAddons(entry.id));
+    QVERIFY(!core.ensureCatalogAddons(entry.id));
+    QCOMPARE(ready.size(), 0);
     QTRY_COMPARE(ready.count(), 1);
+    QCOMPARE(ready.first().first().toString(), entryId);
+    // ODD: an empty lookup replaces the addons but leaves the previous DLC count.
+    QCOMPARE(core.m_catalogCache.first().dlcCount, expectedAddons ? expectedAddons : 7);
     QCOMPARE(core.m_catalogCache.at(0).addons.size(), expectedAddons);
     QVERIFY2(core.ensureCatalogAddons(entry.id), "a finished lookup must count as ready");
     QVERIFY(!core.hasInFlightCatalogAddonEnrich());
@@ -2483,6 +2499,353 @@ void CoreFlowTests::steamidraDlcLookupSettles()
     core.rebuildCatalogIdIndex();
     QVERIFY(!core.ensureCatalogAddons(entry.id));
     QTRY_VERIFY(!core.hasInFlightCatalogAddonEnrich());
+}
+
+void CoreFlowTests::cachedAddonSelection()
+{
+    CoreController core;
+    CatalogEntry entry;
+    entry.id = "cached-addon-test";
+    entry.addons = {{.id = "fix.zip"}, {.id = "steam-123", .title = "Expansion"}};
+    QSignalSpy ready(&core, &CoreController::catalogAddonsReady);
+    for (const QString& source : QStringList{"freetp", "steamidra"}) {
+        entry.sourceId = source;
+        core.m_catalogCache = {entry};
+        core.rebuildCatalogIdIndex();
+        QVERIFY(core.ensureCatalogAddons(entry.id));
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(ready.takeFirst().first().toString(), entry.id);
+        const auto& addons = core.m_catalogCache.first().addons;
+        QCOMPARE(addons.size(), source == "steamidra" ? 1 : 2);
+        QCOMPARE(addons.last().id, QString("steam-123"));
+    }
+}
+
+void CoreFlowTests::missingInstallLink()
+{
+    CoreController core;
+    CatalogEntry entry;
+    entry.title = "Missing link";
+    const int jobs = core.m_jobStore.jobs().size();
+    QSignalSpy notice(&core, &CoreController::userNoticeChanged);
+    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
+    QCOMPARE(core.m_jobStore.jobs().size(), jobs);
+    QCOMPARE(notice.size(), 1);
+    if (core.protonReady())
+        QCOMPARE(core.userNotice(), QString("No download link for Missing link"));
+    else
+        QVERIFY(core.userNotice().contains("Settings → Launch before downloading games"));
+}
+
+void CoreFlowTests::reusedInstallJob_data()
+{
+    QTest::addColumn<bool>("selected");
+    QTest::newRow("no DLC") << false;
+    QTest::newRow("selected DLC") << true;
+}
+
+void CoreFlowTests::reusedInstallJob()
+{
+    QFETCH(bool, selected);
+    CoreController core;
+    if (!core.protonReady())
+        QSKIP("Install start requires Proton on Linux");
+    CatalogEntry entry;
+    entry.id = selected ? "install-selected" : "install-empty";
+    entry.title = "Install fixture";
+    entry.sourceId = "freetp";
+    entry.version = "v1";
+    entry.magnetUris = {"magnet:?xt=urn:btih:0123456789012345678901234567890123456789"};
+    entry.addons = {{.id = "dlc", .title = "Expansion"}};
+    JobEntry job;
+    job.id = entry.id + "-job";
+    job.entryId = entry.id;
+    job.status = "downloading";
+    core.m_jobs.addJob(job);
+    core.m_jobStore.upsertJob(job);
+    const int jobs = core.m_jobStore.jobs().size();
+    const QVariantList addons = selected ? QVariantList{"  dlc  ", "", "unknown"} : QVariantList{};
+    QCOMPARE(core.installResolvedCatalogEntry(entry, {}, addons, "update"), job.id);
+    QCOMPARE(core.m_jobStore.jobs().size(), jobs);
+    const auto* game = core.m_libraryStore.gameById(entry.id);
+    QVERIFY(game);
+    QCOMPARE(game->title, entry.title);
+    QCOMPARE(game->version, entry.version);
+    QCOMPARE(game->libraryId, core.m_settings.defaultLibraryId());
+    QVERIFY(game->installPath.isEmpty());
+    QCOMPARE(game->components.size(), selected ? 1 : 0);
+    if (selected) {
+        QCOMPARE(game->components.first().id, QString("dlc"));
+        QVERIFY(!game->components.first().installed);
+    }
+}
+
+void CoreFlowTests::ownedInstallGuards()
+{
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("owned-install-XXXXXX"));
+    QVERIFY(pluginDir.isValid());
+    CoreController core;
+    if (!core.protonReady())
+        QSKIP("Install start requires Proton on Linux");
+    const QString pluginLibrary = QStringLiteral(CORE_FLOW_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id":"boundary-test","name":"Test","library":"core_flow_test_plugin","apiVersion":4})") > 0);
+    manifest.close();
+    core.m_pluginHost->scan();
+    QVERIFY(core.m_pluginHost->pluginOwnsDownload("boundary-test"));
+    CatalogEntry entry;
+    entry.id = "owned-install";
+    entry.title = "Owned fixture";
+    entry.sourceId = "boundary-test";
+    const int jobs = core.m_jobStore.jobs().size();
+    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
+    QCOMPARE(core.userNotice(), QString("No Steam App ID for Owned fixture"));
+    entry.steamAppId = "480";
+    JobEntry job;
+    job.id = "existing-owned-job";
+    job.entryId = entry.id;
+    job.status = "downloading";
+    core.m_jobStore.upsertJob(job);
+    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, "UPDATE").isEmpty());
+    QCOMPARE(core.userNotice(), QString("Owned fixture is already downloading"));
+    QCOMPARE(core.m_jobStore.jobs().size(), jobs + 1);
+    QVERIFY(!core.m_libraryStore.gameById(entry.id));
+}
+
+void CoreFlowTests::facadeServiceSignals()
+{
+    CoreController core;
+    LibraryGame game;
+    game.id = "test";
+    game.title = "Wiring fixture";
+    game.coverUrl = "file:///old-cover";
+    core.m_libraryStore.upsertGame(game);
+    core.syncLibraryFromStore();
+    QSignalSpy covers(&core, &CoreController::catalogCoverChanged);
+    emit core.m_catalogCovers->coverApplied("test", "https://example.org/cover");
+    QCOMPARE(covers.size(), 0);
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->coverUrl, game.coverUrl);
+    emit core.m_catalogCovers->coverApplied("test", "file:///cover");
+    QCOMPARE(covers.size(), 1);
+    QCOMPARE(covers.first().first().toString(), QString("test"));
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->coverUrl, QString("file:///cover"));
+    QCOMPARE(core.m_library.gameById(game.id)->coverUrl, QString("file:///cover"));
+    QSignalSpy heroes(&core, &CoreController::catalogHeroCoverChanged);
+    emit core.m_catalogCovers->heroCoverApplied("test", "file:///hero");
+    QCOMPARE(heroes.size(), 1);
+    QCOMPARE(heroes.first().first().toString(), game.id);
+
+    QSignalSpy loading(&core, &CoreController::catalogLoadingChanged);
+    QSignalSpy partial(&core, &CoreController::catalogPartialChanged);
+    QSignalSpy status(&core, &CoreController::catalogStatusChanged);
+    QSignalSpy sources(&core, &CoreController::activeCatalogSourceIdsChanged);
+    QSignalSpy source(&core, &CoreController::activeCatalogSourceIdChanged);
+    QSignalSpy counts(&core, &CoreController::catalogCountsChanged);
+    emit core.m_catalogController->catalogLoadingChanged(true);
+    emit core.m_catalogController->catalogPartialChanged();
+    emit core.m_catalogController->catalogStatusChanged("fixture");
+    emit core.m_catalogController->activeCatalogSourcesChanged();
+    emit core.m_catalogController->catalogCountsChanged();
+    QCOMPARE(loading.size(), 1);
+    QCOMPARE(partial.size(), 1);
+    QCOMPARE(status.size(), 1);
+    QCOMPARE(sources.size(), 1);
+    QCOMPARE(source.size(), 1);
+    QCOMPARE(counts.size(), 1);
+    emit core.m_catalogController->noticeRequested("catalog notice");
+    QCOMPARE(core.userNotice(), QString("catalog notice"));
+
+    QSignalSpy trailerReady(&core, &CoreController::trailerReady);
+    QSignalSpy trailerProgress(&core, &CoreController::trailerProgress);
+    QSignalSpy trailerFailed(&core, &CoreController::trailerFailed);
+    emit core.m_trailerCache->ready("remote", "file:///trailer");
+    emit core.m_trailerCache->progress("remote", 0.5);
+    emit core.m_trailerCache->failed("remote");
+    QCOMPARE(trailerReady.size(), 1);
+    QCOMPARE(trailerReady.first(), QVariantList({"remote", "file:///trailer"}));
+    QCOMPARE(trailerProgress.size(), 1);
+    QCOMPARE(trailerProgress.first(), QVariantList({"remote", 0.5}));
+    QCOMPARE(trailerFailed.size(), 1);
+    QCOMPARE(trailerFailed.first().first().toString(), QString("remote"));
+
+    QSignalSpy running(&core, &CoreController::runningGameChanged);
+    QSignalSpy ended(&core, &CoreController::launchSessionEnded);
+    QSignalSpy options(&core, &CoreController::launchOptionSelectionRequested);
+    emit core.m_launchController->runningGameChanged();
+    emit core.m_launchController->launchSessionEnded("unknown", 1234, true);
+    GameLaunchOption option;
+    option.id = "desktop";
+    option.title = "Desktop";
+    option.executable = "game.exe";
+    option.workingDirectory = "bin";
+    option.arguments = {"-windowed"};
+    option.type = "default";
+    option.isDefault = true;
+    emit core.m_launchController->launchOptionSelectionRequested(game.id, {option});
+    QCOMPARE(running.size(), 1);
+    QCOMPARE(ended.size(), 1);
+    QCOMPARE(ended.first(), QVariantList({"unknown", 1234, true}));
+    QCOMPARE(options.size(), 1);
+    QCOMPARE(options.first().first().toString(), game.id);
+    const QVariantMap expectedOption{{"id", option.id}, {"title", option.title},
+        {"executable", option.executable}, {"workingDirectory", option.workingDirectory},
+        {"arguments", option.arguments}, {"type", option.type}, {"isDefault", true}};
+    QCOMPARE(options.first().last().toList(), QVariantList({expectedOption}));
+
+    QSignalSpy achievements(&core, &CoreController::gameAchievementsChanged);
+    emit core.m_achievements->changed("test");
+    QCOMPARE(achievements.size(), 1);
+    QCOMPARE(achievements.first().first().toString(), QString("test"));
+    core.m_settings.setAchievementNotifications(false);
+    emit core.m_achievements->unlocked(game.id, "name", "First steps");
+    QCOMPARE(core.userNotice(), QString("catalog notice"));
+    core.m_settings.setAchievementNotifications(true);
+    emit core.m_achievements->unlocked("unknown", "name", "First steps");
+    QCOMPARE(core.userNotice(), QString("catalog notice"));
+    emit core.m_achievements->unlocked(game.id, "name", "First steps");
+    QCOMPARE(core.userNotice(), QString("Achievement unlocked: Wiring fixture - First steps"));
+}
+
+void CoreFlowTests::facadeHooks()
+{
+    CoreController core;
+    const auto& catalog = core.m_catalogController->m_hooks;
+    QVERIFY(catalog.prepareEntry);
+    QVERIFY(catalog.mergedEntriesReady);
+    QVERIFY(catalog.rebuildIdIndex);
+    QVERIFY(catalog.cacheReplaced);
+    QVERIFY(catalog.applyFilter);
+    QVERIFY(catalog.rebuildGenres);
+    QVERIFY(catalog.warmCovers);
+    QVERIFY(catalog.catalogReady);
+    CatalogEntry entry;
+    entry.id = "wiring-hooks";
+    entry.title = "Wiring hooks";
+    entry.coverUrl = "https://example.org/cover";
+    catalog.prepareEntry(entry);
+    QVERIFY(entry.coverUrl.isEmpty());
+    QCOMPARE(entry.remoteCoverUrl, QString("https://example.org/cover"));
+    core.m_catalogCache = {entry};
+    catalog.rebuildIdIndex();
+    QCOMPARE(core.m_catalogIdToCacheIndex.value(entry.id, -1), 0);
+
+    const auto& launch = core.m_launchController->m_hooks;
+    QVERIFY(launch.notice);
+    QVERIFY(launch.ensureRuntime);
+    QVERIFY(launch.touchLastPlayed);
+    QVERIFY(launch.playtimeProgress);
+    QVERIFY(launch.setOnlineFixEnabled);
+    QVERIFY(launch.setSelectedLaunchOption);
+    launch.notice("launch notice");
+    QCOMPARE(core.userNotice(), QString("launch notice"));
+    LibraryGame game;
+    game.id = entry.id;
+    game.title = entry.title;
+    core.m_libraryStore.upsertGame(game);
+    core.syncLibraryFromStore();
+    launch.setSelectedLaunchOption(game.id, "desktop");
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->selectedLaunchOptionId, QString("desktop"));
+    QCOMPARE(core.m_library.gameById(game.id)->selectedLaunchOptionId, QString("desktop"));
+    LibraryStore saved;
+    QTRY_VERIFY((saved.load(), saved.gameById(game.id) != nullptr));
+    QCOMPARE(saved.gameById(game.id)->selectedLaunchOptionId, QString("desktop"));
+    launch.playtimeProgress(game.id, 1000, 1000, false);
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->playtimeMs, 1000);
+    QCOMPARE(core.m_library.gameById(game.id)->playtimeMs, 1000);
+    launch.touchLastPlayed(game.id);
+    QVERIFY(!core.m_libraryStore.gameById(game.id)->lastPlayedAt.isEmpty());
+}
+
+void CoreFlowTests::moveJobResult_data()
+{
+    QTest::addColumn<bool>("missing");
+    QTest::newRow("moved") << false;
+    QTest::newRow("missing source") << true;
+}
+
+void CoreFlowTests::moveJobResult()
+{
+    QFETCH(bool, missing);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    GameMoveWork work;
+    work.gameId = "move-fixture";
+    work.title = "Move fixture";
+    work.sourceId = "fixture";
+    work.coverUrl = "file:///cover";
+    work.targetLibraryId = "target";
+    work.fromPath = dir.filePath("from");
+    work.toPath = dir.filePath("to");
+    if (!missing) {
+        QVERIFY(QDir().mkpath(work.fromPath));
+        QFile payload(work.fromPath + "/data");
+        QVERIFY(payload.open(QIODevice::WriteOnly));
+        QCOMPARE(payload.write("abc"), 3);
+    }
+    CoreController core;
+    core.startGameMove(work);
+    QString id;
+    for (const auto& job : core.m_jobStore.jobs()) {
+        if (job.entryId == work.gameId && job.status == "moving")
+            id = job.id;
+    }
+    QVERIFY(!id.isEmpty());
+    const JobEntry initial = *core.m_jobStore.jobById(id);
+    QCOMPARE(initial.kind, JobKind::Move);
+    QCOMPARE(initial.title, QString("Moving Move fixture"));
+    QCOMPARE(initial.sourceId, work.sourceId);
+    QCOMPARE(initial.coverUrl, work.coverUrl);
+    QCOMPARE(initial.libraryId, work.targetLibraryId);
+    QCOMPARE(initial.savePath, work.toPath);
+    QCOMPARE(initial.progress, 0);
+    QCOMPARE(initial.detail, QString::fromUtf8("Preparing…"));
+    QSignalSpy notices(&core, &CoreController::userNoticeChanged);
+    QTRY_COMPARE(core.m_jobStore.jobById(id)->status, missing ? "failed" : "completed");
+    const auto& job = *core.m_jobStore.jobById(id);
+    QCOMPARE(job.progress, missing ? 0 : 100);
+    QVERIFY(!job.completedAt.isEmpty());
+    QCOMPARE(notices.size(), 1);
+    if (missing) {
+        QCOMPARE(job.detail, "Missing source or destination already exists: " + work.toPath);
+        QCOMPARE(core.userNotice(), "Could not move: " + job.detail);
+    } else {
+        QCOMPARE(job.totalBytes, 3);
+        QCOMPARE(job.bytesDownloaded, 3);
+        QVERIFY(job.detail.isEmpty());
+        QCOMPARE(core.userNotice(), QString("Game moved: Move fixture"));
+        QVERIFY(!QFileInfo::exists(work.fromPath));
+        QFile moved(work.toPath + "/data");
+        QVERIFY(moved.open(QIODevice::ReadOnly));
+        QCOMPARE(moved.readAll(), QByteArray("abc"));
+    }
+}
+
+void CoreFlowTests::shutdownIsIdempotent()
+{
+    CoreController core;
+    QSignalSpy running(&core, &CoreController::runningGameChanged);
+    core.prepareShutdown();
+    QVERIFY(core.m_pluginCallsBlocked);
+    QVERIFY(core.m_prepareShutdownDone);
+    QVERIFY(!core.gameRunning());
+    QCOMPARE(running.size(), 0);
+    core.m_pluginCallsBlocked = false;
+    core.prepareShutdown();
+    QVERIFY(!core.m_pluginCallsBlocked);
+}
+
+void CoreFlowTests::shutdownAfterDataClear()
+{
+    CoreController core;
+    core.m_applicationDataCleared = true;
+    core.prepareShutdown();
+    QVERIFY(!core.m_prepareShutdownDone);
+    QVERIFY(!core.m_pluginCallsBlocked);
+    core.m_applicationDataCleared = false;
 }
 
 int main(int argc, char* argv[])

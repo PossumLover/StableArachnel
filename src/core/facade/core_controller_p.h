@@ -4,10 +4,12 @@
     explicit CoreController(QObject* parent = nullptr);
     void initializeServices();
     void wireCatalogServices();
+    void wireCatalogCovers();
     void wireJobServices();
     void wireInstallServices();
     void wireLibraryServices();
     void wireLaunchServices();
+    void wireAchievements();
     void wireAppAndPluginUpdates();
     void wireProtonServices();
     void wireSourceLoaders();
@@ -118,6 +120,12 @@
     QString installResolvedCatalogEntry(const CatalogEntry& entry, const QString& libraryId,
                                         const QVariantList& addonIdsVariant,
                                         const QString& installMode);
+    void fetchCatalogAddons(const QString& sourceId, const QString& resolved);
+    void startSelectedAddonDownloads(const CatalogEntry& entry, const QStringList& addonIds, bool owned);
+    QString startOwnedCatalogJob(const CatalogEntry& entry, const QString& libId, bool isUpdate);
+    void launchOwnedCatalogDownload(ISourcePlugin* plugin, const CatalogEntry& entry, const QString& libId,
+                                    const QString& jobId, const QStringList& addonIds,
+                                    const QString& installMode, bool isUpdate);
     void enrichLibraryGameCover(LibraryGame&) const;
     void ensureRuntimeDependenciesForGame(const LibraryGame&, std::function<void(bool)>);
     void setRuntimeSetupActive(const LibraryGame&, const QString&);
