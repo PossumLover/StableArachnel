@@ -43,6 +43,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/library/storage_library_model.cpp
     src/core/util/file_utils.cpp
     src/core/util/process_memory.cpp
+    src/core/util/cli_common.cpp
     src/core/library/library_store.cpp
     src/core/library/achievement_files.cpp
     src/core/library/achievement_service.cpp

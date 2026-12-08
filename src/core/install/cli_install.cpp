@@ -1,8 +1,8 @@
 #include "cli_install.h"
 
+#include "core/util/cli_common.h"
+
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonParseError>
 
 #include <algorithm>
 
@@ -10,28 +10,9 @@ namespace arachnel::core::cli_install {
 
 namespace {
 
+using cli::answer;
+
 const QString kPayloadPrefix = QStringLiteral("arachnel-cli:install/");
-constexpr int kMaxMatches = 10;
-
-/** Lowercase letters and digits only: "The Witcher 3: Wild Hunt" == "the witcher 3 wild hunt". */
-QString normalizedTitle(const QString& title)
-{
-    QString out;
-    out.reserve(title.size());
-    for (const QChar ch : title) {
-        if (ch.isLetterOrNumber())
-            out.append(ch.toCaseFolded());
-    }
-    return out;
-}
-
-QJsonObject answer(const QString& status, const QString& message)
-{
-    QJsonObject result;
-    result.insert(QStringLiteral("status"), status);
-    result.insert(QStringLiteral("message"), message);
-    return result;
-}
 
 QJsonObject answerFor(const QString& status, const QString& message, const CatalogRow& game)
 {
@@ -191,40 +172,14 @@ QJsonObject installedGame(const CatalogRow& game, const QString& requestedDlc, c
     return result;
 }
 
-struct Lookup
-{
-    std::optional<CatalogRow> game;
-    QVector<CatalogRow> candidates;
-};
+using Lookup = cli::TitleMatch<CatalogRow>;
 
 /** An exact id or one exact title picks a game; anything looser is only offered. */
 Lookup lookUp(const QString& query, const Hooks& hooks)
 {
     if (std::optional<CatalogRow> byId = hooks.findEntry(query))
         return {byId, {}};
-
-    const QString wanted = normalizedTitle(query);
-    if (wanted.isEmpty())
-        return {};
-    QVector<CatalogRow> exact;
-    QVector<CatalogRow> partial;
-    for (const CatalogRow& row : hooks.catalogRows()) {
-        const QString title = normalizedTitle(row.title);
-        if (title == wanted)
-            exact.append(row);
-        else if (title.contains(wanted))
-            partial.append(row);
-    }
-    if (exact.size() == 1)
-        return {exact.first(), {}};
-    if (!exact.isEmpty())
-        return {std::nullopt, exact.mid(0, kMaxMatches)};
-
-    // Closest titles first: "Portal" before "Portal 2: Complete".
-    std::stable_sort(partial.begin(), partial.end(), [](const CatalogRow& a, const CatalogRow& b) {
-        return a.title.size() < b.title.size();
-    });
-    return {std::nullopt, partial.mid(0, kMaxMatches)};
+    return cli::matchTitle(query, hooks.catalogRows());
 }
 
 QJsonObject sourcesAnswer(const QString& message, const CatalogRow& game,
@@ -333,19 +288,12 @@ QJsonObject install(const CatalogRow& game, const QString& requestedSource,
 
 std::optional<Request> parseArguments(const QStringList& arguments)
 {
-    const int at = arguments.indexOf(QStringLiteral("--install"));
-    if (at < 0)
+    const std::optional<QString> query = cli::flagValue(arguments, QStringLiteral("--install"));
+    if (!query)
         return std::nullopt;
-    Request request;
-    if (at + 1 < arguments.size() && !arguments.at(at + 1).startsWith(QStringLiteral("--")))
-        request.query = arguments.at(at + 1).trimmed();
-    const int source = arguments.indexOf(QStringLiteral("--source"));
-    if (source >= 0 && source + 1 < arguments.size())
-        request.sourceId = arguments.at(source + 1).trimmed();
-    const int dlc = arguments.indexOf(QStringLiteral("--dlc"));
-    if (dlc >= 0 && dlc + 1 < arguments.size())
-        request.dlc = arguments.at(dlc + 1).trimmed();
-    return request;
+    return Request{*query,
+                   cli::flagValue(arguments, QStringLiteral("--source")).value_or(QString()),
+                   cli::flagValue(arguments, QStringLiteral("--dlc")).value_or(QString())};
 }
 
 bool isPayload(const QString& payload)
@@ -361,23 +309,17 @@ QString encodePayload(const Request& request)
         object.insert(QStringLiteral("source"), request.sourceId);
     if (!request.dlc.isEmpty())
         object.insert(QStringLiteral("dlc"), request.dlc);
-    return kPayloadPrefix
-        + QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    return cli::encodePayload(kPayloadPrefix, object);
 }
 
 std::optional<Request> decodePayload(const QString& payload)
 {
-    if (!isPayload(payload))
+    const std::optional<QJsonObject> object = cli::decodePayload(kPayloadPrefix, payload);
+    if (!object)
         return std::nullopt;
-    QJsonParseError error{};
-    const QJsonDocument doc =
-        QJsonDocument::fromJson(payload.mid(kPayloadPrefix.size()).toUtf8(), &error);
-    if (error.error != QJsonParseError::NoError || !doc.isObject())
-        return std::nullopt;
-    const QJsonObject object = doc.object();
-    return Request{object.value(QStringLiteral("query")).toString(),
-                   object.value(QStringLiteral("source")).toString(),
-                   object.value(QStringLiteral("dlc")).toString()};
+    return Request{object->value(QStringLiteral("query")).toString(),
+                   object->value(QStringLiteral("source")).toString(),
+                   object->value(QStringLiteral("dlc")).toString()};
 }
 
 QJsonObject run(const Request& request, const Hooks& hooks)
@@ -438,17 +380,9 @@ int exitCode(const QJsonObject& result)
 
 QJsonObject interpretReply(const std::optional<QString>& reply)
 {
-    if (!reply || reply->trimmed() == QStringLiteral("quitting")) {
-        return answer(QStringLiteral("not_running"),
-                      QStringLiteral("Sprout is not running. Start it, wait for the catalog, "
-                                     "then run --install again."));
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(reply->trimmed().toUtf8());
-    if (doc.isObject() && doc.object().contains(QStringLiteral("status")))
-        return doc.object();
-    return answer(QStringLiteral("error"),
-                  QStringLiteral("The running Sprout did not understand --install. Update it, "
-                                 "or restart it after updating."));
+    return cli::interpretReply(reply, QStringLiteral("--install"),
+                               QStringLiteral("Sprout is not running. Start it, wait for the "
+                                              "catalog, then run --install again."));
 }
 
 } // namespace arachnel::core::cli_install

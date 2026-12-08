@@ -1,9 +1,9 @@
 #include "cli_launch.h"
 
+#include "core/util/cli_common.h"
+
 #include <QHash>
 #include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonParseError>
 
 #include <algorithm>
 
@@ -11,28 +11,9 @@ namespace arachnel::core::cli_launch {
 
 namespace {
 
+using cli::answer;
+
 const QString kPayloadPrefix = QStringLiteral("arachnel-cli:launch-request/");
-constexpr int kMaxMatches = 10;
-
-/** Lowercase letters and digits only, as `--install` compares titles. */
-QString normalizedTitle(const QString& title)
-{
-    QString out;
-    out.reserve(title.size());
-    for (const QChar ch : title) {
-        if (ch.isLetterOrNumber())
-            out.append(ch.toCaseFolded());
-    }
-    return out;
-}
-
-QJsonObject answer(const QString& status, const QString& message)
-{
-    QJsonObject result;
-    result.insert(QStringLiteral("status"), status);
-    result.insert(QStringLiteral("message"), message);
-    return result;
-}
 
 QJsonObject answerFor(const QString& status, const QString& message, const Game& game)
 {
@@ -64,11 +45,7 @@ QJsonObject optionsAnswer(const QString& message, const Game& game, const QVecto
     return result;
 }
 
-struct Lookup
-{
-    std::optional<Game> game;
-    QVector<Game> candidates;
-};
+using Lookup = cli::TitleMatch<Game>;
 
 /** An exact id or one exact title picks a game; anything looser is only offered. */
 Lookup lookUp(const QString& query, const QVector<Game>& games)
@@ -77,25 +54,7 @@ Lookup lookUp(const QString& query, const QVector<Game>& games)
         if (game.id == query)
             return {game, {}};
     }
-    const QString wanted = normalizedTitle(query);
-    if (wanted.isEmpty())
-        return {};
-    QVector<Game> exact;
-    QVector<Game> partial;
-    for (const Game& game : games) {
-        const QString title = normalizedTitle(game.title);
-        if (title == wanted)
-            exact.append(game);
-        else if (title.contains(wanted))
-            partial.append(game);
-    }
-    if (exact.size() == 1)
-        return {exact.first(), {}};
-    if (!exact.isEmpty())
-        return {std::nullopt, exact.mid(0, kMaxMatches)};
-    std::stable_sort(partial.begin(), partial.end(),
-                     [](const Game& a, const Game& b) { return a.title.size() < b.title.size(); });
-    return {std::nullopt, partial.mid(0, kMaxMatches)};
+    return cli::matchTitle(query, games);
 }
 
 QString titleOf(const QString& gameId, const QVector<Game>& games)
@@ -111,16 +70,11 @@ QString titleOf(const QString& gameId, const QVector<Game>& games)
 
 std::optional<Request> parseArguments(const QStringList& arguments)
 {
-    const int at = arguments.indexOf(QStringLiteral("--launch"));
-    if (at < 0)
+    const std::optional<QString> query = cli::flagValue(arguments, QStringLiteral("--launch"));
+    if (!query)
         return std::nullopt;
-    Request request;
-    if (at + 1 < arguments.size() && !arguments.at(at + 1).startsWith(QStringLiteral("--")))
-        request.query = arguments.at(at + 1).trimmed();
-    const int option = arguments.indexOf(QStringLiteral("--option"));
-    if (option >= 0 && option + 1 < arguments.size())
-        request.optionId = arguments.at(option + 1).trimmed();
-    return request;
+    return Request{*query,
+                   cli::flagValue(arguments, QStringLiteral("--option")).value_or(QString())};
 }
 
 bool isPayload(const QString& payload)
@@ -134,22 +88,16 @@ QString encodePayload(const Request& request)
     object.insert(QStringLiteral("query"), request.query);
     if (!request.optionId.isEmpty())
         object.insert(QStringLiteral("option"), request.optionId);
-    return kPayloadPrefix
-        + QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    return cli::encodePayload(kPayloadPrefix, object);
 }
 
 std::optional<Request> decodePayload(const QString& payload)
 {
-    if (!isPayload(payload))
+    const std::optional<QJsonObject> object = cli::decodePayload(kPayloadPrefix, payload);
+    if (!object)
         return std::nullopt;
-    QJsonParseError error{};
-    const QJsonDocument doc =
-        QJsonDocument::fromJson(payload.mid(kPayloadPrefix.size()).toUtf8(), &error);
-    if (error.error != QJsonParseError::NoError || !doc.isObject())
-        return std::nullopt;
-    const QJsonObject object = doc.object();
-    return Request{object.value(QStringLiteral("query")).toString(),
-                   object.value(QStringLiteral("option")).toString()};
+    return Request{object->value(QStringLiteral("query")).toString(),
+                   object->value(QStringLiteral("option")).toString()};
 }
 
 QJsonObject run(const Request& request, const Hooks& hooks)
@@ -267,17 +215,9 @@ int exitCode(const QJsonObject& result)
 
 QJsonObject interpretReply(const std::optional<QString>& reply)
 {
-    if (!reply || reply->trimmed() == QStringLiteral("quitting")) {
-        return answer(QStringLiteral("not_running"),
-                      QStringLiteral("Sprout is not running or is closing. Run --launch again "
-                                     "to start it."));
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(reply->trimmed().toUtf8());
-    if (doc.isObject() && doc.object().contains(QStringLiteral("status")))
-        return doc.object();
-    return answer(QStringLiteral("error"),
-                  QStringLiteral("The running Sprout did not understand --launch. Update it, "
-                                 "or restart it after updating."));
+    return cli::interpretReply(reply, QStringLiteral("--launch"),
+                               QStringLiteral("Sprout is not running or is closing. Run --launch "
+                                              "again to start it."));
 }
 
 QJsonObject startingAnswer(const QString& query)
