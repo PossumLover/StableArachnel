@@ -32,6 +32,7 @@
 
 #include "core/facade/core_controller.h"
 #include "core/install/cli_install.h"
+#include "core/launch/cli_launch.h"
 #include "core/util/process_memory.h"
 #include "core/settings/settings_store.h"
 #include "core/i18n/translation_service.h"
@@ -103,21 +104,13 @@ void applyTranslations(QQmlApplicationEngine& engine, QCoreApplication& app)
                      });
 }
 
+/** The one-way `--launch` message copies from before v0.3.18 still send. */
 void launchFromCli(const QString& gameId)
 {
     if (gameId.isEmpty())
         return;
     arachnel::logDiagnostic(QStringLiteral("[cli] launch requested: %1").arg(gameId));
     arachnel::core::CoreController::instance().launchGame(gameId);
-}
-
-/** The game id after `--launch`, or empty. */
-QString cliLaunchArgument(const QStringList& args)
-{
-    const int at = args.indexOf(QStringLiteral("--launch"));
-    if (at >= 0 && at + 1 < args.size())
-        return args.at(at + 1).trimmed();
-    return {};
 }
 
 /** One line for whoever ran `--install`; a Windows GUI build first finds its console. */
@@ -253,30 +246,56 @@ int main(int argc, char* argv[])
             return runCliInstall(*install, *singleInstance);
         const QString launchLink = arachnel::findDeepLinkArgument(app.arguments());
 
-        // `--launch <gameId>`: launch a game through the running instance's real
-        // launch path, from a shell. For scripted debugging (scripts/dev/). It is
-        // deliberately NOT a URL verb: arachnel:// links reach this binary from any
-        // web page via xdg-open, and a page must not be able to start games. The
-        // payload scheme below can only come from this flag or a local process of
-        // the same user on the single-instance socket.
-        static const QString kCliLaunchPrefix = QStringLiteral("arachnel-cli:launch/");
-        const QString cliLaunchId = cliLaunchArgument(app.arguments());
+        // `--launch <gameId or title> [--option <id>]`: launch a library game through the
+        // running instance's real launch path, from a shell, and print a one-line JSON
+        // answer. It is deliberately NOT a URL verb: arachnel:// links reach this binary
+        // from any web page via xdg-open, and a page must not be able to start games. The
+        // payload schemes below can only come from this flag or a local process of the same
+        // user on the single-instance socket.
+        namespace cli_launch = arachnel::core::cli_launch;
+        const std::optional<cli_launch::Request> cliLaunch =
+            cli_launch::parseArguments(app.arguments());
+        if (cliLaunch && cliLaunch->query.isEmpty()) {
+            const QJsonObject usage = cli_launch::run(*cliLaunch, {});
+            printCliLine(QJsonDocument(usage).toJson(QJsonDocument::Compact));
+            return cli_launch::exitCode(usage);
+        }
 
         if (!singleInstance->tryBecomePrimary()) {
-            const bool handedOff = singleInstance->forwardToPrimary(
-                cliLaunchId.isEmpty() ? launchLink : kCliLaunchPrefix + cliLaunchId);
-            // The running copy is closing (it waits up to 5 s for plugin work, then saves).
-            // Start once it is gone rather than leave the user with no window.
-            if (handedOff || !singleInstance->waitToBecomePrimary(30000))
-                return 0;
+            if (cliLaunch) {
+                const std::optional<QString> reply = singleInstance->requestFromPrimary(
+                    cli_launch::encodePayload(*cliLaunch), 30000);
+                if (reply && reply->trimmed() != QStringLiteral("quitting")) {
+                    const QJsonObject result = cli_launch::interpretReply(reply);
+                    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
+                    return cli_launch::exitCode(result);
+                }
+                // The running copy is closing: start once it is gone, below.
+                if (!singleInstance->waitToBecomePrimary(30000)) {
+                    const QJsonObject result = cli_launch::interpretReply(std::nullopt);
+                    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
+                    return cli_launch::exitCode(result);
+                }
+            } else {
+                const bool handedOff = singleInstance->forwardToPrimary(launchLink);
+                // The running copy is closing (it waits up to 5 s for plugin work, then
+                // saves). Start once it is gone rather than leave the user with no window.
+                if (handedOff || !singleInstance->waitToBecomePrimary(30000))
+                    return 0;
+            }
         }
         singleInstance->setShuttingDownCheck([]() {
             return arachnel::core::CoreController::instance().quitRequested();
         });
         singleInstance->setRequestHandler([](const QString& payload) {
-            return arachnel::core::CoreController::instance().answerCliInstall(payload);
+            auto& core = arachnel::core::CoreController::instance();
+            if (arachnel::core::cli_launch::isPayload(payload))
+                return core.answerCliLaunch(payload);
+            return core.answerCliInstall(payload);
         });
 
+        // Copies from before v0.3.18 send `--launch` one way, with no answer to wait for.
+        static const QString kCliLaunchPrefix = QStringLiteral("arachnel-cli:launch/");
         QObject::connect(singleInstance, &arachnel::SingleInstanceGuard::messageReceived, &app,
                          [](const QString& url) {
                              if (url.startsWith(kCliLaunchPrefix)) {
@@ -286,9 +305,15 @@ int main(int argc, char* argv[])
                              arachnel::core::CoreController::instance().requestDeepLink(url);
                          });
 
-        if (!cliLaunchId.isEmpty()) {
-            // Started cold with --launch: give the library and plugins time to load.
-            QTimer::singleShot(8000, &app, [cliLaunchId]() { launchFromCli(cliLaunchId); });
+        if (cliLaunch) {
+            // Started cold with --launch: say so, then give the library and plugins time
+            // to load. This process goes on as Sprout itself.
+            printCliLine(QJsonDocument(cli_launch::startingAnswer(cliLaunch->query))
+                             .toJson(QJsonDocument::Compact));
+            // Same decisions as a running copy; nobody reads this answer, so it goes to the log.
+            QTimer::singleShot(8000, &app, [payload = cli_launch::encodePayload(*cliLaunch)]() {
+                arachnel::core::CoreController::instance().answerCliLaunch(payload);
+            });
         }
 
         if (!launchLink.isEmpty())

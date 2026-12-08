@@ -23,12 +23,13 @@ struct FakeSprout
     QSet<QString> installed;
     QHash<QString, QString> activeJobs;
     QHash<QString, QVector<cli_install::Offer>> offers;
-    QHash<QString, std::optional<int>> addonCounts;
+    QHash<QString, std::optional<QVector<cli_install::Addon>>> addonLists;
     QString blockingChoice;
     bool catalogLoading = false;
 
     QStringList openedPages;
     QList<QPair<QString, QString>> started;
+    QList<QStringList> startedDlc;
     QString nextJobId = QStringLiteral("job-1");
 
     cli_install::Hooks hooks()
@@ -47,18 +48,28 @@ struct FakeSprout
         h.isInstalled = [this](const QString& id) { return installed.contains(id); };
         h.activeJobId = [this](const QString& id) { return activeJobs.value(id); };
         h.offers = [this](const QString& id) { return offers.value(id); };
-        h.addonCount = [this](const QString& id) -> std::optional<int> {
-            return addonCounts.contains(id) ? addonCounts.value(id) : std::optional<int>(0);
+        h.addons = [this](const QString& id) -> std::optional<QVector<cli_install::Addon>> {
+            return addonLists.contains(id) ? addonLists.value(id)
+                                           : std::optional<QVector<cli_install::Addon>>(
+                                                 QVector<cli_install::Addon>{});
         };
         h.blockingChoice = [this]() { return blockingChoice; };
         h.openGamePage = [this](const QString& id) { openedPages.append(id); };
-        h.startInstall = [this](const QString& id, const QString& source) {
+        h.startInstall = [this](const QString& id, const QString& source,
+                                const QStringList& dlc) {
             started.append({id, source});
+            startedDlc.append(dlc);
             return nextJobId;
         };
         return h;
     }
 };
+
+QVector<cli_install::Addon> twoDlc()
+{
+    return {{QStringLiteral("steam-11"), QStringLiteral("Soundtrack")},
+            {QStringLiteral("steam-12"), QStringLiteral("Art Book")}};
+}
 
 cli_install::Offer offer(const QString& entryId, const QString& sourceId, const QString& name)
 {
@@ -89,6 +100,12 @@ private slots:
     void opensGamePageWhenUiWouldAsk_data();
     void opensGamePageWhenUiWouldAsk();
     void reportsBusyWhileAddonsLoad();
+    void listsDlcInsteadOfOpeningThePage();
+    void installsChosenDlc_data();
+    void installsChosenDlc();
+    void rejectsUnknownDlc();
+    void installsGameWithoutDlc_data();
+    void installsGameWithoutDlc();
     void reportsStartFailure();
     void usageForEmptyQuery();
     void exitCodes_data();
@@ -115,6 +132,13 @@ void CliInstallTests::parsesArguments()
     QCOMPARE(withSource->query, QStringLiteral("game-1"));
     QCOMPARE(withSource->sourceId, QStringLiteral("fitgirl"));
 
+    const auto withDlc = cli_install::parseArguments(
+        {QStringLiteral("sprout"), QStringLiteral("--install"), QStringLiteral("game-1"),
+         QStringLiteral("--dlc"), QStringLiteral("steam-11,steam-12")});
+    QVERIFY(withDlc);
+    QCOMPARE(withDlc->dlc, QStringLiteral("steam-11,steam-12"));
+    QVERIFY(withDlc->sourceId.isEmpty());
+
     const auto missing = cli_install::parseArguments(
         {QStringLiteral("sprout"), QStringLiteral("--install")});
     QVERIFY(missing);
@@ -124,7 +148,7 @@ void CliInstallTests::parsesArguments()
 void CliInstallTests::payloadRoundTrips()
 {
     const cli_install::Request request{QStringLiteral("Tom & Jerry: \"Special\"\nEdition"),
-                                       QStringLiteral("src/1")};
+                                       QStringLiteral("src/1"), QStringLiteral("all")};
     const QString payload = cli_install::encodePayload(request);
     QVERIFY(payload.startsWith(QStringLiteral("arachnel-cli:install/")));
     QVERIFY(!payload.contains(QLatin1Char('\n')));
@@ -133,6 +157,7 @@ void CliInstallTests::payloadRoundTrips()
     QVERIFY(decoded);
     QCOMPARE(decoded->query, request.query);
     QCOMPARE(decoded->sourceId, request.sourceId);
+    QCOMPARE(decoded->dlc, request.dlc);
 
     QVERIFY(!cli_install::decodePayload(QStringLiteral("arachnel://game/x")));
     QVERIFY(!cli_install::decodePayload(QStringLiteral("arachnel-cli:install/not json")));
@@ -268,7 +293,7 @@ void CliInstallTests::installsFromChosenSource()
                          {offer(QStringLiteral("g"), QStringLiteral("s1"), QStringLiteral("One")),
                           offer(QStringLiteral("g-2"), QStringLiteral("s2"), QStringLiteral("Two"))});
     // The chosen offer's own DLC list decides, not the showcase row's.
-    sprout.addonCounts.insert(QStringLiteral("g"), 3);
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
     const QJsonObject result =
         cli_install::run({QStringLiteral("g"), QStringLiteral("s2")}, sprout.hooks());
 
@@ -307,27 +332,21 @@ void CliInstallTests::singleOfferUsesItsSource()
 void CliInstallTests::opensGamePageWhenUiWouldAsk_data()
 {
     QTest::addColumn<QString>("blocking");
-    QTest::addColumn<int>("addons");
-    QTest::addColumn<QString>("reason");
-    QTest::newRow("several libraries") << QStringLiteral("library") << 0 << QStringLiteral("library");
-    QTest::newRow("proton missing") << QStringLiteral("proton") << 0 << QStringLiteral("proton");
-    QTest::newRow("dlc to pick") << QString() << 2 << QStringLiteral("addons");
+    QTest::newRow("several libraries") << QStringLiteral("library");
+    QTest::newRow("proton missing") << QStringLiteral("proton");
 }
 
 void CliInstallTests::opensGamePageWhenUiWouldAsk()
 {
     QFETCH(QString, blocking);
-    QFETCH(int, addons);
-    QFETCH(QString, reason);
 
     FakeSprout sprout;
     sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
     sprout.blockingChoice = blocking;
-    sprout.addonCounts.insert(QStringLiteral("g"), addons);
     const QJsonObject result = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
 
     QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("needs_choice"));
-    QCOMPARE(result.value(QStringLiteral("reason")).toString(), reason);
+    QCOMPARE(result.value(QStringLiteral("reason")).toString(), blocking);
     QCOMPARE(sprout.openedPages, QStringList{QStringLiteral("g")});
     QVERIFY(sprout.started.isEmpty());
 }
@@ -336,10 +355,90 @@ void CliInstallTests::reportsBusyWhileAddonsLoad()
 {
     FakeSprout sprout;
     sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
-    sprout.addonCounts.insert(QStringLiteral("g"), std::nullopt);
+    sprout.addonLists.insert(QStringLiteral("g"), std::nullopt);
     const QJsonObject result = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
     QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("busy"));
     QVERIFY(sprout.started.isEmpty());
+}
+
+void CliInstallTests::listsDlcInsteadOfOpeningThePage()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("addons"));
+    QCOMPARE(cli_install::exitCode(result), 3);
+    const QJsonArray addons = result.value(QStringLiteral("addons")).toArray();
+    QCOMPARE(addons.size(), 2);
+    QCOMPARE(addons.at(0).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("steam-11"));
+    QCOMPARE(addons.at(0).toObject().value(QStringLiteral("title")).toString(), QStringLiteral("Soundtrack"));
+    // A caller in a shell answers with --dlc; no dialog waits for someone at the screen.
+    QVERIFY(sprout.openedPages.isEmpty());
+    QVERIFY(sprout.started.isEmpty());
+}
+
+void CliInstallTests::installsChosenDlc_data()
+{
+    QTest::addColumn<QString>("dlc");
+    QTest::addColumn<QStringList>("expected");
+    QTest::newRow("all") << QStringLiteral("all") << QStringList{"steam-11", "steam-12"};
+    QTest::newRow("none") << QStringLiteral("none") << QStringList{};
+    QTest::newRow("one id") << QStringLiteral("steam-12") << QStringList{"steam-12"};
+    QTest::newRow("ids with spaces") << QStringLiteral(" steam-12 , steam-11 ")
+                                     << QStringList{"steam-12", "steam-11"};
+    QTest::newRow("case of all") << QStringLiteral("ALL") << QStringList{"steam-11", "steam-12"};
+}
+
+void CliInstallTests::installsChosenDlc()
+{
+    QFETCH(QString, dlc);
+    QFETCH(QStringList, expected);
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}, dlc}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("started"));
+    QCOMPARE(sprout.startedDlc, QList<QStringList>{expected});
+    QStringList reported;
+    for (const QJsonValue& id : result.value(QStringLiteral("dlc")).toArray())
+        reported.append(id.toString());
+    QCOMPARE(reported, expected);
+    QVERIFY(sprout.openedPages.isEmpty());
+}
+
+void CliInstallTests::rejectsUnknownDlc()
+{
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    sprout.addonLists.insert(QStringLiteral("g"), twoDlc());
+    const QJsonObject result =
+        cli_install::run({QStringLiteral("g"), {}, QStringLiteral("steam-11,steam-99")}, sprout.hooks());
+
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("addons"));
+    QVERIFY(result.value(QStringLiteral("message")).toString().contains(QStringLiteral("steam-99")));
+    QCOMPARE(result.value(QStringLiteral("addons")).toArray().size(), 2);
+    QVERIFY(sprout.started.isEmpty());
+}
+
+void CliInstallTests::installsGameWithoutDlc_data()
+{
+    QTest::addColumn<QString>("dlc");
+    QTest::newRow("no flag") << QString();
+    QTest::newRow("all") << QStringLiteral("all");
+    QTest::newRow("none") << QStringLiteral("none");
+}
+
+void CliInstallTests::installsGameWithoutDlc()
+{
+    QFETCH(QString, dlc);
+    FakeSprout sprout;
+    sprout.rows = {{QStringLiteral("g"), QStringLiteral("Game")}};
+    const QJsonObject result = cli_install::run({QStringLiteral("g"), {}, dlc}, sprout.hooks());
+    QCOMPARE(result.value(QStringLiteral("status")).toString(), QStringLiteral("started"));
+    QCOMPARE(sprout.startedDlc, QList<QStringList>{QStringList{}});
 }
 
 void CliInstallTests::reportsStartFailure()
@@ -369,6 +468,7 @@ void CliInstallTests::exitCodes_data()
     QTest::newRow("usage") << QStringLiteral("usage") << 2;
     QTest::newRow("matches") << QStringLiteral("matches") << 3;
     QTest::newRow("sources") << QStringLiteral("sources") << 3;
+    QTest::newRow("addons") << QStringLiteral("addons") << 3;
     QTest::newRow("not_found") << QStringLiteral("not_found") << 4;
     QTest::newRow("installed") << QStringLiteral("installed") << 5;
     QTest::newRow("downloading") << QStringLiteral("downloading") << 6;

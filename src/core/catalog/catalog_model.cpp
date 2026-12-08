@@ -19,14 +19,7 @@ int steamCdnSelectableAddonCount(const CatalogEntry& entry)
 {
     if (entry.sourceId != QStringLiteral("steamidra"))
         return entry.addons.size();
-    int n = 0;
-    for (const CatalogComponent& c : entry.addons) {
-        if (!isSteamStoreDlcId(c.id))
-            continue;
-        if (c.kind != CatalogItemKind::Dlc && c.kind != CatalogItemKind::Addon)
-            continue;
-        ++n;
-    }
+    const int n = int(selectableCatalogAddons(entry).size());
     // Catalog stays id-light: dlcCount from relay until /dlcs fills addons.
     if (n == 0 && entry.dlcCount > 0)
         return entry.dlcCount;

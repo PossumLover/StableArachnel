@@ -50,14 +50,24 @@ QString CoreController::answerCliInstall(const QString& payload)
         return offers;
     };
     // The details page asks for DLC once ensureCatalogAddons() reports the list ready.
-    hooks.addonCount = [this](const QString& id) -> std::optional<int> {
+    hooks.addons = [this](const QString& id) -> std::optional<QVector<cli_install::Addon>> {
         if (!ensureCatalogAddons(id))
             return std::nullopt;
-        const QVariant count = entryDetails(id).value(QStringLiteral("addonCount"));
-        if (count.isValid())
-            return count.toInt();
-        const CatalogEntry* entry = findCatalogEntry(id);
-        return entry ? int(entry->addons.size()) : 0;
+        std::optional<CatalogEntry> entry;
+        {
+            QReadLocker locker(&m_catalogCacheLock);
+            if (const CatalogEntry* cached = findCatalogEntry(id))
+                entry = *cached;
+        }
+        // Offers from another source are not in the merged cache; their DLC rides on the offer.
+        if (!entry)
+            entry = resolveCatalogEntry(id);
+        QVector<cli_install::Addon> addons;
+        if (entry) {
+            for (const CatalogComponent& addon : selectableCatalogAddons(*entry))
+                addons.append({addon.id, addon.title});
+        }
+        return addons;
     };
     hooks.blockingChoice = [this]() {
         if (!protonReady())
@@ -68,7 +78,8 @@ QString CoreController::answerCliInstall(const QString& payload)
     };
     hooks.openGamePage = [this](const QString& id) { requestDeepLink(id); };
     // The same call the details page makes: the game's id, plus the source when it has one.
-    hooks.startInstall = [this](const QString& id, const QString& sourceId) {
+    hooks.startInstall = [this](const QString& id, const QString& sourceId,
+                                const QStringList& dlcIds) {
         std::optional<CatalogEntry> entry =
             sourceId.isEmpty() || !m_catalogController
                 ? resolveCatalogEntry(id)
@@ -77,7 +88,10 @@ QString CoreController::answerCliInstall(const QString& payload)
             showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(id));
             return QString();
         }
-        return installResolvedCatalogEntry(*entry, {}, {}, {});
+        QVariantList addonIds;
+        for (const QString& dlcId : dlcIds)
+            addonIds.append(dlcId);
+        return installResolvedCatalogEntry(*entry, {}, addonIds, {});
     };
 
     const QJsonObject result = cli_install::run(*request, hooks);

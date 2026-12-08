@@ -139,6 +139,23 @@ struct CatalogFilterRow {
     quint8 flags = 0;
 };
 
+/**
+ * The DLC the install picker offers. steamidra rows can carry Online Fix zips and other
+ * non-store rows, so only Store DLC and add-ons count there; other sources offer them all.
+ */
+inline QVector<CatalogComponent> selectableCatalogAddons(const CatalogEntry& entry)
+{
+    if (entry.sourceId != QLatin1String("steamidra"))
+        return entry.addons;
+    QVector<CatalogComponent> out;
+    for (const CatalogComponent& c : entry.addons) {
+        if (isSteamStoreDlcId(c.id)
+            && (c.kind == CatalogItemKind::Dlc || c.kind == CatalogItemKind::Addon))
+            out.append(c);
+    }
+    return out;
+}
+
 inline CatalogFilterRow catalogFilterRowFromEntry(const CatalogEntry& entry, quint8 sourceSlot)
 {
     CatalogFilterRow row;

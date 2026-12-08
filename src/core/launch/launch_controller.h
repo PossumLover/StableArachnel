@@ -44,6 +44,8 @@ public:
                      ProtonManager* protons, SteamlessService* steamless, Hooks hooks,
                      QObject* parent = nullptr);
     bool gameRunning() const { return !m_gameId.isEmpty(); }
+    /** A launch is getting its runtime ready; Play ignores clicks until it starts. */
+    bool launchPending() const { return m_launchPending; }
     QString runningGameId() const { return m_gameId; }
     QString runningGameTitle() const { return m_gameTitle; }
     QString runningGameCoverUrl() const { return m_gameCoverUrl; }

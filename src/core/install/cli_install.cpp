@@ -67,6 +67,55 @@ QJsonArray offersJson(const QVector<Offer>& offers)
     return out;
 }
 
+QJsonArray addonsJson(const QVector<Addon>& addons)
+{
+    QJsonArray out;
+    for (const Addon& addon : addons) {
+        QJsonObject item;
+        item.insert(QStringLiteral("id"), addon.id);
+        item.insert(QStringLiteral("title"), addon.title);
+        out.append(item);
+    }
+    return out;
+}
+
+QJsonObject addonsAnswer(const QString& message, const CatalogRow& game,
+                         const QVector<Addon>& addons)
+{
+    QJsonObject result = answerFor(QStringLiteral("addons"), message, game);
+    result.insert(QStringLiteral("addons"), addonsJson(addons));
+    return result;
+}
+
+struct DlcChoice
+{
+    QStringList ids;
+    QStringList unknown;
+};
+
+/** `--dlc all`, `--dlc none`, or the listed ids, checked against the game's own DLC. */
+DlcChoice chooseDlc(const QString& choice, const QVector<Addon>& addons)
+{
+    DlcChoice chosen;
+    const QString trimmed = choice.trimmed();
+    if (trimmed.compare(QStringLiteral("none"), Qt::CaseInsensitive) == 0)
+        return chosen;
+    if (trimmed.compare(QStringLiteral("all"), Qt::CaseInsensitive) == 0) {
+        for (const Addon& addon : addons)
+            chosen.ids.append(addon.id);
+        return chosen;
+    }
+    for (const QString& part : trimmed.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString id = part.trimmed();
+        if (id.isEmpty() || chosen.ids.contains(id))
+            continue;
+        const bool known = std::any_of(addons.cbegin(), addons.cend(),
+                                       [&](const Addon& addon) { return addon.id == id; });
+        (known ? chosen.ids : chosen.unknown).append(id);
+    }
+    return chosen;
+}
+
 struct Lookup
 {
     std::optional<CatalogRow> game;
@@ -120,7 +169,8 @@ QJsonObject needsChoice(const QString& reason, const QString& message, const Cat
     return result;
 }
 
-QJsonObject install(const CatalogRow& game, const QString& requestedSource, const Hooks& hooks)
+QJsonObject install(const CatalogRow& game, const QString& requestedSource,
+                    const QString& requestedDlc, const Hooks& hooks)
 {
     // Which source: the caller's pick, the only one there is, or the game's own row.
     const QVector<Offer> offers = hooks.offers(game.id);
@@ -165,7 +215,7 @@ QJsonObject install(const CatalogRow& game, const QString& requestedSource, cons
                            game, hooks);
     }
 
-    const std::optional<int> addons = hooks.addonCount(installId);
+    const std::optional<QVector<Addon>> addons = hooks.addons(installId);
     if (!addons) {
         return answerFor(QStringLiteral("busy"),
                          QStringLiteral("Sprout is still loading the DLC list for %1. Run the "
@@ -173,16 +223,22 @@ QJsonObject install(const CatalogRow& game, const QString& requestedSource, cons
                              .arg(game.title),
                          game);
     }
-    if (*addons > 0) {
-        return needsChoice(QStringLiteral("addons"),
-                           QStringLiteral("%1 has %2 DLC to choose from. Sprout opened the "
-                                          "game so the user can pick them and install.")
-                               .arg(game.title)
-                               .arg(*addons),
-                           game, hooks);
+    if (!addons->isEmpty() && requestedDlc.trimmed().isEmpty()) {
+        return addonsAnswer(
+            QStringLiteral("%1 has %2 DLC. Run again with --dlc all, --dlc none, or --dlc "
+                           "<id,id> using ids from addons.")
+                .arg(game.title)
+                .arg(addons->size()),
+            game, *addons);
+    }
+    const DlcChoice dlc = chooseDlc(requestedDlc, *addons);
+    if (!dlc.unknown.isEmpty()) {
+        return addonsAnswer(QStringLiteral("%1 has no DLC %2. Pick ids from addons.")
+                                .arg(game.title, dlc.unknown.join(QStringLiteral(", "))),
+                            game, *addons);
     }
 
-    const QString jobId = hooks.startInstall(game.id, sourceId);
+    const QString jobId = hooks.startInstall(game.id, sourceId, dlc.ids);
     if (jobId.isEmpty()) {
         return answerFor(QStringLiteral("error"),
                          QStringLiteral("Sprout could not start the download for %1. Its notice "
@@ -194,6 +250,7 @@ QJsonObject install(const CatalogRow& game, const QString& requestedSource, cons
                                    QStringLiteral("Started installing %1.").arg(game.title), game);
     result.insert(QStringLiteral("jobId"), jobId);
     result.insert(QStringLiteral("sourceId"), sourceId);
+    result.insert(QStringLiteral("dlc"), QJsonArray::fromStringList(dlc.ids));
     return result;
 }
 
@@ -210,6 +267,9 @@ std::optional<Request> parseArguments(const QStringList& arguments)
     const int source = arguments.indexOf(QStringLiteral("--source"));
     if (source >= 0 && source + 1 < arguments.size())
         request.sourceId = arguments.at(source + 1).trimmed();
+    const int dlc = arguments.indexOf(QStringLiteral("--dlc"));
+    if (dlc >= 0 && dlc + 1 < arguments.size())
+        request.dlc = arguments.at(dlc + 1).trimmed();
     return request;
 }
 
@@ -224,6 +284,8 @@ QString encodePayload(const Request& request)
     object.insert(QStringLiteral("query"), request.query);
     if (!request.sourceId.isEmpty())
         object.insert(QStringLiteral("source"), request.sourceId);
+    if (!request.dlc.isEmpty())
+        object.insert(QStringLiteral("dlc"), request.dlc);
     return kPayloadPrefix
         + QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
@@ -239,7 +301,8 @@ std::optional<Request> decodePayload(const QString& payload)
         return std::nullopt;
     const QJsonObject object = doc.object();
     return Request{object.value(QStringLiteral("query")).toString(),
-                   object.value(QStringLiteral("source")).toString()};
+                   object.value(QStringLiteral("source")).toString(),
+                   object.value(QStringLiteral("dlc")).toString()};
 }
 
 QJsonObject run(const Request& request, const Hooks& hooks)
@@ -248,7 +311,7 @@ QJsonObject run(const Request& request, const Hooks& hooks)
     if (query.isEmpty()) {
         return answer(QStringLiteral("usage"),
                       QStringLiteral("Usage: SproutLauncher --install <gameId or title> "
-                                     "[--source <sourceId>]"));
+                                     "[--source <sourceId>] [--dlc all|none|<id,id>]"));
     }
 
     const Lookup found = lookUp(query, hooks);
@@ -283,7 +346,7 @@ QJsonObject run(const Request& request, const Hooks& hooks)
         return answerFor(QStringLiteral("installed"),
                          QStringLiteral("%1 is already installed.").arg(game.title), game);
     }
-    return install(game, request.sourceId, hooks);
+    return install(game, request.sourceId, request.dlc, hooks);
 }
 
 int exitCode(const QJsonObject& result)
@@ -292,6 +355,7 @@ int exitCode(const QJsonObject& result)
         {QStringLiteral("started"), 0},     {QStringLiteral("error"), 1},
         {QStringLiteral("not_running"), 1}, {QStringLiteral("usage"), 2},
         {QStringLiteral("matches"), 3},     {QStringLiteral("sources"), 3},
+        {QStringLiteral("addons"), 3},
         {QStringLiteral("not_found"), 4},   {QStringLiteral("installed"), 5},
         {QStringLiteral("downloading"), 6}, {QStringLiteral("needs_choice"), 7},
         {QStringLiteral("busy"), 8},

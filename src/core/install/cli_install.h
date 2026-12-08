@@ -9,7 +9,8 @@
 #include <optional>
 
 /**
- * `SproutLauncher --install <id or title> [--source <sourceId>]`: install a catalog game
+ * `SproutLauncher --install <id or title> [--source <sourceId>] [--dlc all|none|<id,id>]`:
+ * install a catalog game
  * through the running instance, from a shell (a person or a local model driving Sprout).
  *
  * The second process forwards an `arachnel-cli:install/<json>` payload over the
@@ -17,9 +18,10 @@
  * Like `--launch`, it is deliberately NOT an arachnel:// URL verb: web pages reach those
  * links, and a page must not be able to start downloads.
  *
- * Every decision the details page leaves to the user (which game, which source, which
- * library, which DLC, installing Proton) is either handed back to the caller or, when it
- * needs a dialog, the game's page is opened in Sprout instead of guessing.
+ * Every decision the details page leaves to the user is either handed back to the caller
+ * (which game, which source, which DLC: answer again with --source or --dlc) or, when only
+ * a dialog can settle it (which library, installing Proton), the game's page is opened in
+ * Sprout instead of guessing.
  */
 namespace arachnel::core::cli_install {
 
@@ -27,9 +29,10 @@ struct Request
 {
     QString query;    ///< catalog id, or a title
     QString sourceId; ///< optional: pick one of several install sources
+    QString dlc;      ///< optional: "all", "none", or comma-separated DLC ids
 };
 
-/** `--install <query> [--source <id>]`, or nullopt when there is no `--install`. */
+/** `--install <query> [--source <id>] [--dlc <choice>]`, or nullopt without `--install`. */
 std::optional<Request> parseArguments(const QStringList& arguments);
 
 bool isPayload(const QString& payload);
@@ -37,6 +40,12 @@ QString encodePayload(const Request& request);
 std::optional<Request> decodePayload(const QString& payload);
 
 struct CatalogRow
+{
+    QString id;
+    QString title;
+};
+
+struct Addon
 {
     QString id;
     QString title;
@@ -60,19 +69,24 @@ struct Hooks
     std::function<QString(const QString& entryId)> activeJobId; ///< empty when none
     std::function<QVector<Offer>(const QString& entryId)> offers;
     /** DLC the user would be asked to pick from; nullopt while the list still loads. */
-    std::function<std::optional<int>(const QString& entryId)> addonCount;
+    std::function<std::optional<QVector<Addon>>(const QString& entryId)> addons;
     /** A dialog the UI would show before any install: "library", "proton", or empty. */
     std::function<QString()> blockingChoice;
     std::function<void(const QString& entryId)> openGamePage;
-    /** Starts the install like the details page does; returns the job id, empty on failure. */
-    std::function<QString(const QString& entryId, const QString& sourceId)> startInstall;
+    /**
+     * Starts the install like the details page does, with the chosen DLC ids; returns the
+     * job id, empty on failure.
+     */
+    std::function<QString(const QString& entryId, const QString& sourceId,
+                          const QStringList& dlcIds)>
+        startInstall;
 };
 
 /**
  * Resolve the request and start the install. The answer always has `status` and `message`:
- * started (jobId), matches (matches[]), sources (sources[]), not_found, installed,
- * downloading (jobId), needs_choice (reason; the game's page was opened), busy (try again),
- * usage, error.
+ * started (jobId, dlc[]), matches (matches[]), sources (sources[]), addons (addons[]),
+ * not_found, installed, downloading (jobId), needs_choice (reason; the game's page was
+ * opened), busy (try again), usage, error.
  */
 QJsonObject run(const Request& request, const Hooks& hooks);
 
