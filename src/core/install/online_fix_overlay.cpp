@@ -63,6 +63,17 @@ QString appendDllOverride(QString overrides, const QString& dllStem, const QStri
     return overrides + key + mode;
 }
 
+QString appendDllOverrides(QString overrides, const QString& additions)
+{
+    for (const QString& token : additions.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QString stem = token.section(QLatin1Char('='), 0, 0).trimmed();
+        const QString mode = QLatin1Char('=') + token.section(QLatin1Char('='), 1).trimmed();
+        if (!stem.isEmpty())
+            overrides = appendDllOverride(overrides, stem, mode);
+    }
+    return overrides;
+}
+
 QString findSteamidraCmdStub()
 {
     const QStringList roots = {
@@ -186,15 +197,8 @@ QString buildOverlayWineDllOverrides(const QString& overlayDir)
     for (const QString& listName :
          {QStringLiteral("winmm.txt"), QStringLiteral("dlllist.txt")}) {
         const QString listPath = dir.filePath(listName);
-        if (QFileInfo::exists(listPath)) {
-            for (const QString& token :
-                 readDllListOverrides(listPath).split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-                const QString stem = token.section(QLatin1Char('='), 0, 0).trimmed();
-                const QString mode = QLatin1Char('=') + token.section(QLatin1Char('='), 1).trimmed();
-                if (!stem.isEmpty())
-                    overrides = appendDllOverride(overrides, stem, mode);
-            }
-        }
+        if (QFileInfo::exists(listPath))
+            overrides = appendDllOverrides(overrides, readDllListOverrides(listPath));
     }
 
     const QStringList dlls = dir.entryList({QStringLiteral("*.dll")}, QDir::Files);
@@ -522,53 +526,27 @@ struct LayoutWalker {
 
 bool renameOverlayInDir(const QDir& dir, bool enable, QString* error)
 {
-    bool touched = false;
-    for (const QString& name : overlayDllNames()) {
+    QStringList names = overlayDllNames();
+    names.append(QStringLiteral("steam_appid.txt"));
+    for (const QString& name : names) {
         const QString active = dir.filePath(name);
         const QString disabled = active + QLatin1String(kDisabledSuffix);
-        if (enable) {
-            if (!QFileInfo::exists(disabled))
-                continue;
-            if (QFileInfo::exists(active))
-                QFile::remove(active);
-            if (!QFile::rename(disabled, active)) {
-                if (error)
-                    *error = QCoreApplication::translate("Core", "Failed to enable Online Fix: %1")
-                                 .arg(active);
-                return false;
-            }
-            touched = true;
-        } else {
-            if (!QFileInfo::exists(active))
-                continue;
-            if (QFileInfo::exists(disabled))
-                QFile::remove(disabled);
-            if (!QFile::rename(active, disabled)) {
-                if (error)
-                    *error = QCoreApplication::translate("Core", "Failed to disable Online Fix: %1")
-                                 .arg(active);
-                return false;
-            }
-            touched = true;
+        const QString from = enable ? disabled : active;
+        const QString to = enable ? active : disabled;
+        if (!QFileInfo::exists(from))
+            continue;
+        if (QFileInfo::exists(to))
+            QFile::remove(to);
+        // steam_appid.txt is the FakeAppId fallback (32-bit / no matching winmm); its
+        // rename is best-effort, a DLL rename failure aborts the toggle.
+        if (!QFile::rename(from, to) && name != QStringLiteral("steam_appid.txt")) {
+            if (error)
+                *error = (enable
+                    ? QCoreApplication::translate("Core", "Failed to enable Online Fix: %1")
+                    : QCoreApplication::translate("Core", "Failed to disable Online Fix: %1")).arg(active);
+            return false;
         }
     }
-    // steam_appid.txt FakeAppId fallback (32-bit / no matching winmm).
-    const QString appIdFile = dir.filePath(QStringLiteral("steam_appid.txt"));
-    const QString appIdOff = appIdFile + QLatin1String(kDisabledSuffix);
-    if (enable) {
-        if (QFileInfo::exists(appIdOff)) {
-            if (QFileInfo::exists(appIdFile))
-                QFile::remove(appIdFile);
-            QFile::rename(appIdOff, appIdFile);
-            touched = true;
-        }
-    } else if (QFileInfo::exists(appIdFile)) {
-        if (QFileInfo::exists(appIdOff))
-            QFile::remove(appIdOff);
-        QFile::rename(appIdFile, appIdOff);
-        touched = true;
-    }
-    Q_UNUSED(touched);
     return true;
 }
 
@@ -718,6 +696,19 @@ FixLayoutScan scanFixLayout(const QString& installPath, int entryLimit)
     return scan;
 }
 
+static bool overlayEnabledInDir(const QDir& dir)
+{
+    const bool hasActiveDll = dirHasActiveOverlayDll(dir);
+    const bool hasDisabled = dirHasDisabledOverlay(dir);
+    // Default on: live DLLs, or FakeAppId mode (ini/txt + steam_appid) when nothing was
+    // renamed off. Disable renames both DLLs and steam_appid.txt.
+    const bool fakeAppIdMode = dir.exists(QStringLiteral("steam_appid.txt"))
+        && (dir.exists(QStringLiteral("SteamFix.ini"))
+            || dir.exists(QStringLiteral("OnlineFix.ini"))
+            || dir.exists(QStringLiteral("winmm.txt")));
+    return (hasActiveDll || (fakeAppIdMode && !hasDisabled)) && !unsteamIsLiveIn(dir);
+}
+
 static OnlineFixOverlayState detectLayout(const FixLayoutScan::Layout& layout)
 {
     const QString& installPath = layout.path;
@@ -731,16 +722,7 @@ static OnlineFixOverlayState detectLayout(const FixLayoutScan::Layout& layout)
         state.present = true;
         state.overlayDir = dirs.first();
         for (const QString& path : dirs) {
-            const QDir dir(path);
-            const bool hasActiveDll = dirHasActiveOverlayDll(dir);
-            const bool hasDisabled = dirHasDisabledOverlay(dir);
-            // Default on: live DLLs, or FakeAppId mode (ini/txt + steam_appid) when nothing was
-            // renamed off. Disable renames both DLLs and steam_appid.txt.
-            const bool fakeAppIdMode = dir.exists(QStringLiteral("steam_appid.txt"))
-                && (dir.exists(QStringLiteral("SteamFix.ini"))
-                    || dir.exists(QStringLiteral("OnlineFix.ini"))
-                    || dir.exists(QStringLiteral("winmm.txt")));
-            if ((hasActiveDll || (fakeAppIdMode && !hasDisabled)) && !unsteamIsLiveIn(dir)) {
+            if (overlayEnabledInDir(QDir(path))) {
                 state.enabled = true;
                 state.overlayDir = path;
                 break;
@@ -1163,6 +1145,16 @@ int healOnlineFixLayoutForExecutable(const QString& installPath, const QString& 
     return healOnlineFixLayoutForExecutable(scanFixLayout(installPath), executablePath);
 }
 
+static QString onlineFixLoaderDirectory(const QStringList& dirs)
+{
+    for (const QString& dir : dirs) {
+        if (QFileInfo::exists(QDir(dir).filePath(QStringLiteral("dlllist.txt")))
+            && QFileInfo::exists(QDir(dir).filePath(QStringLiteral("winmm.dll"))))
+            return dir;
+    }
+    return {};
+}
+
 int healOnlineFixLayoutForExecutable(const FixLayoutScan& scan, const QString& executablePath)
 {
     const QString& installPath = scan.install.path;
@@ -1183,16 +1175,7 @@ int healOnlineFixLayoutForExecutable(const FixLayoutScan& scan, const QString& e
             return 0;
     }
 
-    // Find the directory that actually holds the fix, and stop if it is already the
-    // executable's own.
-    QString sourceDir;
-    for (const QString& dir : scan.install.fixDirs) {
-        if (QFileInfo::exists(QDir(dir).filePath(QStringLiteral("dlllist.txt")))
-            && QFileInfo::exists(QDir(dir).filePath(QStringLiteral("winmm.dll")))) {
-            sourceDir = dir;
-            break;
-        }
-    }
+    const QString sourceDir = onlineFixLoaderDirectory(scan.install.fixDirs);
     if (sourceDir.isEmpty()
         || QFileInfo(sourceDir).absoluteFilePath() == QFileInfo(exeDir).absoluteFilePath())
         return 0;
@@ -1211,18 +1194,13 @@ int healOnlineFixLayoutForExecutable(const FixLayoutScan& scan, const QString& e
 
     int placed = 0;
     for (const QString& name : wanted) {
-        if (name.isEmpty())
-            continue;
         const QString from = QDir(sourceDir).filePath(name);
-        if (!QFileInfo::exists(from))
-            continue;
         const QString to = QDir(exeDir).filePath(name);
         // Never overwrite: a file already beside the executable may be a deliberately
         // different build of the layer, and replacing it with the copy from the install
         // root is how a working setup gets broken. Only fill in what is missing.
-        if (QFileInfo::exists(to))
-            continue;
-        if (QFile::copy(from, to))
+        if (!name.isEmpty() && QFileInfo::exists(from) && !QFileInfo::exists(to)
+            && QFile::copy(from, to))
             ++placed;
     }
     return placed;
@@ -1276,12 +1254,7 @@ void mergeOverlayWineDllOverrides(const QString& overlayDir, QString& wineDllOve
         wineDllOverrides = overrides;
         return;
     }
-    for (const QString& token : overrides.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-        const QString stem = token.section(QLatin1Char('='), 0, 0).trimmed();
-        const QString mode = QLatin1Char('=') + token.section(QLatin1Char('='), 1).trimmed();
-        if (!stem.isEmpty())
-            wineDllOverrides = appendDllOverride(wineDllOverrides, stem, mode);
-    }
+    wineDllOverrides = appendDllOverrides(wineDllOverrides, overrides);
 }
 
 void setSteamRuntimeEnvironment(LaunchInfo* info, bool forceOverlay)

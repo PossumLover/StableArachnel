@@ -1,6 +1,9 @@
 #include "online_fix_overlay.h"
+#include "unsteam_overlay.h"
 
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -87,6 +90,7 @@ private slots:
 
     void cleanup()
     {
+        setUnsteamPayloadDirOverride({});
         if (!appData.isEmpty())
             QVERIFY(QDir(appData).removeRecursively());
     }
@@ -121,6 +125,245 @@ private slots:
         const auto scan = scanFixLayout(install.path());
         QCOMPARE(scan.install.fixDirs, found ? QStringList{QFileInfo(path).absolutePath()} : QStringList{});
         QCOMPARE(detectOnlineFixOverlay(scan).present, found);
+    }
+
+    void toggleReplacesParkedFilesAndPreservesMarkerKeys()
+    {
+        QTemporaryDir game;
+        const QString marker = game.filePath(".arachnel-steamidra");
+        QVERIFY(putFile(marker, R"({"keep":1,"onlineFix":{"backend":"old","other":2}})"));
+        const QString dll = game.filePath("OnlineFix64.dll");
+        QVERIFY(putFile(dll, "live"));
+        QVERIFY(putFile(dll + ".arachnel-off", "stale"));
+        QVERIFY(putFile(game.filePath("steam_appid.txt"), "480"));
+        for (bool enabled : {false, true}) {
+            QVERIFY(setOnlineFixOverlayEnabled(game.path(), enabled));
+            const QString suffix = enabled ? "" : ".arachnel-off";
+            QCOMPARE(readFile(dll + suffix), "live");
+            QCOMPARE(readFile(game.filePath("steam_appid.txt") + suffix), "480");
+            QCOMPARE(detectOnlineFixOverlay(game.path()).enabled, enabled);
+            const QJsonObject fix{{"enabled", enabled}, {"embedded", true}, {"other", 2}};
+            const QJsonObject expected{{"keep", 1}, {"onlineFix", fix}};
+            QCOMPARE(QJsonDocument::fromJson(readFile(marker)).object(), expected);
+        }
+    }
+
+    void healBesideExecutableOnlyOnce()
+    {
+        QTemporaryDir game;
+        const QString exe = game.filePath("Bin/game.exe");
+        QVERIFY(putFile(exe));
+        QVERIFY(putFile(game.filePath("dlllist.txt"), "OnlineFix64.dll\nextra.dll\nmissing.dll\n"));
+        QVERIFY(putFile(game.filePath("winmm.dll")));
+        QVERIFY(putFile(game.filePath("OnlineFix64.dll")));
+        QVERIFY(putFile(game.filePath("extra.dll"), "source"));
+        QVERIFY(putFile(game.filePath("Bin/extra.dll"), "local"));
+        QCOMPARE(healOnlineFixLayoutForExecutable(game.path(), exe), 3);
+        QCOMPARE(readFile(game.filePath("Bin/OnlineFix64.dll")), "fixture");
+        QCOMPARE(readFile(game.filePath("Bin/extra.dll")), "local");
+        QCOMPARE(healOnlineFixLayoutForExecutable(game.path(), exe), 0);
+    }
+
+    void unsteamProxyReinstallAndMissingLoader()
+    {
+        QTemporaryDir game, kit;
+        for (const QString file : {"x64/unsteam64.dll", "x64/winmm64.dll", "x86/unsteam.dll", "x86/winmm.dll"})
+            QVERIFY(putFile(kit.filePath(file), file.toUtf8()));
+        setUnsteamPayloadDirOverride(kit.path());
+        const QDir bin(game.filePath("Bin"));
+        const QString exe = bin.filePath("game.exe");
+        QVERIFY(putFile(exe, peHeader(32)));
+        QVERIFY(putFile(bin.filePath("winmm.dll"), "original"));
+        QString error;
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(installUnsteamOverlay(game.path(), exe, " 123 ", " Player ", UnsteamMethod::Proxy, &error));
+            QCOMPARE(readFile(bin.filePath("winmm.dll.pre-unsteam")), "original");
+            QCOMPARE(readFile(bin.filePath("winmm.dll")), "x86/winmm.dll");
+            QCOMPARE(readFile(bin.filePath("unsteam.dll")), "x86/unsteam.dll");
+            QSettings ini(bin.filePath("unsteam.ini"), QSettings::IniFormat);
+            QCOMPARE(ini.value("game/real_app_id").toString(), "123");
+            QCOMPARE(ini.value("game/player_name").toString(), "Player");
+            QCOMPARE(ini.value("loader/exe_file").toString(), "game.exe");
+            QCOMPARE(ini.value("loader/dll_file").toString(), "unsteam.dll");
+            QCOMPARE(ini.value("game/fake_app_id").toString(), "480");
+            QCOMPARE(ini.value("game/offline_mode").toString(), "0");
+            QCOMPARE(ini.value("game/language").toString(), "english");
+            QCOMPARE(ini.value("game/beta_name").toString(), "public");
+            QVERIFY(readFile(ini.fileName()).contains("[dlcs]"));
+        }
+        QVERIFY(!installUnsteamOverlay(game.path(), exe, {}, {}, UnsteamMethod::Loader, &error));
+        QCOMPARE(error, "Unsteam payload is incomplete: unsteam_loader.exe");
+        // ODD: a missing loader leaves the previous proxy removed rather than rolling back.
+        QVERIFY(!bin.exists("winmm.dll"));
+        QCOMPARE(readFile(bin.filePath("unsteam.dll")), "x86/unsteam.dll");
+    }
+
+    void layoutSelection_data()
+    {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<QString>("selected");
+        QTest::newRow("live-preferred") << QStringList{"A/OnlineFix.dll.arachnel-off", "B/OnlineFix.dll"} << true << QString("B");
+        QTest::newRow("parked-preferred") << QStringList{"A/OnlineFix.ini", "B/OnlineFix.dll.arachnel-off"} << false << QString("B");
+        QTest::newRow("fake-app-id") << QStringList{"A/OnlineFix.ini", "A/steam_appid.txt"} << true << QString("A");
+        QTest::newRow("fake-parked") << QStringList{"A/OnlineFix.ini", "A/steam_appid.txt", "A/OnlineFix.dll.arachnel-off"} << false << QString("A");
+        QTest::newRow("unsteam-wins") << QStringList{"A/OnlineFix.dll", "A/unsteam.dll", "A/winmm.dll"} << false << QString("A");
+    }
+
+    void layoutSelection()
+    {
+        QFETCH(QStringList, files);
+        QFETCH(bool, enabled);
+        QFETCH(QString, selected);
+        QTemporaryDir game;
+        for (const auto& file : files)
+            QVERIFY(putFile(game.filePath(file)));
+        FixLayoutScan scan;
+        scan.install.path = game.path();
+        scan.install.fixDirs = {game.filePath("A")};
+        if (QDir(game.filePath("B")).exists())
+            scan.install.fixDirs.append(game.filePath("B"));
+        const auto state = detectOnlineFixOverlay(scan);
+        QVERIFY(state.present);
+        QCOMPARE(state.enabled, enabled);
+        QCOMPARE(state.overlayDir, game.filePath(selected));
+    }
+
+    void legacyMarkerAndValveBackup()
+    {
+        QTemporaryDir game;
+        FixLayoutScan scan;
+        scan.install.path = game.path();
+        QVERIFY(!detectOnlineFixOverlay(scan).present);
+        scan.install.valveBackup = true;
+        QVERIFY(detectOnlineFixOverlay(scan).present);
+        QVERIFY(!detectOnlineFixOverlay(scan).enabled);
+        scan.install.steamSettings = true;
+        QVERIFY(detectOnlineFixOverlay(scan).enabled);
+        QVERIFY(putFile(game.filePath(".arachnel-steamidra"), R"({"onlineFix":{"enabled":false}})"));
+        QVERIFY(!detectOnlineFixOverlay(scan).enabled);
+    }
+
+    void toggleFailureKeepsEarlierRenames()
+    {
+        QTemporaryDir game;
+        const QString blocked = game.filePath("OnlineFix64.dll.arachnel-off");
+        QVERIFY(putFile(game.filePath("winmm.dll"), "loader"));
+        QVERIFY(putFile(game.filePath("OnlineFix64.dll"), "core"));
+        QVERIFY(QDir().mkpath(blocked));
+        QString error;
+        QVERIFY(!setOnlineFixOverlayEnabled(game.path(), false, &error));
+        QCOMPARE(error, QString("Failed to disable Online Fix: %1").arg(game.filePath("OnlineFix64.dll")));
+        // ODD: toggle failure leaves earlier DLLs renamed and does not update the marker.
+        QCOMPARE(readFile(game.filePath("winmm.dll.arachnel-off")), "loader");
+        QCOMPARE(readFile(game.filePath("OnlineFix64.dll")), "core");
+        QVERIFY(!QFile::exists(game.filePath(".arachnel-steamidra")));
+    }
+
+    void healRespectsSteamFixAndSourceOrder()
+    {
+        QTemporaryDir game;
+        const QString exe = game.filePath("Bin/game.exe");
+        QVERIFY(putFile(exe));
+        for (const QString sub : {"First", "Second"}) {
+            QVERIFY(putFile(game.filePath(sub + "/dlllist.txt"), "OnlineFix64.dll\r\n\n"));
+            QVERIFY(putFile(game.filePath(sub + "/winmm.dll"), sub.toUtf8()));
+            QVERIFY(putFile(game.filePath(sub + "/OnlineFix64.dll"), sub.toUtf8()));
+        }
+        FixLayoutScan scan;
+        scan.install.path = game.path();
+        scan.install.fixDirs = {game.filePath("First"), game.filePath("Second")};
+        QVERIFY(putFile(game.filePath("Bin/SteamFix.ini")));
+        QCOMPARE(healOnlineFixLayoutForExecutable(scan, exe), 0);
+        QVERIFY(QFile::remove(game.filePath("Bin/SteamFix.ini")));
+        QCOMPARE(healOnlineFixLayoutForExecutable(scan, exe), 3);
+        QCOMPARE(readFile(game.filePath("Bin/winmm.dll")), "First");
+        QCOMPARE(healOnlineFixLayoutForExecutable(scan, {}), 0);
+    }
+
+    void toggleIgnoresAppIdRenameFailure()
+    {
+        QTemporaryDir game;
+        QVERIFY(putFile(game.filePath("OnlineFix64.dll")));
+        QVERIFY(putFile(game.filePath("steam_appid.txt"), "480"));
+        QVERIFY(QDir().mkpath(game.filePath("steam_appid.txt.arachnel-off")));
+        QString error = "unchanged";
+        // ODD: AppID rename failures report success even though DLL rename failures report an error.
+        QVERIFY(setOnlineFixOverlayEnabled(game.path(), false, &error));
+        QCOMPARE(error, "unchanged");
+        QCOMPARE(readFile(game.filePath("steam_appid.txt")), "480");
+        QVERIFY(QFile::exists(game.filePath("OnlineFix64.dll.arachnel-off")));
+    }
+
+    void unsteamLoader_data()
+    {
+        QTest::addColumn<int>("bits");
+        QTest::newRow("32-bit") << 32;
+        QTest::newRow("64-bit") << 64;
+    }
+
+    void unsteamLoader()
+    {
+        QFETCH(int, bits);
+        QTemporaryDir game, kit;
+        for (const QString file : {"x64/unsteam64.dll", "x64/winmm64.dll", "x86/unsteam.dll", "x86/winmm.dll",
+                                   "x64/unsteam_loader64.exe", "x86/unsteam_loader.exe"})
+            QVERIFY(putFile(kit.filePath(file), file.toUtf8()));
+        setUnsteamPayloadDirOverride(kit.path());
+        const QString exe = game.filePath("Bin/game.exe");
+        const QDir bin(game.filePath("Bin"));
+        QVERIFY(putFile(exe, peHeader(bits)));
+        QVERIFY(putFile(bin.filePath("winmm.dll"), "old proxy"));
+        QVERIFY(putFile(bin.filePath("winmm.dll.arachnel-off"), "parked proxy"));
+        QVERIFY(putFile(bin.filePath("unsteam.ini"),
+                        "[game]\nreal_app_id=7\nplayer_name=Existing\noffline_mode=1\nlanguage=german\nbeta_name=custom\n[dlcs]\n42=Extra\n"));
+        QString error = "unchanged";
+        QVERIFY(installUnsteamOverlay(game.path(), exe, " ", " ", UnsteamMethod::Loader, &error));
+        QCOMPARE(error, "unchanged");
+        const QString loader = bits == 32 ? "unsteam_loader.exe" : "unsteam_loader64.exe";
+        QCOMPARE(readFile(bin.filePath(loader)), (bits == 32 ? "x86/" : "x64/") + loader.toUtf8());
+        QVERIFY(!bin.exists("winmm.dll"));
+        QVERIFY(!bin.exists("winmm.dll.arachnel-off"));
+        QSettings ini(bin.filePath("unsteam.ini"), QSettings::IniFormat);
+        QCOMPARE(ini.value("loader/dll_file").toString(), "unsteam.dll");
+        QCOMPARE(ini.value("game/real_app_id").toString(), "7");
+        QCOMPARE(ini.value("game/player_name").toString(), "Existing");
+        QCOMPARE(ini.value("game/fake_app_id").toString(), "480");
+        QCOMPARE(ini.value("game/offline_mode").toString(), "1");
+        QCOMPARE(ini.value("game/language").toString(), "german");
+        QCOMPARE(ini.value("game/beta_name").toString(), "custom");
+        QCOMPARE(ini.value("dlcs/42").toString(), "Extra");
+        QVERIFY(installUnsteamOverlay(game.path(), exe, {}, {}, UnsteamMethod::Proxy, &error));
+        QVERIFY(!bin.exists("unsteam_loader.exe"));
+        QVERIFY(!bin.exists("unsteam_loader64.exe"));
+        QVERIFY(bin.exists("winmm.dll"));
+    }
+
+    void unsteamCopyFailure()
+    {
+        QTemporaryDir game, kit;
+        for (const QString file : {"x64/unsteam64.dll", "x64/winmm64.dll", "x86/unsteam.dll", "x86/winmm.dll"})
+            QVERIFY(putFile(kit.filePath(file)));
+        setUnsteamPayloadDirOverride(kit.path());
+        QVERIFY(QDir().mkpath(game.filePath("winmm.dll")));
+        QVERIFY(putFile(game.filePath("unsteam.ini"), "existing"));
+        QString error;
+        QVERIFY(!installUnsteamOverlay(game.path(), {}, {}, {}, UnsteamMethod::Proxy, &error));
+        QCOMPARE(error, "Could not copy winmm.dll into the game");
+        // ODD: a failed install keeps the payload copied before the failing proxy.
+        QVERIFY(QFile::exists(game.filePath("unsteam.dll")));
+        QCOMPARE(readFile(game.filePath("unsteam.ini")), "existing");
+    }
+
+    void unsteamMissingPayload()
+    {
+        if (hasUnsteamPayload())
+            QSKIP("A bundled payload is available.");
+        QTemporaryDir game;
+        QString error;
+        QVERIFY(!installUnsteamOverlay(game.path(), {}, {}, {}, UnsteamMethod::Proxy, &error));
+        QCOMPARE(error, "No Unsteam payload available. Set its folder in Settings.");
+        QVERIFY(QDir(game.path()).isEmpty());
     }
 
     void inactiveLaunchIsUnchanged()

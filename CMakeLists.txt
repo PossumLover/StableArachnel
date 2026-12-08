@@ -312,6 +312,19 @@ arachnel_copy_libtorrent_runtime(arachnel_app)
 find_package(Qt6 QUIET COMPONENTS Test)
 if(TARGET Qt6::Test)
     enable_testing()
+    add_executable(online_fix_package_tests tests/online_fix_package_tests.cpp
+        src/core/install/online_fix_package.cpp)
+    target_include_directories(online_fix_package_tests PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
+    target_link_libraries(online_fix_package_tests PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
+
+    add_executable(online_fix_overlay_tests tests/online_fix_overlay_tests.cpp
+        src/core/install/online_fix_overlay.cpp src/core/install/unsteam_overlay.cpp
+        src/core/util/file_utils.cpp)
+    target_include_directories(online_fix_overlay_tests PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
+    target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)
+
     add_executable(core_flow_tests tests/core_flow_tests.cpp)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
     add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)

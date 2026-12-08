@@ -96,6 +96,68 @@ bool renameIfPresent(const QDir& dir, const QString& from, const QString& to)
     return QFile::rename(dir.filePath(from), dir.filePath(to));
 }
 
+bool installUnsteamFiles(const QVector<std::pair<QString, QString>>& files, const QDir& dir, QString* error)
+{
+    for (const auto& pair : files) {
+        if (!QFileInfo::exists(pair.first)) {
+            if (error) {
+                *error = QCoreApplication::translate("Core", "Unsteam payload is incomplete: %1")
+                             .arg(QFileInfo(pair.first).fileName());
+            }
+            return false;
+        }
+        const QString dest = dir.filePath(pair.second);
+        // A pre-existing winmm.dll belongs to something else (Online Fix). Keep it.
+        if (QFileInfo::exists(dest) && pair.second == QLatin1String(kProxyName)
+            && !QFileInfo::exists(dir.filePath(QLatin1String(kIniName)))) {
+            QFile::rename(dest, dest + QStringLiteral(".pre-unsteam"));
+        }
+        QFile::remove(dest);
+        if (!QFile::copy(pair.first, dest)) {
+            if (error) {
+                *error = QCoreApplication::translate("Core", "Could not copy %1 into the game")
+                             .arg(pair.second);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+bool writeUnsteamIni(const QDir& dir, const QString& executablePath,
+                     const QString& realAppId, const QString& playerName)
+{
+    const QString iniPath = dir.filePath(QLatin1String(kIniName));
+    QSettings ini(iniPath, QSettings::IniFormat);
+    ini.setValue(QStringLiteral("loader/exe_file"), QFileInfo(executablePath).fileName());
+    ini.setValue(QStringLiteral("loader/dll_file"), QLatin1String(kPayloadName));
+    if (!realAppId.trimmed().isEmpty())
+        ini.setValue(QStringLiteral("game/real_app_id"), realAppId.trimmed());
+    ini.setValue(QStringLiteral("game/fake_app_id"), QStringLiteral("480"));
+    if (!playerName.trimmed().isEmpty())
+        ini.setValue(QStringLiteral("game/player_name"), playerName.trimmed());
+    for (const auto& [key, value] : {std::pair{"game/offline_mode", "0"},
+                                    {"game/language", "english"}, {"game/beta_name", "public"}}) {
+        if (!ini.contains(QLatin1String(key)))
+            ini.setValue(QLatin1String(key), QLatin1String(value));
+    }
+    ini.sync();
+    // QSettings drops an empty section; the shipped example carries [dlcs], so keep it.
+    if (ini.status() == QSettings::NoError) {
+        QFile iniFile(iniPath);
+        if (iniFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QByteArray body = iniFile.readAll();
+            iniFile.close();
+            if (!body.contains("[dlcs]")
+                && iniFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+                iniFile.write("\n[dlcs]\n");
+                iniFile.close();
+            }
+        }
+    }
+    return ini.status() == QSettings::NoError;
+}
+
 } // namespace
 
 int stopStraySteamShims()
@@ -323,68 +385,16 @@ bool installUnsteamOverlay(const QString& installPath, const QString& executable
         files.append({sourceProxy, QLatin1String(kProxyName)});
 
     const QDir dir(target);
-    if (method == UnsteamMethod::Loader) {
-        QFile::remove(dir.filePath(QLatin1String(kProxyName)));
-        QFile::remove(dir.filePath(QLatin1String(kProxyName) + QLatin1String(kDisabledSuffix)));
-    } else {
-        for (const char* name : {kLoaderName, kLoaderName32})
-            QFile::remove(dir.filePath(QLatin1String(name)));
-    }
+    const QStringList obsolete = method == UnsteamMethod::Loader
+        ? QStringList{QLatin1String(kProxyName), QLatin1String(kProxyName) + QLatin1String(kDisabledSuffix)}
+        : QStringList{QLatin1String(kLoaderName), QLatin1String(kLoaderName32)};
+    for (const QString& name : obsolete)
+        QFile::remove(dir.filePath(name));
 
-    for (const auto& pair : files) {
-        if (!QFileInfo::exists(pair.first)) {
-            if (error) {
-                *error = QCoreApplication::translate("Core", "Unsteam payload is incomplete: %1")
-                             .arg(QFileInfo(pair.first).fileName());
-            }
-            return false;
-        }
-        const QString dest = dir.filePath(pair.second);
-        // A pre-existing winmm.dll belongs to something else (Online Fix). Keep it.
-        if (QFileInfo::exists(dest) && pair.second == QLatin1String(kProxyName)
-            && !QFileInfo::exists(dir.filePath(QLatin1String(kIniName)))) {
-            QFile::rename(dest, dest + QStringLiteral(".pre-unsteam"));
-        }
-        QFile::remove(dest);
-        if (!QFile::copy(pair.first, dest)) {
-            if (error) {
-                *error = QCoreApplication::translate("Core", "Could not copy %1 into the game")
-                             .arg(pair.second);
-            }
-            return false;
-        }
-    }
+    if (!installUnsteamFiles(files, dir, error))
+        return false;
 
-    const QString iniPath = dir.filePath(QLatin1String(kIniName));
-    QSettings ini(iniPath, QSettings::IniFormat);
-    ini.setValue(QStringLiteral("loader/exe_file"), QFileInfo(executablePath).fileName());
-    ini.setValue(QStringLiteral("loader/dll_file"), QLatin1String(kPayloadName));
-    if (!realAppId.trimmed().isEmpty())
-        ini.setValue(QStringLiteral("game/real_app_id"), realAppId.trimmed());
-    ini.setValue(QStringLiteral("game/fake_app_id"), QStringLiteral("480"));
-    if (!playerName.trimmed().isEmpty())
-        ini.setValue(QStringLiteral("game/player_name"), playerName.trimmed());
-    if (!ini.contains(QStringLiteral("game/offline_mode")))
-        ini.setValue(QStringLiteral("game/offline_mode"), QStringLiteral("0"));
-    if (!ini.contains(QStringLiteral("game/language")))
-        ini.setValue(QStringLiteral("game/language"), QStringLiteral("english"));
-    if (!ini.contains(QStringLiteral("game/beta_name")))
-        ini.setValue(QStringLiteral("game/beta_name"), QStringLiteral("public"));
-    ini.sync();
-    // QSettings drops an empty section; the shipped example carries [dlcs], so keep it.
-    if (ini.status() == QSettings::NoError) {
-        QFile iniFile(iniPath);
-        if (iniFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            const QByteArray body = iniFile.readAll();
-            iniFile.close();
-            if (!body.contains("[dlcs]")
-                && iniFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-                iniFile.write("\n[dlcs]\n");
-                iniFile.close();
-            }
-        }
-    }
-    if (ini.status() != QSettings::NoError) {
+    if (!writeUnsteamIni(dir, executablePath, realAppId, playerName)) {
         if (error)
             *error = QCoreApplication::translate("Core", "Could not write unsteam.ini");
         return false;
