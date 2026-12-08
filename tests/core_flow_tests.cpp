@@ -104,6 +104,8 @@ private slots:
     void mergedCatalogPublication();
     void catalogSourceDiskLoad_data();
     void catalogSourceDiskLoad();
+    void steamidraDlcLookupSettles_data();
+    void steamidraDlcLookupSettles();
 };
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -2428,6 +2430,59 @@ void CoreFlowTests::catalogSourceDiskLoad()
     QVERIFY(CatalogSnapshot::load(id, expectedKey, &snapshot));
     QCOMPARE(snapshot.size(), 1);
     QCOMPARE(snapshot.first().title, row.title);
+}
+
+void CoreFlowTests::steamidraDlcLookupSettles_data()
+{
+    QTest::addColumn<QString>("entryId");
+    QTest::addColumn<int>("expectedAddons");
+    QTest::newRow("no DLC") << "steam-1988540" << 0;
+    QTest::newRow("DLC the relay has not titled") << "steam-placeholder-dlc" << 1;
+}
+
+// `--install` asks again until the DLC list is ready. Only a steamidra list holding DLC
+// with real titles looked complete, so for a game with no DLC, or with DLC the relay
+// had not titled yet, every call started a new lookup and answered "not ready", and
+// `--install` said busy forever.
+void CoreFlowTests::steamidraDlcLookupSettles()
+{
+    QFETCH(QString, entryId);
+    QFETCH(int, expectedAddons);
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("steamidra-test-XXXXXX"));
+    QVERIFY(pluginDir.isValid());
+    CoreController core;
+    const QString pluginLibrary = QStringLiteral(CORE_FLOW_STEAMIDRA_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id":"steamidra","name":"Steamidra Test","library":"core_flow_steamidra_test_plugin","apiVersion":4})") > 0);
+    manifest.close();
+    core.m_pluginHost->scan();
+    QVERIFY2(core.m_pluginHost->hasPlugin("steamidra"),
+             qPrintable(core.m_pluginHost->lastLoadRejectReason()));
+    QVERIFY(core.m_pluginHost->pluginCatalogEntryLayoutTrusted("steamidra"));
+
+    CatalogEntry entry;
+    entry.id = entryId;
+    entry.title = "DLC lookup fixture";
+    entry.sourceId = "steamidra";
+    core.m_catalogCache = {entry};
+    core.rebuildCatalogIdIndex();
+
+    QSignalSpy ready(&core, &CoreController::catalogAddonsReady);
+    QVERIFY(!core.ensureCatalogAddons(entry.id));
+    QTRY_COMPARE(ready.count(), 1);
+    QCOMPARE(core.m_catalogCache.at(0).addons.size(), expectedAddons);
+    QVERIFY2(core.ensureCatalogAddons(entry.id), "a finished lookup must count as ready");
+    QVERIFY(!core.hasInFlightCatalogAddonEnrich());
+
+    // A catalog reload brings fresh relay data, so the game is looked up again.
+    core.m_catalogCache = {entry};
+    core.rebuildCatalogIdIndex();
+    QVERIFY(!core.ensureCatalogAddons(entry.id));
+    QTRY_VERIFY(!core.hasInFlightCatalogAddonEnrich());
 }
 
 int main(int argc, char* argv[])

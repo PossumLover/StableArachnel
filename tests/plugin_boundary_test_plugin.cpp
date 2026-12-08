@@ -57,7 +57,12 @@ CatalogEntry literalEntry()
 class LiteralPlugin final : public ISourcePlugin
 {
 public:
+    // A second build stands in for steamidra, whose DLC lookup the host treats specially.
+#ifdef TEST_PLUGIN_STEAMIDRA
+    QString id() const override { return QStringLiteral("steamidra"); }
+#else
     QString id() const override { return QStringLiteral("boundary-test"); }
+#endif
     QString name() const override { return QStringLiteral("Boundary Test Source"); }
     QString description() const override { return QStringLiteral("Answers with string literals"); }
     QString version() const override { return QStringLiteral("1.2.3"); }
@@ -68,7 +73,23 @@ public:
 
     QVector<CatalogEntry> catalog() const override { return {literalEntry()}; }
     QVector<CatalogEntry> search(const QString&) const override { return {literalEntry()}; }
-    std::optional<CatalogEntry> entryById(const QString&) const override { return literalEntry(); }
+    std::optional<CatalogEntry> entryById(const QString& id) const override
+    {
+        CatalogEntry entry = literalEntry();
+#ifdef TEST_PLUGIN_STEAMIDRA
+        // The relay's answers: no DLC, or DLC it has not titled yet ("DLC <appid>").
+        entry.addons.clear();
+        if (id == QStringLiteral("steam-placeholder-dlc")) {
+            CatalogComponent dlc;
+            dlc.id = QStringLiteral("steam-481");
+            dlc.title = QStringLiteral("DLC 481");
+            entry.addons = {dlc};
+        }
+#else
+        Q_UNUSED(id);
+#endif
+        return entry;
+    }
 
     InstallResult installFromDownload(const InstallContext& ctx) const override
     {

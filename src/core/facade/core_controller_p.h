@@ -196,6 +196,8 @@
     bool m_quitRequested = false;
     bool m_startupLibraryUpdatesHandled = false;
     QSet<QString> m_catalogAddonEnrichInFlight;
+    /** Games whose DLC lookup finished since the catalog last reloaded. */
+    QSet<QString> m_catalogAddonsLookedUp;
     /** Verify jobs started on a game whose Online Fix the user had turned off. */
     QSet<QString> m_verifyKeepsOnlineFixOff;
     /** Plugin jobs cancelled by a game removal; its folder is wiped once they exit. */

@@ -569,6 +569,8 @@ void CoreController::warmActiveCatalogCovers()
 void CoreController::rebuildCatalogIdIndex()
 {
     m_catalogIdToCacheIndex.clear();
+    // Reloaded rows carry fresh relay data, so their DLC is looked up again.
+    m_catalogAddonsLookedUp.clear();
     m_catalogIdToCacheIndex.reserve(m_catalogCache.size());
     for (int i = 0; i < m_catalogCache.size(); ++i)
         m_catalogIdToCacheIndex.insert(m_catalogCache.at(i).id, i);

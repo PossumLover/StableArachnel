@@ -527,7 +527,9 @@ bool CoreController::ensureCatalogAddons(const QString& entryId)
         emit catalogAddonsReady(resolved);
         return true;
     }
-    if (steamDlcLooksComplete) {
+    // A finished lookup is the answer even when the list still doesn't look complete:
+    // no DLC, or DLC the relay has not titled. Asking again would never settle.
+    if (steamDlcLooksComplete || m_catalogAddonsLookedUp.contains(resolved)) {
         emit catalogAddonsReady(resolved);
         return true;
     }
@@ -575,6 +577,7 @@ bool CoreController::ensureCatalogAddons(const QString& entryId)
                 const QScopedValueRollback<bool> callbackActive(m_catalogAddonEnrichCallbackActive,
                                                                  true);
                 m_catalogAddonEnrichInFlight.remove(resolved);
+                m_catalogAddonsLookedUp.insert(resolved);
                 {
                     QWriteLocker locker(&m_catalogCacheLock);
                     const auto cacheIt = m_catalogIdToCacheIndex.constFind(resolved);
