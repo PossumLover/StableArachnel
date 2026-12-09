@@ -108,9 +108,40 @@ QString collectFiles(const QDir& root, const QDir& dir, Package& package)
     return {};
 }
 
+QString validatePackageIdentity(const QString& incomingPath, const QString& installedPath,
+                                const QString& steamAppId)
+{
+    QSettings incoming(incomingPath, QSettings::IniFormat);
+    QSettings installed(installedPath, QSettings::IniFormat);
+    incoming.setFallbacksEnabled(false);
+    installed.setFallbacksEnabled(false);
+    const QString steamKey = QStringLiteral("Main/RealAppId");
+    const QString gdkKey = QStringLiteral("Main/ProductId");
+    const QString app = incoming.value(steamKey).toString().trimmed();
+    const QString product = incoming.value(gdkKey).toString().trimmed();
+    const QString currentApp = installed.value(steamKey).toString().trimmed();
+    const QString currentProduct = installed.value(gdkKey).toString().trimmed();
+    if (!product.isEmpty() && app.isEmpty()) {
+        if (currentProduct.compare(product, Qt::CaseInsensitive) != 0 || !currentApp.isEmpty())
+            return trPackage("This GDK update requires an installed OnlineFix.ini with ProductId %1 at the same path.").arg(product);
+    } else {
+        static const QRegularExpression numeric(QStringLiteral("^[1-9][0-9]*$"));
+        if (!numeric.match(app).hasMatch() || !product.isEmpty() || !currentProduct.isEmpty()
+            || (!currentApp.isEmpty() && currentApp != app)
+            || (steamAppId.isEmpty() ? currentApp != app : steamAppId != app))
+            return trPackage("The package's Steam App ID could not be matched to this installation.");
+    }
+    return {};
+}
+
 QString validatePackage(const Package& package, const QDir& source, const QDir& install,
                         const QString& steamAppId)
 {
+    for (const QString& rel : package.files) {
+        const QFileInfo target(install.filePath(rel));
+        if (!safeTarget(install, rel) || (target.exists() && !target.isFile()))
+            return trPackage("Cannot replace this game path: %1").arg(rel);
+    }
     if (package.ini.isEmpty())
         return trPackage("The selected folder contains no OnlineFix.ini.");
     const QDir layer = QFileInfo(source.filePath(package.ini)).dir();
@@ -134,26 +165,10 @@ QString validatePackage(const Package& package, const QDir& source, const QDir& 
     if (!hasCore || !QFileInfo(layer.filePath(QStringLiteral("winmm.dll"))).isFile())
         return trPackage("The package needs its Online Fix DLL and winmm.dll loader.");
 
-    QSettings incoming(source.filePath(package.ini), QSettings::IniFormat);
-    QSettings installed(install.filePath(package.ini), QSettings::IniFormat);
-    incoming.setFallbacksEnabled(false);
-    installed.setFallbacksEnabled(false);
-    const QString steamKey = QStringLiteral("Main/RealAppId");
-    const QString gdkKey = QStringLiteral("Main/ProductId");
-    const QString app = incoming.value(steamKey).toString().trimmed();
-    const QString product = incoming.value(gdkKey).toString().trimmed();
-    const QString currentApp = installed.value(steamKey).toString().trimmed();
-    const QString currentProduct = installed.value(gdkKey).toString().trimmed();
-    if (!product.isEmpty() && app.isEmpty()) {
-        if (currentProduct.compare(product, Qt::CaseInsensitive) != 0 || !currentApp.isEmpty())
-            return trPackage("This GDK update requires an installed OnlineFix.ini with ProductId %1 at the same path.").arg(product);
-    } else {
-        static const QRegularExpression numeric(QStringLiteral("^[1-9][0-9]*$"));
-        if (!numeric.match(app).hasMatch() || !product.isEmpty() || !currentProduct.isEmpty()
-            || (!currentApp.isEmpty() && currentApp != app)
-            || (steamAppId.isEmpty() ? currentApp != app : steamAppId != app))
-            return trPackage("The package's Steam App ID could not be matched to this installation.");
-    }
+    const QString error = validatePackageIdentity(source.filePath(package.ini),
+                                                  install.filePath(package.ini), steamAppId);
+    if (!error.isEmpty())
+        return error;
     if (!target.entryList({QStringLiteral("*.arachnel-off"), QStringLiteral("SteamFix*.dll"),
                            QStringLiteral("unsteam.dll")}, QDir::Files).isEmpty())
         return trPackage("Restore the active Online Fix layout before importing a package here.");
@@ -175,9 +190,7 @@ bool copyAtomically(const QString& from, const QString& to)
     return count == 0 && output.setPermissions(input.permissions()) && output.commit();
 }
 
-// The journal is published before the first game file changes. Replaying it is idempotent.
-QString undo(const QDir& install, const QDir& backup, const QJsonArray& files,
-             const QJsonArray& directories, int count)
+QString validateRestoreFiles(const QDir& install, const QDir& backup, const QJsonArray& files, int count)
 {
     for (int i = 0; i < count; ++i) {
         const auto item = files.at(i).toObject();
@@ -192,6 +205,16 @@ QString undo(const QDir& install, const QDir& backup, const QJsonArray& files,
         if (original.toBool() && !QFileInfo(backup.filePath(QString::number(i))).isReadable())
             return trPackage("Cannot read the backup of %1.").arg(rel);
     }
+    return {};
+}
+
+// The journal is published before the first game file changes. Replaying it is idempotent.
+QString undo(const QDir& install, const QDir& backup, const QJsonArray& files,
+             const QJsonArray& directories, int count)
+{
+    const QString error = validateRestoreFiles(install, backup, files, count);
+    if (!error.isEmpty())
+        return error;
     for (int i = count - 1; i >= 0; --i) {
         const auto item = files.at(i).toObject();
         const QString rel = item.value(QStringLiteral("path")).toString();
@@ -218,6 +241,51 @@ QString finishRestore(const QDir& backup)
     QTemporaryDir trash(backup.path() + QStringLiteral("-restored-XXXXXX"));
     if (!trash.isValid() || !QDir().rename(backup.path(), trash.filePath(QStringLiteral("backup"))))
         return trPackage("Files restored. Retry Restore to retire the backup at %1.").arg(backup.path());
+    return {};
+}
+
+QString backUpPackage(const Package& package, const QDir& install, const QDir& backup,
+                      QJsonArray& directories, QJsonArray& files)
+{
+    for (const QString& rel : package.directories) {
+        const QFileInfo target(install.filePath(rel));
+        if (!safeTarget(install, rel) || (target.exists() && !target.isDir()))
+            return trPackage("Cannot use this game folder: %1").arg(rel);
+        if (!target.exists())
+            directories.append(rel);
+    }
+    QTemporaryDir staging(backup.path() + QStringLiteral("-staging-XXXXXX"));
+    if (!staging.isValid())
+        return trPackage("Cannot create the backup folder.");
+    for (const QString& rel : package.files) {
+        const QString target = install.filePath(rel);
+        const bool original = QFileInfo::exists(target);
+        if (original && !QFile::copy(target, staging.filePath(QString::number(files.size()))))
+            return trPackage("Could not back up %1.").arg(rel);
+        files.append(QJsonObject{{QStringLiteral("path"), rel}, {QStringLiteral("original"), original}});
+    }
+    const QByteArray journal = QJsonDocument(QJsonObject{{QStringLiteral("files"), files},
+        {QStringLiteral("directories"), directories}}).toJson();
+    QSaveFile manifest(staging.filePath(QStringLiteral("manifest.json")));
+    if (!manifest.open(QIODevice::WriteOnly) || manifest.write(journal) != journal.size()
+        || !manifest.commit() || !QDir().rename(staging.path(), backup.path()))
+        return trPackage("Could not save the package recovery journal.");
+    staging.setAutoRemove(false);
+    return {};
+}
+
+QString writePackageFiles(const Package& package, const QDir& source, const QDir& install,
+                         const QJsonArray& directories, int& written)
+{
+    for (const auto& dir : directories) {
+        if (!install.mkdir(dir.toString()))
+            return trPackage("Could not create %1.").arg(dir.toString());
+    }
+    for (const QString& rel : package.files) {
+        if (!copyAtomically(source.filePath(rel), install.filePath(rel)))
+            return trPackage("Could not import %1.").arg(rel);
+        ++written;
+    }
     return {};
 }
 
@@ -253,58 +321,17 @@ QString importOnlineFixPackage(const QString& installPath, const QString& steamA
     QString error = collectFiles(source, source, package);
     if (!error.isEmpty())
         return error;
-    for (const QString& rel : package.files) {
-        const QFileInfo target(install.filePath(rel));
-        if (!safeTarget(install, rel) || (target.exists() && !target.isFile()))
-            return trPackage("Cannot replace this game path: %1").arg(rel);
-    }
     error = validatePackage(package, source, install, steamAppId);
     if (!error.isEmpty())
         return error;
 
-    QJsonArray directories;
-    for (const QString& rel : package.directories) {
-        const QFileInfo target(install.filePath(rel));
-        if (!safeTarget(install, rel) || (target.exists() && !target.isDir()))
-            return trPackage("Cannot use this game folder: %1").arg(rel);
-        if (!target.exists())
-            directories.append(rel);
-    }
-    QTemporaryDir staging(backup.path() + QStringLiteral("-staging-XXXXXX"));
-    if (!staging.isValid())
-        return trPackage("Cannot create the backup folder.");
-    QJsonArray files;
-    for (const QString& rel : package.files) {
-        const QString target = install.filePath(rel);
-        const bool original = QFileInfo::exists(target);
-        if (original && !QFile::copy(target, staging.filePath(QString::number(files.size()))))
-            return trPackage("Could not back up %1.").arg(rel);
-        files.append(QJsonObject{{QStringLiteral("path"), rel}, {QStringLiteral("original"), original}});
-    }
-    const QByteArray journal = QJsonDocument(QJsonObject{{QStringLiteral("files"), files},
-        {QStringLiteral("directories"), directories}}).toJson();
-    QSaveFile manifest(staging.filePath(QStringLiteral("manifest.json")));
-    if (!manifest.open(QIODevice::WriteOnly) || manifest.write(journal) != journal.size()
-        || !manifest.commit() || !QDir().rename(staging.path(), backup.path()))
-        return trPackage("Could not save the package recovery journal.");
-    staging.setAutoRemove(false);
+    QJsonArray directories, files;
+    error = backUpPackage(package, install, backup, directories, files);
+    if (!error.isEmpty())
+        return error;
 
     int written = 0;
-    for (const auto& dir : directories) {
-        if (!install.mkdir(dir.toString())) {
-            error = trPackage("Could not create %1.").arg(dir.toString());
-            break;
-        }
-    }
-    if (error.isEmpty()) {
-        for (const QString& rel : package.files) {
-            if (!copyAtomically(source.filePath(rel), install.filePath(rel))) {
-                error = trPackage("Could not import %1.").arg(rel);
-                break;
-            }
-            ++written;
-        }
-    }
+    error = writePackageFiles(package, source, install, directories, written);
     if (error.isEmpty())
         return {};
     const QString rollback = undo(install, backup, files, directories, written);
