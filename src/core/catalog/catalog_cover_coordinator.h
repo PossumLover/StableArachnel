@@ -107,6 +107,9 @@ private:
     void handleCacheFailed(const QString& remoteUrl);
     void handleMetadataCover(const QString& entryId, const QString& coverUrl);
 
+    bool scrubStaleCover(CatalogEntry* entry);
+    void upgradeShownCover(const QString& entryId, CatalogEntry* entry, CoverPlan& plan,
+                           CoverFetchPriority priority);
     void buildPlanUrls(CatalogEntry* entry, CoverPlan& plan) const;
     void startOrContinuePlan(const QString& entryId, CoverPlan& plan);
     void advancePlan(const QString& entryId, CoverPlan& plan);

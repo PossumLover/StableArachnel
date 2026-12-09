@@ -630,6 +630,54 @@ void CatalogCoverCoordinator::warmActiveCatalogCovers(const QStringList& sourceI
         warmCatalogCovers(sourceId, query, perSourceLimit);
 }
 
+// Drops a display URL that cannot be shown: a web URL (kept as the remote cover) or a file
+// cover whose file is gone. Returns true when a file cover was cleared, so QML must refresh.
+bool CatalogCoverCoordinator::scrubStaleCover(CatalogEntry* entry)
+{
+    // Strip stale non-file display URLs without spamming QML (http was never shown).
+    bool clearedFileCover = false;
+    auto scrub = [&]() {
+        if (entry->coverUrl.isEmpty())
+            return;
+        const bool okLocal = entry->coverUrl.startsWith(QStringLiteral("file:"))
+            && !m_coverCache->localUrlFor(entry->coverUrl).isEmpty();
+        if (okLocal)
+            return;
+        if (isHttpUrl(entry->coverUrl) && entry->remoteCoverUrl.isEmpty())
+            entry->remoteCoverUrl = entry->coverUrl;
+        clearedFileCover = entry->coverUrl.startsWith(QStringLiteral("file:"));
+        entry->coverUrl.clear();
+    };
+    if (m_cacheLock) {
+        QWriteLocker locker(m_cacheLock);
+        scrub();
+    } else {
+        scrub();
+    }
+    return clearedFileCover;
+}
+
+// The card already shows a cover from disk. Optional HQ only when Visible and still interested.
+void CatalogCoverCoordinator::upgradeShownCover(const QString& entryId, CatalogEntry* entry,
+                                                CoverPlan& plan, CoverFetchPriority priority)
+{
+    plan.appliedLocal = entry->coverUrl;
+    plan.phase = PlanPhase::Showing;
+    if (priority == CoverFetchPriority::Visible && !entry->steamAppId.isEmpty()) {
+        buildPlanUrls(entry, plan);
+        for (int i = 0; i < plan.urls.size(); ++i) {
+            if (isHqUrl(plan.urls.at(i))
+                && m_coverCache->localUrlFor(plan.urls.at(i)).isEmpty()
+                && !m_coverCache->hasFailed(plan.urls.at(i))) {
+                plan.index = i;
+                ensureCurrentUrl(entryId, plan);
+                return;
+            }
+        }
+    }
+    plan.phase = PlanPhase::Done;
+}
+
 void CatalogCoverCoordinator::requestCatalogCover(const QString& entryId,
                                                   CoverFetchPriority priority)
 {
@@ -654,49 +702,11 @@ void CatalogCoverCoordinator::requestCatalogCover(const QString& entryId,
     if (static_cast<int>(priority) > static_cast<int>(plan.priority))
         plan.priority = priority;
 
-    // Strip stale non-file display URLs without spamming QML (http was never shown).
-    bool clearedFileCover = false;
-    {
-        auto scrub = [&]() {
-            if (entry->coverUrl.isEmpty())
-                return;
-            const bool okLocal = entry->coverUrl.startsWith(QStringLiteral("file:"))
-                && !m_coverCache->localUrlFor(entry->coverUrl).isEmpty();
-            if (!okLocal) {
-                if (isHttpUrl(entry->coverUrl) && entry->remoteCoverUrl.isEmpty())
-                    entry->remoteCoverUrl = entry->coverUrl;
-                const bool wasFile = entry->coverUrl.startsWith(QStringLiteral("file:"));
-                entry->coverUrl.clear();
-                clearedFileCover = wasFile;
-            }
-        };
-        if (m_cacheLock) {
-            QWriteLocker locker(m_cacheLock);
-            scrub();
-        } else {
-            scrub();
-        }
-    }
-    if (clearedFileCover)
+    if (scrubStaleCover(entry))
         m_catalog->notifyEntryChanged(entryId);
 
     if (entry->coverUrl.startsWith(QStringLiteral("file:"))) {
-        plan.appliedLocal = entry->coverUrl;
-        plan.phase = PlanPhase::Showing;
-        // Optional HQ only when Visible and still interested.
-        if (priority == CoverFetchPriority::Visible && !entry->steamAppId.isEmpty()) {
-            buildPlanUrls(entry, plan);
-            for (int i = 0; i < plan.urls.size(); ++i) {
-                if (isHqUrl(plan.urls.at(i))
-                    && m_coverCache->localUrlFor(plan.urls.at(i)).isEmpty()
-                    && !m_coverCache->hasFailed(plan.urls.at(i))) {
-                    plan.index = i;
-                    ensureCurrentUrl(entryId, plan);
-                    return;
-                }
-            }
-        }
-        plan.phase = PlanPhase::Done;
+        upgradeShownCover(entryId, entry, plan, priority);
         return;
     }
 

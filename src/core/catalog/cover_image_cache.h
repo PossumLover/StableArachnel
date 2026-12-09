@@ -43,7 +43,8 @@ class CoverImageCache : public QObject
     Q_OBJECT
 
 public:
-    explicit CoverImageCache(QObject* parent = nullptr);
+    // network: injected by tests; the cache makes its own when null.
+    explicit CoverImageCache(QObject* parent = nullptr, QNetworkAccessManager* network = nullptr);
 
     // file:///… if already on disk / memory, otherwise empty.
     QString localUrlFor(const QString& remoteUrl) const;

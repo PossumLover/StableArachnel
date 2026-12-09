@@ -67,6 +67,19 @@ if(WIN32)
 endif()
 add_test(NAME jobs_settings_tests COMMAND jobs_settings_tests)
 
+add_executable(cover_coordinator_tests cover_coordinator_tests.cpp ${transport_test_sources}
+    ${core}/catalog/catalog_cover_coordinator.cpp ${core}/catalog/cover_image_cache.cpp)
+target_include_directories(cover_coordinator_tests PRIVATE
+    ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
+    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_compile_definitions(cover_coordinator_tests PRIVATE ARACHNEL_VERSION="test")
+target_link_libraries(cover_coordinator_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
+if(WIN32)
+    target_link_libraries(cover_coordinator_tests PRIVATE crypt32)
+endif()
+add_test(NAME cover_coordinator_tests COMMAND cover_coordinator_tests)
+
 add_executable(catalog_search_tests catalog_search_tests.cpp
     ${core}/catalog/catalog_identity.cpp ${core}/catalog/catalog_merge.cpp
     ${core}/catalog/catalog_model.cpp ${core}/catalog/catalog_filter_service.cpp

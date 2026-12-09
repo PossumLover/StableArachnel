@@ -23,9 +23,9 @@ bool CoverImageCache::isRemoteHttpUrl(const QString& url)
         || url.startsWith(QStringLiteral("https://"));
 }
 
-CoverImageCache::CoverImageCache(QObject* parent)
+CoverImageCache::CoverImageCache(QObject* parent, QNetworkAccessManager* network)
     : QObject(parent)
-    , m_network(new QNetworkAccessManager(this))
+    , m_network(network ? network : new QNetworkAccessManager(this))
 {
     QDir().mkpath(cacheDir());
     loadNegativeCache();
