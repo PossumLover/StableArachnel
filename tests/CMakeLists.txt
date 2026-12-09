@@ -64,6 +64,17 @@ target_include_directories(catalog_search_tests PRIVATE ${core}/catalog ${core}/
 target_link_libraries(catalog_search_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
 add_test(NAME catalog_search_tests COMMAND catalog_search_tests)
 
+add_executable(parser_tests parser_tests.cpp
+    ${core}/platform/steam_shortcuts_vdf.cpp ${core}/runtime/installscript_vdf.cpp
+    ${core}/library/achievement_files.cpp)
+target_include_directories(parser_tests PRIVATE ${core}/platform ${core}/runtime ${core}/library
+    ${core}/plugins)
+target_link_libraries(parser_tests PRIVATE Qt6::Core Qt6::Test)
+if(WIN32)
+    target_link_libraries(parser_tests PRIVATE advapi32)
+endif()
+add_test(NAME parser_tests COMMAND parser_tests)
+
 add_executable(reliability_tests reliability_tests.cpp
     ${core}/catalog/catalog_disk_cache.cpp ${core}/util/file_utils.cpp
     ${core}/social/presence_service.cpp ${core}/jobs/http_download_session.cpp)

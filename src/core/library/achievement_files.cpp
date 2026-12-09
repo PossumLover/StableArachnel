@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QVariant>
 
 namespace arachnel::core {
 
@@ -53,42 +54,46 @@ QStringList achievementFileCandidates(const QString& appId, const AchievementLoc
     return files;
 }
 
-QHash<QString, qint64> readAchievementUnlocks(const QString& filePath, bool* valid)
+namespace {
+
+// Unlock time in ms from a Unix-seconds value; 0 when missing or implausible.
+qint64 unlockTimeMs(const QVariant& value)
 {
-    *valid = false;
+    const qint64 seconds = value.toLongLong();
+    return seconds > 0 && seconds < 100000000000LL ? seconds * 1000 : qint64(0);
+}
+
+// Goldberg-style JSON: {"Name": {"earned": ..}} or [{"name": .., "earned": ..}].
+QHash<QString, qint64> readJsonUnlocks(const QByteArray& bytes, bool* valid)
+{
     QHash<QString, qint64> unlocks;
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || (!doc.isObject() && !doc.isArray()))
         return unlocks;
-    const QByteArray bytes = file.readAll();
-    auto timeMs = [](const QJsonValue& value) {
-        const qint64 seconds = value.toVariant().toLongLong();
-        return seconds > 0 && seconds < 100000000000LL ? seconds * 1000 : qint64(0);
+    *valid = doc.isObject() ? doc.object().isEmpty() : doc.array().isEmpty();
+    auto append = [&](const QString& name, const QJsonObject& achievement) {
+        *valid |= !name.isEmpty() && achievement.contains(QStringLiteral("earned"));
+        const auto earned = achievement.value(QStringLiteral("earned"));
+        if (!name.isEmpty() && (earned.toBool() || earned.toInt() == 1))
+            unlocks.insert(name, unlockTimeMs(achievement.value(QStringLiteral("earned_time")).toVariant()));
     };
-    if (QFileInfo(filePath).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) == 0) {
-        QJsonParseError error;
-        const auto doc = QJsonDocument::fromJson(bytes, &error);
-        if (error.error != QJsonParseError::NoError || (!doc.isObject() && !doc.isArray()))
-            return unlocks;
-        *valid = doc.isObject() ? doc.object().isEmpty() : doc.array().isEmpty();
-        auto append = [&](const QString& name, const QJsonObject& achievement) {
-            *valid |= !name.isEmpty() && achievement.contains(QStringLiteral("earned"));
-            const auto earned = achievement.value(QStringLiteral("earned"));
-            if (!name.isEmpty() && (earned.toBool() || earned.toInt() == 1))
-                unlocks.insert(name, timeMs(achievement.value(QStringLiteral("earned_time"))));
-        };
-        if (doc.isObject()) {
-            const auto object = doc.object();
-            for (auto it = object.begin(); it != object.end(); ++it)
-                append(it.key(), it.value().toObject());
-        } else {
-            for (const auto& value : doc.array()) {
-                const auto achievement = value.toObject();
-                append(achievement.value(QStringLiteral("name")).toString(), achievement);
-            }
+    if (doc.isObject()) {
+        const auto object = doc.object();
+        for (auto it = object.begin(); it != object.end(); ++it)
+            append(it.key(), it.value().toObject());
+    } else {
+        for (const auto& value : doc.array()) {
+            const auto achievement = value.toObject();
+            append(achievement.value(QStringLiteral("name")).toString(), achievement);
         }
-        return unlocks;
     }
+    return unlocks;
+}
+
+// [Section] key=value pairs, keys lower-cased; lines before the first section are ignored.
+QHash<QString, QHash<QString, QString>> iniSections(const QByteArray& bytes)
+{
     QString section;
     QHash<QString, QHash<QString, QString>> sections;
     QString text = QString::fromUtf8(bytes);
@@ -105,6 +110,14 @@ QHash<QString, qint64> readAchievementUnlocks(const QString& filePath, bool* val
         if (equals > 0 && !section.isEmpty())
             sections[section].insert(trimmed.left(equals).trimmed().toLower(), trimmed.mid(equals + 1).trimmed());
     }
+    return sections;
+}
+
+// CODEX/RUNE/OnlineFix INI: one section per achievement with Achieved and a time key.
+QHash<QString, qint64> readIniUnlocks(const QByteArray& bytes, bool* valid)
+{
+    QHash<QString, qint64> unlocks;
+    const auto sections = iniSections(bytes);
     for (auto it = sections.begin(); it != sections.end(); ++it) {
         const auto& values = it.value();
         if (!values.contains(QStringLiteral("achieved")))
@@ -113,14 +126,28 @@ QHash<QString, qint64> readAchievementUnlocks(const QString& filePath, bool* val
         const QString achieved = values.value(QStringLiteral("achieved")).toLower();
         if (achieved != QStringLiteral("1") && achieved != QStringLiteral("true"))
             continue;
-        QString timestamp = values.value(QStringLiteral("timestamp"));
-        if (timestamp.isEmpty())
-            timestamp = values.value(QStringLiteral("timeunlocked"));
-        if (timestamp.isEmpty())
-            timestamp = values.value(QStringLiteral("unlocktime"));
-        unlocks.insert(it.key(), timeMs(timestamp));
+        QString timestamp;
+        for (const auto& key : {QStringLiteral("timestamp"), QStringLiteral("timeunlocked"), QStringLiteral("unlocktime")}) {
+            if (timestamp.isEmpty())
+                timestamp = values.value(key);
+        }
+        unlocks.insert(it.key(), unlockTimeMs(timestamp));
     }
     return unlocks;
+}
+
+} // namespace
+
+QHash<QString, qint64> readAchievementUnlocks(const QString& filePath, bool* valid)
+{
+    *valid = false;
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024)
+        return {};
+    const QByteArray bytes = file.readAll();
+    if (QFileInfo(filePath).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) == 0)
+        return readJsonUnlocks(bytes, valid);
+    return readIniUnlocks(bytes, valid);
 }
 
 } // namespace arachnel::core

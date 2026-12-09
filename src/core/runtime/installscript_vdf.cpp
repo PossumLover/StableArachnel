@@ -197,54 +197,53 @@ struct VdfAstNode {
     bool isObject = false;
 };
 
+// A quoted token, read from just after its opening quote. Only \" and \\ are escapes.
+QString readQuotedToken(const QString& text, int& i)
+{
+    const int len = text.length();
+    QString str;
+    while (i < len && text.at(i) != QLatin1Char('"')) {
+        if (text.at(i) == QLatin1Char('\\') && i + 1 < len
+            && (text.at(i + 1) == QLatin1Char('\\') || text.at(i + 1) == QLatin1Char('"')))
+            ++i;
+        str.append(text.at(i));
+        ++i;
+    }
+    if (i < len)
+        ++i; // closing quote
+    return str;
+}
+
+// An unquoted token: everything up to whitespace or a brace.
+QString readBareToken(const QString& text, int& i)
+{
+    const int start = i;
+    while (i < text.length() && !text.at(i).isSpace() && text.at(i) != QLatin1Char('{')
+           && text.at(i) != QLatin1Char('}'))
+        ++i;
+    return text.mid(start, i - start);
+}
+
 QVector<QString> tokenizeVdf(const QString& text)
 {
     QVector<QString> tokens;
     int i = 0;
     const int len = text.length();
     while (i < len) {
-        while (i < len && text.at(i).isSpace())
+        const QChar c = text.at(i);
+        if (c.isSpace()) {
             ++i;
-        if (i >= len)
-            break;
-
-        if (text.at(i) == QLatin1Char('/') && i + 1 < len && text.at(i + 1) == QLatin1Char('/')) {
+        } else if (c == QLatin1Char('/') && i + 1 < len && text.at(i + 1) == QLatin1Char('/')) {
             while (i < len && text.at(i) != QLatin1Char('\n') && text.at(i) != QLatin1Char('\r'))
                 ++i;
-            continue;
-        }
-
-        if (text.at(i) == QLatin1Char('{')) {
-            tokens.append(QStringLiteral("{"));
+        } else if (c == QLatin1Char('{') || c == QLatin1Char('}')) {
+            tokens.append(QString(c));
             ++i;
-        } else if (text.at(i) == QLatin1Char('}')) {
-            tokens.append(QStringLiteral("}"));
+        } else if (c == QLatin1Char('"')) {
             ++i;
-        } else if (text.at(i) == QLatin1Char('"')) {
-            ++i;
-            QString str;
-            while (i < len && text.at(i) != QLatin1Char('"')) {
-                if (text.at(i) == QLatin1Char('\\') && i + 1 < len) {
-                    if (text.at(i + 1) == QLatin1Char('\\') || text.at(i + 1) == QLatin1Char('"')) {
-                        str.append(text.at(i + 1));
-                        i += 2;
-                        continue;
-                    }
-                }
-                str.append(text.at(i));
-                ++i;
-            }
-            if (i < len && text.at(i) == QLatin1Char('"'))
-                ++i;
-            tokens.append(str);
+            tokens.append(readQuotedToken(text, i));
         } else {
-            QString word;
-            while (i < len && !text.at(i).isSpace() && text.at(i) != QLatin1Char('{')
-                   && text.at(i) != QLatin1Char('}')) {
-                word.append(text.at(i));
-                ++i;
-            }
-            tokens.append(word);
+            tokens.append(readBareToken(text, i));
         }
     }
     return tokens;

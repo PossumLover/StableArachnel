@@ -10,47 +10,58 @@ namespace arachnel::core::jsonrows {
 // Minimal JSON scanner: finds value boundaries without building a document tree. Shared by the
 // catalog source sync and the plugin catalog parser so a 70 MB feed is never held as a DOM.
 
+// i is at the opening quote. Returns the index just past the closing quote, or -1.
+inline qsizetype skipString(const char* p, qsizetype n, qsizetype i)
+{
+    for (++i; i < n;) {
+        if (p[i] == '\\')
+            i += 2;
+        else if (p[i] == '"')
+            return i + 1;
+        else
+            ++i;
+    }
+    return -1;
+}
+
+// i is at '{' or '['. Returns the index just past the matching close, or -1.
+inline qsizetype skipContainer(const char* p, qsizetype n, qsizetype i)
+{
+    int depth = 0;
+    bool inString = false;
+    for (; i < n; ++i) {
+        const char ch = p[i];
+        if (inString) {
+            if (ch == '\\')
+                ++i;
+            else if (ch == '"')
+                inString = false;
+        } else if (ch == '"') {
+            inString = true;
+        } else if (ch == '{' || ch == '[') {
+            ++depth;
+        } else if ((ch == '}' || ch == ']') && --depth == 0) {
+            return i + 1;
+        }
+    }
+    return -1;
+}
+
+inline bool endsScalar(char c)
+{
+    return c == ',' || c == ']' || c == '}' || c == ' ' || c == '\n' || c == '\r' || c == '\t';
+}
+
 inline qsizetype skipValue(const char* p, qsizetype n, qsizetype i)
 {
     if (i >= n)
         return -1;
-    const char c = p[i];
-    if (c == '"') {
-        for (++i; i < n;) {
-            if (p[i] == '\\')
-                i += 2;
-            else if (p[i] == '"')
-                return i + 1;
-            else
-                ++i;
-        }
-        return -1;
-    }
-    if (c == '{' || c == '[') {
-        int depth = 0;
-        bool inString = false;
-        for (; i < n; ++i) {
-            const char ch = p[i];
-            if (inString) {
-                if (ch == '\\')
-                    ++i;
-                else if (ch == '"')
-                    inString = false;
-            } else if (ch == '"') {
-                inString = true;
-            } else if (ch == '{' || ch == '[') {
-                ++depth;
-            } else if (ch == '}' || ch == ']') {
-                if (--depth == 0)
-                    return i + 1;
-            }
-        }
-        return -1;
-    }
-    while (i < n && p[i] != ',' && p[i] != ']' && p[i] != '}' && p[i] != ' ' && p[i] != '\n'
-           && p[i] != '\r' && p[i] != '\t') {
+    if (p[i] == '"')
+        return skipString(p, n, i);
+    if (p[i] == '{' || p[i] == '[')
+        return skipContainer(p, n, i);
+    while (i < n && !endsScalar(p[i]))
         ++i;
-    }
     return i;
 }
 
