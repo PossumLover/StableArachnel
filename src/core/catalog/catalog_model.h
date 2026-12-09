@@ -111,6 +111,9 @@ private:
     void rebuildIdMap();
     void invalidateScrubStops() const;
     QVariantList buildScrubStops() const;
+    QVariantList alphabetStops() const;
+    QVariantList installKindStops() const;
+    QVariantList monthStops() const;
     const CatalogEntry* entryAtRow(int row) const;
     QVariantMap toMap(const CatalogEntry& entry) const;
 

@@ -27,12 +27,92 @@ int catalogShowcaseScore(const CatalogEntry& entry)
     return score;
 }
 
+namespace {
+
+struct Group {
+    QString key;
+    // Offers in first-seen order, at most one per source (the newest upload).
+    QVarLengthArray<const CatalogEntry*, 2> offers;
+};
+
+qint64 offerDay(const CatalogEntry& e)
+{
+    if (e.uploadDay > 0 || e.uploadDate.isEmpty())
+        return e.uploadDay;
+    const auto date = QDate::fromString(e.uploadDate.left(10), Qt::ISODate);
+    return date.isValid() ? date.toJulianDay() : 0;
+}
+
+void keepNewestOffer(Group& group, const CatalogEntry* row)
+{
+    for (const CatalogEntry*& offer : group.offers) {
+        if (offer->sourceId == row->sourceId) {
+            if (offerDay(*row) > offerDay(*offer))
+                offer = row;
+            return;
+        }
+    }
+    group.offers.append(row);
+}
+
+QVector<Group> groupOffers(const QVector<const CatalogEntry*>& rows)
+{
+    // Steam rows key by app id; FreeTP often has no steamAppId yet and keys by title.
+    // Map title -> steam:* so "The Forest" from both sources becomes one card.
+    const auto steamKeys = catalogSteamTitleKeys(rows);
+    QVector<Group> groups;
+    QHash<QString, qsizetype> index;
+    index.reserve(rows.size());
+    for (const auto* row : rows) {
+        QString key = catalogOfferGroupKey(*row, steamKeys);
+        auto it = index.constFind(key);
+        if (it == index.cend()) {
+            it = index.insert(key, groups.size());
+            groups.append(Group{std::move(key), {}});
+        }
+        keepNewestOffer(groups[it.value()], row);
+    }
+    return groups;
+}
+
+CatalogEntry showcaseForGroup(const Group& group)
+{
+    const auto& offers = group.offers;
+    const CatalogEntry* best = offers.first();
+    int bestScore = catalogShowcaseScore(*best);
+    for (qsizetype i = 1; i < offers.size(); ++i) {
+        const int score = catalogShowcaseScore(*offers[i]);
+        if (score > bestScore) {
+            best = offers[i];
+            bestScore = score;
+        }
+    }
+    // Keep showcase.id from the winning offer. Never swap in another offer's id -
+    // that produced Frankenstein cards (Car Mechanic art + Undying Flower entryId).
+    // Only fill missing fields from peers with the same normalized title.
+    CatalogEntry showcase = *best;
+    if (offers.size() == 1)
+        return showcase;
+    const QString title = catalogTitleKey(showcase.title);
+    for (const auto* offer : offers) {
+        if (catalogTitleKey(offer->title) != title)
+            continue;
+        if (showcase.remoteCoverUrl.isEmpty() && !offer->remoteCoverUrl.isEmpty())
+            showcase.remoteCoverUrl = offer->remoteCoverUrl;
+        if (showcase.coverUrl.isEmpty() && !offer->coverUrl.isEmpty())
+            showcase.coverUrl = offer->coverUrl;
+        if (showcase.steamAppId.isEmpty() && !offer->steamAppId.isEmpty())
+            showcase.steamAppId = offer->steamAppId;
+    }
+    return showcase;
+}
+
+} // namespace
+
 CatalogMergeResult mergeCatalogSources(const QHash<QString, QVector<CatalogEntry>>& bySource,
                                        const QStringList& activeSourceIds,
                                        const QSet<QString>& enabledIds)
 {
-    CatalogMergeResult out;
-
     // Rows are borrowed from bySource and copied once, into the merged row (and into
     // installOffers for the few multi-source groups). Copying them into per-group vectors
     // first would build a second full catalog that the Windows heap keeps committed.
@@ -60,82 +140,13 @@ CatalogMergeResult mergeCatalogSources(const QHash<QString, QVector<CatalogEntry
         row = &repairedRows.back();
     }
 
-    // Steam rows key by app id; FreeTP often has no steamAppId yet and keys by title.
-    // Map title -> steam:* so "The Forest" from both sources becomes one card.
-    const auto titleToSteamKey = catalogSteamTitleKeys(rows);
-
-    struct Group {
-        QString key;
-        // Offers in first-seen order, at most one per source (the newest upload).
-        QVarLengthArray<const CatalogEntry*, 2> offers;
-    };
-    QVector<Group> groups;
-    QHash<QString, qsizetype> groupIndex;
-    groupIndex.reserve(rows.size());
-    for (const CatalogEntry* row : std::as_const(rows)) {
-        QString key = catalogOfferGroupKey(*row, titleToSteamKey);
-        const auto found = groupIndex.constFind(key);
-        if (found == groupIndex.cend()) {
-            groupIndex.insert(key, groups.size());
-            Group group;
-            group.key = std::move(key);
-            group.offers.append(row);
-            groups.append(std::move(group));
-            continue;
-        }
-        Group& group = groups[found.value()];
-        bool sameSource = false;
-        for (const CatalogEntry*& offer : group.offers) {
-            if (offer->sourceId != row->sourceId)
-                continue;
-            sameSource = true;
-            const auto uploadDay = [](const CatalogEntry& e) -> qint64 {
-                if (e.uploadDay > 0 || e.uploadDate.isEmpty())
-                    return e.uploadDay;
-                const QDate day = QDate::fromString(e.uploadDate.left(10), Qt::ISODate);
-                return day.isValid() ? day.toJulianDay() : 0;
-            };
-            if (uploadDay(*row) > uploadDay(*offer))
-                offer = row;
-            break;
-        }
-        if (!sameSource)
-            group.offers.append(row);
-    }
-    groupIndex = {};
-
+    const auto groups = groupOffers(rows);
+    CatalogMergeResult out;
     out.merged.reserve(groups.size());
     out.entryIdToOfferGroup.reserve(rows.size());
-    for (const Group& group : std::as_const(groups)) {
+    for (const Group& group : groups) {
         const auto& offers = group.offers;
-        qsizetype bestIdx = 0;
-        int bestScore = catalogShowcaseScore(*offers.first());
-        for (qsizetype i = 1; i < offers.size(); ++i) {
-            const int score = catalogShowcaseScore(*offers.at(i));
-            if (score > bestScore) {
-                bestScore = score;
-                bestIdx = i;
-            }
-        }
-        CatalogEntry showcase = *offers.at(bestIdx);
-        // Keep showcase.id from the winning offer. Never swap in another offer's id -
-        // that produced Frankenstein cards (Car Mechanic art + Undying Flower entryId).
-        // Only fill missing fields from peers with the same normalized title.
-        if (offers.size() > 1) {
-            const QString showcaseTitleKey = catalogTitleKey(showcase.title);
-            for (const CatalogEntry* offer : offers) {
-                if (catalogTitleKey(offer->title) != showcaseTitleKey)
-                    continue;
-                if (showcase.remoteCoverUrl.isEmpty() && !offer->remoteCoverUrl.isEmpty())
-                    showcase.remoteCoverUrl = offer->remoteCoverUrl;
-                if (showcase.coverUrl.isEmpty() && !offer->coverUrl.isEmpty())
-                    showcase.coverUrl = offer->coverUrl;
-                if (showcase.steamAppId.isEmpty() && !offer->steamAppId.isEmpty())
-                    showcase.steamAppId = offer->steamAppId;
-            }
-        }
-
-        out.entryIdToOfferGroup.insert(showcase.id, group.key);
+        CatalogEntry showcase = showcaseForGroup(group);
         for (const CatalogEntry* offer : offers)
             out.entryIdToOfferGroup.insert(offer->id, group.key);
 

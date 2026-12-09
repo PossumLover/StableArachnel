@@ -77,66 +77,49 @@ void CatalogFilterService::publishGenreCounts(const std::array<int, 32>& counts,
     emit availableGenresChanged();
 }
 
+namespace {
+
+bool matchesSize(qint64 bytes, int filter)
+{
+    if (filter <= 0)
+        return true;
+    // An entry with no known size cannot be said to fit any size range.
+    if (bytes <= 0)
+        return false;
+    constexpr qint64 gb = 1LL << 30;
+    switch (filter) {
+    case 1: return bytes < gb;
+    case 2: return bytes >= gb && bytes < 5 * gb;
+    case 3: return bytes >= 5 * gb && bytes < 20 * gb;
+    case 4: return bytes >= 20 * gb;
+    default: return true;
+    }
+}
+
+bool matchesInstallKind(int kind, int filter)
+{
+    if (filter == 2)
+        return kind == int(InstallKind::BundledFix) || kind == int(InstallKind::FixDownload);
+    return filter < 0 || kind == filter;
+}
+
+bool matchesPlayMode(quint8 mask, int filter)
+{
+    if (filter == 1)
+        return !mask || (mask & kPlayModeSingle);
+    return filter != 2 || (mask & kPlayModeTogether);
+}
+
+} // namespace
+
 bool CatalogFilterService::rowMatches(const CatalogFilterRow& row, const FilterSnapshot& snap)
 {
-    if (snap.typeFilter >= 0) {
-        const int kind = static_cast<int>(row.installKind);
-        if (snap.typeFilter == 2) {
-            if (kind != static_cast<int>(InstallKind::BundledFix)
-                && kind != static_cast<int>(InstallKind::FixDownload))
-                return false;
-        } else if (kind != snap.typeFilter) {
-            return false;
-        }
-    }
-
-    if (snap.sizeFilter > 0) {
-        // An entry with no known size cannot be said to fit any size range.
-        if (row.sizeBytes <= 0)
-            return false;
-        constexpr qint64 kGb = 1024LL * 1024 * 1024;
-        switch (snap.sizeFilter) {
-        case 1:
-            if (row.sizeBytes >= kGb)
-                return false;
-            break;
-        case 2:
-            if (row.sizeBytes < kGb || row.sizeBytes >= 5 * kGb)
-                return false;
-            break;
-        case 3:
-            if (row.sizeBytes < 5 * kGb || row.sizeBytes >= 20 * kGb)
-                return false;
-            break;
-        case 4:
-            if (row.sizeBytes < 20 * kGb)
-                return false;
-            break;
-        default:
-            break;
-        }
-    }
-
-    if (snap.recencyFilter > 0) {
-        if (row.uploadDay <= 0 || row.uploadDay < snap.cutoffDay)
-            return false;
-    }
-
-    if (snap.hasAddonsFilter && (row.flags & kFilterFlagHasAddons) == 0)
-        return false;
-
-    if (snap.genreBit && (row.genreBits & snap.genreBit) == 0)
-        return false;
-
-    if (snap.playModeFilter == 1) {
-        if ((row.playModeMask & kPlayModeSingle) == 0 && row.playModeMask != 0)
-            return false;
-    } else if (snap.playModeFilter == 2) {
-        if ((row.playModeMask & kPlayModeTogether) == 0)
-            return false;
-    }
-
-    return true;
+    return matchesInstallKind(row.installKind, snap.typeFilter)
+        && matchesSize(row.sizeBytes, snap.sizeFilter)
+        && (snap.recencyFilter <= 0 || (row.uploadDay > 0 && row.uploadDay >= snap.cutoffDay))
+        && (!snap.hasAddonsFilter || (row.flags & kFilterFlagHasAddons))
+        && (!snap.genreBit || (row.genreBits & snap.genreBit))
+        && matchesPlayMode(row.playModeMask, snap.playModeFilter);
 }
 
 CatalogFilterRow CatalogFilterService::rowForEntry(const CatalogEntry& entry, quint8 sourceSlot) const
@@ -174,7 +157,7 @@ bool isAdultAppId(const QSet<quint32>& adult, const QString& steamAppId)
 
 // No row cap: the catalog GridView is virtualized, so only the delegates on screen exist.
 // The old caps (8192 browse / 4096 search) hid ~94% of a 125k catalog behind "Found: 8192".
-// Huge replacements still go through CatalogModel's bulk path (view unbound while swapping).
+// Huge replacements still go through CatalogModel's bulk path (a model reset).
 constexpr int kMaxVisibleBrowse = std::numeric_limits<int>::max();
 constexpr int kMaxVisibleSearch = std::numeric_limits<int>::max();
 

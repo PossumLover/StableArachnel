@@ -6,7 +6,9 @@
 #include <QSet>
 #include <QStringView>
 #include <QVarLengthArray>
+#include <algorithm>
 #include <cmath>
+#include <compare>
 
 namespace arachnel::core {
 
@@ -15,19 +17,11 @@ namespace {
 inline bool isSymbolOrPunctuation(const QChar& c)
 {
     const ushort u = c.unicode();
-    // Common trademark / copyright / decorative symbols
-    if (u == 0x2122 || u == 0x00AE || u == 0x00A9 || u == 0x2120 || u == 0x2117 || u == 0x2116
-        || u == 0x00B0 || u == 0x00B7 || u == 0x2022 || u == 0x2605 || u == 0x2606 || u == 0x2665
-        || u == 0x2666 || u == 0x2018 || u == 0x2019 || u == 0x201C || u == 0x201D
-        || u == 0x00AB || u == 0x00BB || u == 0x2013 || u == 0x2014 || u == 0x2212) {
-        return true;
-    }
-    // ASCII punctuation
-    if ((u >= 33 && u <= 47) || (u >= 58 && u <= 64) || (u >= 91 && u <= 96)
-        || (u >= 123 && u <= 126)) {
-        return true;
-    }
-    return false;
+    // ASCII punctuation, then common trademark / copyright / quote / dash symbols.
+    if (u < 128)
+        return (u >= 33 && u <= 47) || (u >= 58 && u <= 64) || (u >= 91 && u <= 96)
+            || (u >= 123 && u <= 126);
+    return QStringView(u"™®©℠℗№°·•★☆♥♦‘’“”«»–—−").contains(c);
 }
 
 inline bool isSearchAlphanumeric(const QChar& c)
@@ -567,14 +561,9 @@ const QHash<QChar, QString>& cyrillicToLatin()
     return s_map;
 }
 
-} // namespace
-
-QString phoneticSkeleton(QStringView token)
+// Everything to Latin letters / digits.
+QString transliteratePhoneticToken(QStringView token)
 {
-    if (token.isEmpty())
-        return {};
-
-    // 1. Everything to Latin letters / digits.
     QString t;
     t.reserve(token.size() + 4);
     const auto& cyr = cyrillicToLatin();
@@ -592,43 +581,50 @@ QString phoneticSkeleton(QStringView token)
         t.append(it.value());
     }
 
-    // 2. One pass: digraphs first ("ph" is f, not p + h), then one symbol per sound class.
-    //    c / k / q / s / z / x share a class: "cyber" and "kiber" are the same word to a Russian
-    //    speaker, and an English "c" is read either way.
-    const auto at = [&t](int i) { return i < t.size() ? t.at(i).unicode() : ushort(0); };
-    QString out;
-    out.reserve(t.size());
-    const auto putSym = [&out](QChar sym) {
-        if (out.isEmpty() || out.back() != sym)
-            out.append(sym);
+    return t;
+}
+
+// Takes the next sound off the front of remaining; a null QChar when it carries no identity.
+// Digraphs first ("ph" is f, not p + h), then one symbol per sound class.
+QChar takeSound(QStringView& remaining)
+{
+    struct Cluster { QStringView spelling; char sound; };
+    static constexpr Cluster clusters[] = {
+        {u"tch", 'C'}, {u"sch", 'S'}, {u"sh", 'S'}, {u"ch", 'C'},
+        {u"zh", 'J'}, {u"ph", 'f'}, {u"kh", 0}, {u"th", 't'},
     };
-    for (int i = 0; i < t.size(); ++i) {
-        const ushort c = t.at(i).unicode();
-        const ushort n = at(i + 1);
-        if (c == 't' && n == 'c' && at(i + 2) == 'h') { putSym(QLatin1Char('C')); i += 2; continue; }
-        if (c == 's' && n == 'c' && at(i + 2) == 'h') { putSym(QLatin1Char('S')); i += 2; continue; }
-        if (c == 's' && n == 'h') { putSym(QLatin1Char('S')); i += 1; continue; }
-        if (c == 'c' && n == 'h') { putSym(QLatin1Char('C')); i += 1; continue; }
-        if (c == 'z' && n == 'h') { putSym(QLatin1Char('J')); i += 1; continue; }
-        if (c == 'p' && n == 'h') { putSym(QLatin1Char('f')); i += 1; continue; }
-        if (c == 'k' && n == 'h') { i += 1; continue; }
-        if (c == 't' && n == 'h') { putSym(QLatin1Char('t')); i += 1; continue; }
-        switch (c) {
-        case 'a': case 'e': case 'i': case 'o': case 'u': case 'y': case 'h':
-            continue; // vowels and the weak "h" carry little identity across scripts
-        case 'c': case 'k': case 'q': case 's': case 'z': case 'x':
-            putSym(QLatin1Char('k'));
-            break;
-        case 'w':
-            putSym(QLatin1Char('v'));
-            break;
-        case 'j':
-            putSym(QLatin1Char('J'));
-            break;
-        default:
-            putSym(QChar(c));
-            break;
+    for (const auto& cluster : clusters) {
+        if (remaining.startsWith(cluster.spelling)) {
+            remaining = remaining.sliced(cluster.spelling.size());
+            return QLatin1Char(cluster.sound);
         }
+    }
+    const QChar c = remaining.front();
+    remaining = remaining.sliced(1);
+    // Vowels and the weak "h" carry little identity across scripts.
+    if (QStringView(u"aeiouyh").contains(c))
+        return {};
+    // c / k / q / s / z / x share a class: "cyber" and "kiber" are the same word to a Russian
+    // speaker, and an English "c" is read either way.
+    if (QStringView(u"ckqszx").contains(c))
+        return QLatin1Char('k');
+    if (c == u'w')
+        return QLatin1Char('v');
+    return c == u'j' ? QChar(u'J') : c;
+}
+
+} // namespace
+
+QString phoneticSkeleton(QStringView token)
+{
+    const QString latin = transliteratePhoneticToken(token);
+    QStringView remaining(latin);
+    QString out;
+    out.reserve(latin.size());
+    while (!remaining.isEmpty()) {
+        const QChar sym = takeSound(remaining);
+        if (!sym.isNull() && (out.isEmpty() || out.back() != sym))
+            out.append(sym);
     }
     return out.size() >= 3 ? out : QString();
 }
@@ -951,72 +947,68 @@ int scoreForm(const TokenViews& toks, const QueryForm& q, bool allowPrefix)
     return 0;
 }
 
+struct TypoCost {
+    int edits;
+    int penalty;
+    auto operator<=>(const TypoCost&) const = default;
+};
+
+constexpr TypoCost noMatch{99, 0};
+
+TypoCost typoCost(QStringView word, QStringView title, int limit)
+{
+    // A typo is rarely in the very first letter; this prunes most of the catalog.
+    if (qAbs(title.size() - word.size()) > limit + 2
+        || (title.front() != word.front() && title.back() != word.back()))
+        return noMatch;
+    const int distance = boundedEditDistance(word, title, limit);
+    if (distance <= limit)
+        return {distance, 3500 * distance};
+    // As-you-type typo: "wicher" against the start of "witcher". Ranked below a typo in a
+    // complete word.
+    if (title.size() > word.size() && word.size() >= 5) {
+        const int prefix = boundedEditDistance(word, title.left(word.size()), 1);
+        if (prefix <= 1)
+            return {prefix, 3500 * prefix + 6000};
+    }
+    return noMatch;
+}
+
 /** Level 1: every non-stop query word is a title word, allowing a typo in some of them. */
+TypoCost bestTokenCost(const TokenViews& toks, const QueryForm& q, int k, int& exact)
+{
+    for (QStringView title : toks) {
+        const Hit hit = tokenHit(title, q.variants.at(k), q.isCjk.at(k), true);
+        if (hit != Hit::None) {
+            exact += hit == Hit::Exact;
+            return {0, 0};
+        }
+    }
+    // Numbers are never "typos" of each other ("2077" vs "2007" are different games).
+    const QString& word = q.tokens.at(k);
+    if (word.size() < 4 || q.isCjk.at(k) || std::any_of(word.begin(), word.end(), [](QChar c) { return c.isDigit(); }))
+        return noMatch;
+    const int limit = word.size() >= 10 ? 2 : 1;
+    TypoCost best = noMatch;
+    for (QStringView title : toks)
+        best = std::min(best, typoCost(word, title, limit));
+    return best;
+}
+
 int scoreTypos(const TokenViews& toks, const QueryForm& q)
 {
-    if (q.isEmpty())
-        return 0;
-    int edits = 0;
-    int penalty = 0;
-    int exact = 0;
-    int checked = 0;
+    int edits = 0, penalty = 0, exact = 0;
     for (int k = 0; k < q.tokens.size(); ++k) {
         if (q.isStop.at(k))
             continue;
-        ++checked;
-        const QString& qt = q.tokens.at(k);
-        bool found = false;
-        int bestEdits = 99;
-        int bestPenalty = 0;
-
-        for (const QStringView title : toks) {
-            const Hit h = tokenHit(title, q.variants.at(k), q.isCjk.at(k), true);
-            if (h != Hit::None) {
-                found = true;
-                bestEdits = 0;
-                if (h == Hit::Exact)
-                    ++exact;
-                break;
-            }
-        }
-        // Numbers are never "typos" of each other ("2077" vs "2007" are different games).
-        bool hasDigit = false;
-        for (const QChar& c : qt)
-            hasDigit = hasDigit || c.isDigit();
-        if (!found && !hasDigit && !q.isCjk.at(k) && qt.size() >= 4) {
-            const int maxE = qt.size() >= 10 ? 2 : 1;
-            for (const QStringView title : toks) {
-                if (qAbs(title.size() - qt.size()) > maxE + 2)
-                    continue;
-                // A typo is rarely in the very first letter; this prunes most of the catalog.
-                if (title.at(0) != qt.at(0) && title.at(title.size() - 1) != qt.at(qt.size() - 1))
-                    continue;
-                int d = boundedEditDistance(qt, title, maxE);
-                int pen = 3500 * d;
-                if (d > maxE && title.size() > qt.size() && qt.size() >= 5) {
-                    // As-you-type typo: "wicher" against the start of "witcher". Ranked below a
-                    // typo in a complete word.
-                    const int dp = boundedEditDistance(qt, title.left(qt.size()), 1);
-                    if (dp <= 1) {
-                        d = dp;
-                        pen = 3500 * dp + 6000;
-                    }
-                }
-                if (d <= maxE && (d < bestEdits || (d == bestEdits && pen < bestPenalty))) {
-                    bestEdits = d;
-                    bestPenalty = pen;
-                    found = true;
-                }
-            }
-        }
-        if (!found)
+        const TypoCost cost = bestTokenCost(toks, q, k, exact);
+        edits += cost.edits;
+        if (edits > 2)
             return 0;
-        edits += bestEdits;
-        penalty += bestPenalty;
+        penalty += cost.penalty;
     }
-    if (checked == 0 || edits == 0 || edits > 2)
-        return 0; // no typo at all means the strict tiers would already have matched
-    return 30000 - penalty + 600 * exact;
+    // No typo at all means the strict tiers would already have matched.
+    return edits ? 30000 - penalty + 600 * exact : 0;
 }
 
 bool hasNonLatin(const QString& token)
@@ -1067,21 +1059,12 @@ int scorePhonetic(const TokenViews& toks, const QueryForm& q)
     return matched > 0 ? 20000 + 500 * matched : 0;
 }
 
-} // namespace
-
-int scoreCatalogMatch(const CatalogSearchEntry& se, const CatalogEntry& rawEntry,
-                      const ParsedSearchQuery& query)
+// Direct AppID / EntryID match.
+int idMatchScore(const CatalogEntry& rawEntry, const ParsedSearchQuery& query)
 {
-    if (query.isEmpty)
-        return 0;
-
-    int score = 0;
-
-    // 1. Direct AppID / EntryID match
-    if (query.isNumericOnly && !rawEntry.steamAppId.isEmpty()) {
-        if (rawEntry.steamAppId.trimmed() == query.compactQuery)
-            return 120000;
-    }
+    if (query.isNumericOnly && !rawEntry.steamAppId.isEmpty()
+        && rawEntry.steamAppId.trimmed() == query.compactQuery)
+        return 120000;
     const QString& entryId = rawEntry.id;
     if (!entryId.isEmpty()) {
         // "steam-1328660" is found by the whole id; a bare number is matched via the app id above.
@@ -1094,38 +1077,22 @@ int scoreCatalogMatch(const CatalogSearchEntry& se, const CatalogEntry& rawEntry
         }
     }
 
-    // 2. The whole title
-    if (compactEquals(se, query.compactQuery) || se.titleClean == query.cleanQuery) {
-        score = 100000;
-    } else if (!query.layoutCompactQuery.isEmpty()
-               && (compactEquals(se, query.layoutCompactQuery)
-                   || se.titleClean == query.layoutCleanQuery)) {
-        score = 95000;
-    }
+    return 0;
+}
 
-    // The title's words, cut into views only when a word-level tier needs them.
-    TokenViews toks;
-    bool haveToks = false;
-    const auto words = [&]() -> const TokenViews& {
-        if (!haveToks) {
-            toks = tokensOf(se.titleClean);
-            haveToks = true;
-        }
-        return toks;
-    };
-
-    // 3. Words of the query inside the title (start / phrase / any order). The last word may be
-    //    unfinished ("witch" -> "witcher") from level 1 on.
+// Words of the query inside the title (start / phrase / any order), then acronyms ("gta5",
+// "rdr2", "fc26"), then franchise aliases / translations ("ведьмак" -> witcher, "gta" -> grand
+// theft auto). The last word may be unfinished ("witch" -> "witcher") from level 1 on.
+int wordMatchScore(const TokenViews& words, const CatalogSearchEntry& se, const ParsedSearchQuery& query)
+{
     const bool allowPrefix = query.level >= 1;
-    if (score == 0)
-        score = scoreForm(words(), query.main, allowPrefix);
+    int score = scoreForm(words, query.main, allowPrefix);
     if (score == 0 && !query.layout.isEmpty()) {
-        const int s = scoreForm(words(), query.layout, allowPrefix);
+        const int s = scoreForm(words, query.layout, allowPrefix);
         if (s > 0)
             score = s - 3000;
     }
 
-    // 4. Acronyms: "gta5", "rdr2", "fc26"
     if (score == 0 && !se.acronyms.isEmpty()) {
         if (packedContains(se.acronyms, query.compactQuery)
             || packedContains(se.acronyms, query.cleanQuery))
@@ -1135,31 +1102,50 @@ int scoreCatalogMatch(const CatalogSearchEntry& se, const CatalogEntry& rawEntry
             score = 42000;
     }
 
-    // 5. Franchise aliases / translations ("ведьмак" -> witcher, "gta" -> grand theft auto)
-    //    Taken together with the literal match: "re 4" is "Resident Evil 4", not "ReThink 4".
-    if (score < 95000) {
-        for (const QueryForm& alias : query.aliases) {
-            const int s = scoreForm(words(), alias, allowPrefix);
-            if (s > 0) {
-                score = qMax(score, qMin(s, 70000) - 8000);
-                break;
-            }
-        }
+    // Aliases are taken together with the literal match: "re 4" is "Resident Evil 4", not "ReThink 4".
+    for (const QueryForm& alias : query.aliases) {
+        const int s = scoreForm(words, alias, allowPrefix);
+        if (s > 0)
+            return qMax(score, qMin(s, 70000) - 8000);
     }
+    return score;
+}
 
-    // 6. Typos, then sounds-alike: only when the caller widened the search
+int titleMatchScore(const CatalogSearchEntry& se, const ParsedSearchQuery& query)
+{
+    if (compactEquals(se, query.compactQuery) || se.titleClean == query.cleanQuery)
+        return 100000;
+    if (!query.layoutCompactQuery.isEmpty() && (compactEquals(se, query.layoutCompactQuery)
+                                               || se.titleClean == query.layoutCleanQuery))
+        return 95000;
+    const auto words = tokensOf(se.titleClean);
+    int score = wordMatchScore(words, se, query);
+    // Typos, then sounds-alike: only when the caller widened the search.
     if (score == 0 && query.level >= 2)
-        score = scoreTypos(words(), query.main);
+        score = scoreTypos(words, query.main);
     if (score == 0 && query.level >= 3) {
-        score = scorePhonetic(words(), query.main);
+        score = scorePhonetic(words, query.main);
         if (score == 0 && !query.layout.isEmpty())
-            score = scorePhonetic(words(), query.layout);
+            score = scorePhonetic(words, query.layout);
     }
 
-    if (score == 0)
-        return 0;
+    return score;
+}
 
-    // Length difference penalty (prefer concise matches closer in length to query)
+} // namespace
+
+int scoreCatalogMatch(const CatalogSearchEntry& se, const CatalogEntry& rawEntry,
+                      const ParsedSearchQuery& query)
+{
+    if (query.isEmpty)
+        return 0;
+    const int idScore = idMatchScore(rawEntry, query);
+    if (idScore)
+        return idScore;
+    int score = titleMatchScore(se, query);
+    if (!score)
+        return 0;
+    // Length difference penalty (prefer concise matches closer in length to query).
     const int lenDiff = se.compactLen - query.compactQuery.length();
     if (lenDiff > 0)
         score -= qMin(2000, lenDiff * 15);

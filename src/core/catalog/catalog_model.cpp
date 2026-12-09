@@ -8,6 +8,7 @@
 #include <QDate>
 #include <QHash>
 #include <QLocale>
+#include <QMap>
 
 #include <algorithm>
 
@@ -26,6 +27,23 @@ int steamCdnSelectableAddonCount(const CatalogEntry& entry)
     return n;
 }
 
+bool newestFirst(const CatalogEntry& a, const CatalogEntry& b)
+{
+    if (a.uploadDay != b.uploadDay)
+        return a.uploadDay > b.uploadDay;
+    if (qMax(0, a.recommendationsTotal) != qMax(0, b.recommendationsTotal))
+        return a.recommendationsTotal > b.recommendationsTotal;
+    const auto ah = qHash(a.id, 0), bh = qHash(b.id, 0);
+    return ah != bh ? ah < bh : a.id < b.id;
+}
+
+bool sizeLess(qint64 a, qint64 b, CatalogModel::SortMode mode)
+{
+    if (!a || !b)
+        return b == 0;
+    return mode == CatalogModel::SortSizeLargest ? a > b : a < b;
+}
+
 } // namespace
 
 bool catalogEntryLess(const CatalogEntry& a, const CatalogEntry& b, CatalogModel::SortMode mode)
@@ -36,56 +54,28 @@ bool catalogEntryLess(const CatalogEntry& a, const CatalogEntry& b, CatalogModel
             return a.uploadDay > 0 && (b.uploadDay == 0 || a.uploadDay < b.uploadDay);
         if (a.uploadDate != b.uploadDate)
             return a.uploadDate < b.uploadDate;
-        break;
+        return a.titleLower < b.titleLower;
     case CatalogModel::SortTitleAsc:
         return a.titleLower < b.titleLower;
     case CatalogModel::SortTitleDesc:
         return a.titleLower > b.titleLower;
     case CatalogModel::SortPortableFirst:
-        if (a.installKind != b.installKind) {
-            const bool aPortable = (a.installKind == InstallKind::PortableArchive);
-            const bool bPortable = (b.installKind == InstallKind::PortableArchive);
-            if (aPortable != bPortable)
-                return aPortable && !bPortable;
-        }
-        if (a.uploadDate != b.uploadDate)
-            return a.uploadDate > b.uploadDate;
+    case CatalogModel::SortNonPortableFirst: {
+        const bool portable = a.installKind == InstallKind::PortableArchive;
+        if (portable != (b.installKind == InstallKind::PortableArchive))
+            return portable == (mode == CatalogModel::SortPortableFirst);
         break;
-    case CatalogModel::SortNonPortableFirst:
-        if (a.installKind != b.installKind) {
-            const bool aPortable = (a.installKind == InstallKind::PortableArchive);
-            const bool bPortable = (b.installKind == InstallKind::PortableArchive);
-            if (aPortable != bPortable)
-                return !aPortable && bPortable;
-        }
-        if (a.uploadDate != b.uploadDate)
-            return a.uploadDate > b.uploadDate;
-        break;
+    }
     case CatalogModel::SortSizeLargest:
-    case CatalogModel::SortSizeSmallest: {
-        if (a.sizeBytes != b.sizeBytes) {
-            if (a.sizeBytes == 0)
-                return false;
-            if (b.sizeBytes == 0)
-                return true;
-            return mode == CatalogModel::SortSizeLargest ? (a.sizeBytes > b.sizeBytes)
-                                                        : (a.sizeBytes < b.sizeBytes);
-        }
-        if (a.uploadDate != b.uploadDate)
-            return a.uploadDate > b.uploadDate;
+    case CatalogModel::SortSizeSmallest:
+        if (a.sizeBytes != b.sizeBytes)
+            return sizeLess(a.sizeBytes, b.sizeBytes, mode);
         break;
-    }
-    case CatalogModel::SortNewest:
     default:
-        if (a.uploadDay != b.uploadDay)
-            return a.uploadDay > b.uploadDay;
-        if (qMax(0, a.recommendationsTotal) != qMax(0, b.recommendationsTotal))
-            return a.recommendationsTotal > b.recommendationsTotal;
-        {
-            const auto ah = qHash(a.id, 0), bh = qHash(b.id, 0);
-            return ah != bh ? ah < bh : a.id < b.id;
-        }
+        return newestFirst(a, b);
     }
+    if (a.uploadDate != b.uploadDate)
+        return a.uploadDate > b.uploadDate;
     return a.titleLower < b.titleLower;
 }
 
@@ -543,143 +533,117 @@ QString sizeScrubLabel(qint64 bytes)
     return QStringLiteral("<100M");
 }
 
+template<typename T>
+QList<T> thinStops(const QList<T>& stops)
+{
+    constexpr int limit = 18;
+    if (stops.size() <= limit)
+        return stops;
+    QList<T> picked;
+    picked.reserve(limit);
+    for (int i = 0; i < limit; ++i)
+        picked.append(stops.at(i * (stops.size() - 1) / (limit - 1)));
+    return picked;
+}
+
 } // namespace
+
+QVariantList CatalogModel::alphabetStops() const
+{
+    QMap<QChar, int> first;
+    for (int row = 0; row < count(); ++row) {
+        if (const auto* entry = entryAtRow(row)) {
+            const QChar letter = catalogIndexLetter(entry->titleLower);
+            if (!first.contains(letter))
+                first.insert(letter, row);
+        }
+    }
+    QVariantList stops;
+    for (auto it = first.cbegin(); it != first.cend(); ++it)
+        stops.append(scrubStop(QString(it.key()), it.value()));
+    return stops;
+}
+
+QVariantList CatalogModel::installKindStops() const
+{
+    const bool portableFirst = m_sortMode == SortPortableFirst;
+    int rows[] = {-1, -1};
+    for (int row = 0; row < count(); ++row) {
+        if (const auto* entry = entryAtRow(row)) {
+            const bool portable = entry->installKind == InstallKind::PortableArchive;
+            int& first = rows[portable != portableFirst];
+            if (first < 0)
+                first = row;
+            if (rows[0] >= 0 && rows[1] >= 0)
+                break;
+        }
+    }
+    QVariantList stops;
+    for (int i = 0; i < 2; ++i) {
+        const auto label = (i == 0) == portableFirst ? QCoreApplication::translate("Core", "Portable")
+                                                     : QCoreApplication::translate("Core", "Installer");
+        if (rows[i] >= 0)
+            stops.append(scrubStop(label, rows[i]));
+    }
+    return stops;
+}
+
+QVariantList CatalogModel::monthStops() const
+{
+    struct Boundary { QDate month; int row; };
+    QList<Boundary> boundaries;
+    qint64 lastDay = -1;
+    for (int row = 0; row < count(); ++row) {
+        const auto* entry = entryAtRow(row);
+        if (!entry || entry->uploadDay == lastDay)
+            continue;
+        lastDay = entry->uploadDay;
+        const QDate date = lastDay > 0 ? QDate::fromJulianDay(lastDay) : QDate();
+        const QDate month(date.year(), date.month(), 1);
+        if (boundaries.isEmpty() || month != boundaries.last().month)
+            boundaries.append({month, row});
+    }
+    QVariantList stops;
+    QString lastLabel;
+    const int year = QDate::currentDate().year();
+    for (const auto& boundary : thinStops(boundaries)) {
+        const auto label = boundary.month.isValid() ? monthScrubLabel(boundary.month, year)
+                                                    : QCoreApplication::translate("Core", "Unknown");
+        if (label != lastLabel)
+            stops.append(scrubStop(label, boundary.row));
+        lastLabel = label;
+    }
+    return stops;
+}
 
 QVariantList CatalogModel::buildScrubStops() const
 {
-    QVariantList stops;
     if (!m_source || m_indices.isEmpty())
-        return stops;
-
-    constexpr int kMaxStops = 18;
-
+        return {};
     switch (m_sortMode) {
     case SortTitleAsc:
-    case SortTitleDesc: {
-        // One pass for A-Z + '#'.
-        static const char kLetters[] = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        QHash<QChar, int> firstRow;
-        firstRow.reserve(28);
-        for (int row = 0; row < m_indices.size(); ++row) {
-            const CatalogEntry* entry = entryAtRow(row);
-            if (!entry)
-                continue;
-            const QChar letter = catalogIndexLetter(entry->titleLower);
-            if (!firstRow.contains(letter))
-                firstRow.insert(letter, row);
-        }
-        for (const char* p = kLetters; *p; ++p) {
-            const QChar letter = QLatin1Char(*p);
-            const auto it = firstRow.constFind(letter);
-            if (it != firstRow.cend())
-                stops.append(scrubStop(QString(letter), it.value()));
-        }
-        break;
-    }
-    case SortSizeLargest:
-    case SortSizeSmallest: {
-        QString lastLabel;
-        for (int row = 0; row < m_indices.size(); ++row) {
-            const CatalogEntry* entry = entryAtRow(row);
-            if (!entry)
-                continue;
-            const QString label = sizeScrubLabel(entry->sizeBytes);
-            if (label == lastLabel)
-                continue;
-            lastLabel = label;
-            stops.append(scrubStop(label, row));
-        }
-        if (stops.size() > kMaxStops) {
-            QVariantList thinned;
-            thinned.reserve(kMaxStops);
-            for (int i = 0; i < kMaxStops; ++i) {
-                const int idx = i * (stops.size() - 1) / (kMaxStops - 1);
-                thinned.append(stops.at(idx));
-            }
-            stops = std::move(thinned);
-        }
-        break;
-    }
+    case SortTitleDesc:
+        return alphabetStops();
     case SortPortableFirst:
-    case SortNonPortableFirst: {
-        int portableRow = -1;
-        int otherRow = -1;
-        for (int row = 0; row < m_indices.size(); ++row) {
-            const CatalogEntry* entry = entryAtRow(row);
-            if (!entry)
-                continue;
-            const bool portable = entry->installKind == InstallKind::PortableArchive;
-            if (portable && portableRow < 0)
-                portableRow = row;
-            if (!portable && otherRow < 0)
-                otherRow = row;
-            if (portableRow >= 0 && otherRow >= 0)
-                break;
-        }
-        const QString portableLabel =
-            QCoreApplication::translate("Core", "Portable");
-        const QString otherLabel =
-            QCoreApplication::translate("Core", "Installer");
-        if (m_sortMode == SortPortableFirst) {
-            if (portableRow >= 0)
-                stops.append(scrubStop(portableLabel, portableRow));
-            if (otherRow >= 0)
-                stops.append(scrubStop(otherLabel, otherRow));
-        } else {
-            if (otherRow >= 0)
-                stops.append(scrubStop(otherLabel, otherRow));
-            if (portableRow >= 0)
-                stops.append(scrubStop(portableLabel, portableRow));
-        }
+    case SortNonPortableFirst:
+        return installKindStops();
+    case SortSizeLargest:
+    case SortSizeSmallest:
         break;
+    default:
+        return monthStops();
     }
-    case SortNewest:
-    case SortOldest:
-    default: {
-        struct Boundary {
-            QDate month;
-            int row = 0;
-        };
-        QVector<Boundary> boundaries;
-        boundaries.reserve(64);
-        qint64 lastDay = -1;
-        for (int row = 0; row < m_indices.size(); ++row) {
-            const CatalogEntry* entry = entryAtRow(row);
-            if (!entry || entry->uploadDay == lastDay)
-                continue;
-            lastDay = entry->uploadDay;
-            const QDate date = lastDay > 0 ? QDate::fromJulianDay(lastDay) : QDate();
-            const QDate month(date.year(), date.month(), 1);
-            if (boundaries.isEmpty() || month != boundaries.last().month)
-                boundaries.push_back({month, row});
-        }
-
-        QVector<Boundary> picked;
-        if (boundaries.size() <= kMaxStops) {
-            picked = boundaries;
-        } else {
-            picked.reserve(kMaxStops);
-            for (int i = 0; i < kMaxStops; ++i) {
-                const int idx = i * (boundaries.size() - 1) / (kMaxStops - 1);
-                picked.push_back(boundaries.at(idx));
-            }
-        }
-
-        const int currentYear = QDate::currentDate().year();
-        QString lastLabel;
-        for (const Boundary& b : picked) {
-            const QString label = b.month.isValid() ? monthScrubLabel(b.month, currentYear)
-                                                    : QCoreApplication::translate("Core", "Unknown");
-            if (label == lastLabel)
-                continue;
+    QVariantList stops;
+    QString lastLabel;
+    for (int row = 0; row < count(); ++row) {
+        if (const auto* entry = entryAtRow(row)) {
+            const QString label = sizeScrubLabel(entry->sizeBytes);
+            if (label != lastLabel)
+                stops.append(scrubStop(label, row));
             lastLabel = label;
-            stops.append(scrubStop(label, b.row));
         }
-        break;
     }
-    }
-
-    return stops;
+    return thinStops(stops);
 }
 
 void CatalogModel::clear()
