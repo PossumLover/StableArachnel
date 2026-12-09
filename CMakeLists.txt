@@ -325,7 +325,9 @@ if(TARGET Qt6::Test)
     target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)
 
-    add_executable(core_flow_tests tests/core_flow_tests.cpp)
+    add_executable(core_flow_tests tests/core_flow_tests.h tests/core_flow_tests.cpp
+        tests/core_flow_tests_launch.cpp tests/core_flow_tests_install.cpp
+        tests/core_flow_tests_jobs.cpp tests/core_flow_tests_catalog.cpp)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
     add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)
     target_include_directories(core_flow_test_plugin PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
