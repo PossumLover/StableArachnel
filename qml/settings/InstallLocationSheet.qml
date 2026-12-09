@@ -18,9 +18,9 @@ MD.BottomSheet {
     property var _pendingBack: null
     property var installEntry: function (entryId, libraryId, addonIds, sourceId) {
         if (sourceId && sourceId.length)
-            Core.installCatalogEntryFromSource(entryId, sourceId, libraryId, addonIds)
+            InstallFacade.installCatalogEntryFromSource(entryId, sourceId, libraryId, addonIds)
         else
-            Core.installCatalogEntry(entryId, libraryId, addonIds)
+            InstallFacade.installCatalogEntry(entryId, libraryId, addonIds)
     }
 
     signal backToAddons(string entryId, string entryTitle, var selectedAddonIds)

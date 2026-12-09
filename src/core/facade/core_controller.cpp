@@ -188,6 +188,7 @@ CoreController::CoreController(QObject* parent)
 {
     if (g_crashReporterMode) {
         createLibraryFacade();
+        createInstallFacade(nullptr);
         return;
     }
 
@@ -230,7 +231,7 @@ CoreController::CoreController(QObject* parent)
         // Don't rematch ~100k rows into a live GridView on every plugin list tweak.
         if (m_catalogController)
             m_catalogController->ensureActiveSourceCatalogs();
-        reconcileJobInstallState();
+        m_installFacade->reconcileJobInstallState();
         emit pluginsChanged();
         reportIncompatiblePlugins();
     }, Qt::QueuedConnection);

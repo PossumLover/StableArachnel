@@ -9,14 +9,14 @@ MD.Pane {
     property int revision: 0
     readonly property string status: {
         root.revision
-        return Core.torboxCacheStatus(root.cacheHash)
+        return InstallFacade.torboxCacheStatus(root.cacheHash)
     }
     visible: directDownload || (cacheHash.length > 0 && Core.settings.torboxEnabled)
     padding: MD.Token.spacing.small
     radius: MD.Token.shape.corner.small
     backgroundColor: status === "cached" ? MD.Token.color.secondary_container : MD.Token.color.surface_container_high
     Connections {
-        target: Core
+        target: InstallFacade
         function onTorboxCacheChanged() { root.revision++ }
     }
     contentItem: MD.Label {

@@ -94,7 +94,7 @@ MD.BottomSheet {
     }
     readonly property bool readyToInstall: !root.playable
         && (Core.jobs.jobForEntry(gameId).status === "completed")
-        && Core.entryDownloadFilesExist(gameId)
+        && InstallFacade.entryDownloadFilesExist(gameId)
     readonly property bool downloadFailed: {
         const job = Core.jobs.jobForEntry(gameId)
         return job.status === "failed" || job.status === "cancelled"
@@ -113,11 +113,11 @@ MD.BottomSheet {
     }
     readonly property bool canVerifyFiles: {
         const _rev = root.detailsRevision
-        return root.gameId.length > 0 && Core.canVerifyGameFiles(root.gameId)
+        return root.gameId.length > 0 && InstallFacade.canVerifyGameFiles(root.gameId)
     }
     readonly property bool verifyingFiles: {
         const _rev = root.detailsRevision
-        return root.gameId.length > 0 && Core.isVerifyingGameFiles(root.gameId)
+        return root.gameId.length > 0 && InstallFacade.isVerifyingGameFiles(root.gameId)
     }
     readonly property bool gameBusy: {
         const _rev = root.detailsRevision
@@ -130,8 +130,8 @@ MD.BottomSheet {
         installationDetails.checked = false
         runtimePanel.expanded = false
         gameId = id
-        if (Core.healInstalledAddons)
-            Core.healInstalledAddons(id)
+        if (InstallFacade.healInstalledAddons)
+            InstallFacade.healInstalledAddons(id)
         detailsRevision++
         open()
     }
@@ -725,7 +725,7 @@ MD.BottomSheet {
         property bool dlcRisk: false
 
         onAboutToShow: {
-            dlcRisk = Core.catalogUpdateHasDlcRisk(entryId)
+            dlcRisk = InstallFacade.catalogUpdateHasDlcRisk(entryId)
         }
 
         contentItem: ColumnLayout {
@@ -778,7 +778,7 @@ MD.BottomSheet {
                         // Close the sheet so the game page shows the progress.
                         if (root.visible)
                             root.close()
-                        Core.verifyGameFiles(id)
+                        InstallFacade.verifyGameFiles(id)
                     }
                 }
             }

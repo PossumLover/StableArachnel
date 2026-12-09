@@ -140,7 +140,7 @@ Item {
                 text: qsTr("Clear finished")
                 icon.name: MD.Token.icon.delete_sweep
                 mdState.type: MD.Enum.BtText
-                onClicked: Core.clearFinishedJobs()
+                onClicked: InstallFacade.clearFinishedJobs()
             }
         }
 

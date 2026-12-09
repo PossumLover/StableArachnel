@@ -7,7 +7,10 @@
 #include "catalog_snapshot.h"
 #include "core_controller.h"
 #include "library_facade.h"
+#include "install_facade.h"
+#include "cli_install.h"
 #include "cli_launch.h"
+#include "torbox_cache_service.h"
 #include "install_heuristics.h"
 #include "install_marker.h"
 #include "install_session_service.h"
@@ -117,6 +120,7 @@ private slots:
     void reusedInstallJob();
     void ownedInstallGuards();
     void cliLaunchUsesLibraryStore();
+    void cliInstallUsesActiveJob();
     void facadeServiceSignals();
     void facadeHooks();
     void moveJobResult_data();
@@ -2025,7 +2029,7 @@ void CoreFlowTests::cancelledInstallDoesNotCommit()
         job.savePath = path;
         controller.m_jobStore.upsertJob(job);
         controller.m_jobs.setJobs({job});
-        controller.m_installSessionService->beginInstallSession(job.entryId, job.id, sourceId, {});
+        controller.installFacade()->m_services.installSessionService->beginInstallSession(job.entryId, job.id, sourceId, {});
         emit controller.m_jobOrchestrator->downloadCompleted(
             job.id, job.entryId, sourceId, path, job.kind, job.libraryId);
     };
@@ -2033,7 +2037,7 @@ void CoreFlowTests::cancelledInstallDoesNotCommit()
     QCOMPARE(controller.m_jobStore.jobById(job.id)->status, QStringLiteral("installing"));
     // The worker finishes, but its callback stays queued while cancellation and retry run.
     controller.m_pluginHost->waitForInFlightPluginWorkers();
-    controller.cancelJob(job.id);
+    controller.installFacade()->cancelJob(job.id);
     QVERIFY(!controller.m_jobStore.jobById(job.id));
     job.id = "retry-install";
     start(retryPath);
@@ -2074,7 +2078,7 @@ void CoreFlowTests::ownedCompletionWithoutCatalog()
     job.pluginDownload = true;
     controller.m_jobStore.upsertJob(job);
     controller.m_jobs.setJobs({job});
-    controller.m_installSessionService->beginInstallSession(
+    controller.installFacade()->m_services.installSessionService->beginInstallSession(
         job.entryId, job.id, job.sourceId, selectedAddons);
     connect(&controller, &CoreController::userNoticeChanged, this,
             [&] { notices.append(controller.userNotice()); });
@@ -2531,7 +2535,7 @@ void CoreFlowTests::missingInstallLink()
     entry.title = "Missing link";
     const int jobs = core.m_jobStore.jobs().size();
     QSignalSpy notice(&core, &CoreController::userNoticeChanged);
-    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
+    QVERIFY(core.installFacade()->installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
     QCOMPARE(core.m_jobStore.jobs().size(), jobs);
     QCOMPARE(notice.size(), 1);
     if (core.protonReady())
@@ -2568,7 +2572,7 @@ void CoreFlowTests::reusedInstallJob()
     core.m_jobStore.upsertJob(job);
     const int jobs = core.m_jobStore.jobs().size();
     const QVariantList addons = selected ? QVariantList{"  dlc  ", "", "unknown"} : QVariantList{};
-    QCOMPARE(core.installResolvedCatalogEntry(entry, {}, addons, "update"), job.id);
+    QCOMPARE(core.installFacade()->installResolvedCatalogEntry(entry, {}, addons, "update"), job.id);
     QCOMPARE(core.m_jobStore.jobs().size(), jobs);
     const auto* game = core.m_libraryStore.gameById(entry.id);
     QVERIFY(game);
@@ -2605,7 +2609,7 @@ void CoreFlowTests::ownedInstallGuards()
     entry.title = "Owned fixture";
     entry.sourceId = "boundary-test";
     const int jobs = core.m_jobStore.jobs().size();
-    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
+    QVERIFY(core.installFacade()->installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
     QCOMPARE(core.userNotice(), QString("No Steam App ID for Owned fixture"));
     entry.steamAppId = "480";
     JobEntry job;
@@ -2613,10 +2617,32 @@ void CoreFlowTests::ownedInstallGuards()
     job.entryId = entry.id;
     job.status = "downloading";
     core.m_jobStore.upsertJob(job);
-    QVERIFY(core.installResolvedCatalogEntry(entry, {}, {}, "UPDATE").isEmpty());
+    QVERIFY(core.installFacade()->installResolvedCatalogEntry(entry, {}, {}, "UPDATE").isEmpty());
     QCOMPARE(core.userNotice(), QString("Owned fixture is already downloading"));
     QCOMPARE(core.m_jobStore.jobs().size(), jobs + 1);
     QVERIFY(!core.m_libraryStore.gameById(entry.id));
+}
+
+void CoreFlowTests::cliInstallUsesActiveJob()
+{
+    CoreController core;
+    CatalogEntry entry;
+    entry.id = "cli-install-fixture";
+    entry.title = "CLI install fixture";
+    core.m_catalogCache = {entry};
+    core.rebuildCatalogIdIndex();
+    JobEntry job;
+    job.id = "active-download";
+    job.entryId = entry.id;
+    job.status = "downloading";
+    core.m_jobStore.upsertJob(job);
+
+    auto* install = core.installFacade();
+    QVERIFY(install->answerCliInstall("unrelated").isEmpty());
+    const auto payload = cli_install::encodePayload({entry.title, {}, {}});
+    const auto reply = QJsonDocument::fromJson(install->answerCliInstall(payload).toUtf8()).object();
+    QCOMPARE(reply.value("status").toString(), QString("downloading"));
+    QCOMPARE(reply.value("jobId").toString(), job.id);
 }
 
 void CoreFlowTests::cliLaunchUsesLibraryStore()
@@ -2651,6 +2677,10 @@ void CoreFlowTests::facadeServiceSignals()
     QCOMPARE(covers.first().first().toString(), QString("test"));
     QCOMPARE(core.m_libraryStore.gameById(game.id)->coverUrl, QString("file:///cover"));
     QCOMPARE(core.m_library.gameById(game.id)->coverUrl, QString("file:///cover"));
+    QSignalSpy cache(core.installFacade(), &InstallFacade::torboxCacheChanged);
+    emit core.installFacade()->m_torboxCache->changed();
+    QCOMPARE(cache.size(), 1);
+
     QSignalSpy heroes(&core, &CoreController::catalogHeroCoverChanged);
     emit core.m_catalogCovers->heroCoverApplied("test", "file:///hero");
     QCOMPARE(heroes.size(), 1);
@@ -2804,7 +2834,7 @@ void CoreFlowTests::moveJobResult()
         QCOMPARE(payload.write("abc"), 3);
     }
     CoreController core;
-    core.startGameMove(work);
+    core.installFacade()->startGameMove(work);
     QString id;
     for (const auto& job : core.m_jobStore.jobs()) {
         if (job.entryId == work.gameId && job.status == "moving")

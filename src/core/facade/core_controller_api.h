@@ -16,28 +16,9 @@
     Q_INVOKABLE void installOfficialPlugin(const QString& pluginId);
     Q_INVOKABLE void openPluginsFolder();
     Q_INVOKABLE void rescanPlugins();
-    Q_INVOKABLE void checkTorboxCache(const QString& entryId);
-    Q_INVOKABLE QString torboxCacheStatus(const QString& hash) const;
     Q_INVOKABLE void searchCatalog(const QString& sourceId, const QString& query);
-    Q_INVOKABLE void installCatalogEntry(const QString& entryId, const QString& libraryId = {},
-                                         const QVariantList& addonIdsVariant = {}, const QString& installMode = {});
-    Q_INVOKABLE QVariantList installOffersForEntry(const QString& entryId) const;
-    Q_INVOKABLE void installCatalogEntryFromSource(const QString& entryId, const QString& sourceId,
-                                                   const QString& libraryId = {}, const QVariantList& addonIdsVariant = {},
-                                                   const QString& installMode = {});
-    Q_INVOKABLE void installCatalogAddon(const QString& entryId, const QString& addonId);
-    Q_INVOKABLE void installDownloadedCatalogAddon(const QString& entryId, const QString& addonId);
-    Q_INVOKABLE bool isCatalogAddonInstalled(const QString& entryId, const QString& addonId) const;
-    Q_INVOKABLE void updateCatalogEntry(const QString& entryId);
-    /** Check an installed game's files against its source and re-download what's missing or changed. */
-    Q_INVOKABLE void verifyGameFiles(const QString& entryId);
-    Q_INVOKABLE bool canVerifyGameFiles(const QString& entryId) const;
-    Q_INVOKABLE bool isVerifyingGameFiles(const QString& entryId) const;
     /** Refresh Steam/plugin addons into the catalog cache (async). Returns true if already ready. */
     Q_INVOKABLE bool ensureCatalogAddons(const QString& entryId);
-    /** True when updating may break installed DLC (local check only - never blocks). */
-    Q_INVOKABLE bool catalogUpdateHasDlcRisk(const QString& entryId) const;
-    Q_INVOKABLE void healInstalledAddons(const QString& entryId);
     Q_INVOKABLE void refreshAvailableProtons();
     Q_INVOKABLE void moveProtonInPriority(const QString& protonId, int delta);
     Q_INVOKABLE QString protonNameForId(const QString& protonId) const;
@@ -45,30 +26,8 @@
     Q_INVOKABLE void refreshProtonLatestRelease();
     Q_INVOKABLE bool needsProtonOnPlatform() const;
     Q_INVOKABLE bool ensureProtonReady();
-    Q_INVOKABLE bool needsInstallLocationChoice() const;
-    Q_INVOKABLE QString browseStorageFolder();
-    Q_INVOKABLE void removeEntry(const QString& entryId, bool deleteFiles = true);
-    Q_INVOKABLE void moveGame(const QString& gameId, const QString& targetLibraryId);
-    Q_INVOKABLE QVariantList gamesOnLibrary(const QString& libraryId) const;
-    Q_INVOKABLE bool removeStorageLibrary(const QString& libraryId, bool force = false);
-    Q_INVOKABLE bool isEntryDownloadComplete(const QString& entryId) const;
-    Q_INVOKABLE bool entryDownloadFilesExist(const QString& entryId) const;
     Q_INVOKABLE QVariantMap entryDetails(const QString& entryId) const;
     Q_INVOKABLE QString suggestionCoverUrl(const QString& gameId, const QString& gameTitle) const;
-    Q_INVOKABLE void checkUpdates();
-    Q_INVOKABLE void cancelJob(const QString& jobId);
-    Q_INVOKABLE void toggleJobPause(const QString& jobId);
-    Q_INVOKABLE void removeJob(const QString& jobId);
-    Q_INVOKABLE void retryJob(const QString& jobId);
-    Q_INVOKABLE void retryInstall(const QString& jobId);
-    Q_INVOKABLE bool canRetryJobInstall(const QString& jobId) const;
-    Q_INVOKABLE bool canManualInstallJob(const QString& jobId) const;
-    /** canManualInstallJob(), narrowed to jobs Arachnel cannot install by itself. */
-    Q_INVOKABLE bool jobNeedsManualInstall(const QString& jobId) const;
-    Q_INVOKABLE void openJobDownloadFolder(const QString& jobId);
-    Q_INVOKABLE void confirmManualInstall(const QString& jobId);
-    Q_INVOKABLE QString browseInstallFolder(const QString& startPath = {});
-    Q_INVOKABLE void clearFinishedJobs();
     Q_INVOKABLE void markNotificationsRead();
     Q_INVOKABLE void clearNotifications();
     Q_INVOKABLE void refreshCatalog(const QString& sourceId);

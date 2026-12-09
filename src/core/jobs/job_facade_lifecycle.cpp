@@ -74,32 +74,53 @@ QString firstBannerFromEntry(const CatalogEntry& entry)
     return {};
 }
 
+void enrichFromLibraryAndJob(CatalogEntry& entry, const LibraryGame* game, const QString& sourceId,
+                             const JobEntry* jobHint)
+{
+    if (game) {
+        if (entry.version.isEmpty())
+            entry.version = game->version;
+        if (entry.uploadDate.isEmpty())
+            entry.uploadDate = game->uploadDate;
+        if (entry.steamAppId.isEmpty())
+            entry.steamAppId = game->steamAppId;
+        if (entry.sourceId.isEmpty())
+            entry.sourceId = game->sourceId;
+        if (entry.title.isEmpty())
+            entry.title = game->title;
+        if (entry.coverUrl.isEmpty())
+            entry.coverUrl = game->coverUrl;
+        if (entry.magnetUris.isEmpty() && !game->magnetUri.isEmpty())
+            entry.magnetUris.append(game->magnetUri);
+        if (entry.sizeLabel.isEmpty())
+            entry.sizeLabel = game->sizeLabel;
+    }
+    if (!jobHint)
+        return;
+    if (entry.version.isEmpty() && !jobHint->expectedVersion.isEmpty())
+        entry.version = jobHint->expectedVersion;
+    if (entry.uploadDate.isEmpty() && !jobHint->expectedUploadDate.isEmpty())
+        entry.uploadDate = jobHint->expectedUploadDate;
+    if (entry.steamAppId.isEmpty() && !jobHint->expectedSteamAppId.isEmpty())
+        entry.steamAppId = jobHint->expectedSteamAppId;
+    if (entry.coverUrl.isEmpty())
+        entry.coverUrl = jobHint->coverUrl;
+    if (entry.sourceId.isEmpty())
+        entry.sourceId = sourceId.isEmpty() ? jobHint->sourceId : sourceId;
+}
+
 } // namespace
 
-void CoreController::advanceInstallSession(const QString& entryId)
-{
-    m_installSessionService->advanceInstallSession(entryId);
-}
-
-void CoreController::commitInstalledCatalogGame(const CatalogEntry& entryHint,
-                                                const QString& sourceId, const QString& savePath,
-                                                const QString& libraryId, const QString& installPath,
-                                                InstallKind installKind, const QString& jobId)
-{
-    m_installSessionService->commitInstalledCatalogGame(entryHint, sourceId, savePath, libraryId,
-                                                        installPath, installKind, jobId);
-}
-
-void CoreController::markCatalogAddonInstalled(const QString& parentEntryId,
+void InstallFacade::markCatalogAddonInstalled(const QString& parentEntryId,
                                                const QString& addonId, const QString& uploadDate)
 {
-    const LibraryGame* existing = m_libraryStore.gameById(parentEntryId);
+    const LibraryGame* existing = m_services.libraryStore.gameById(parentEntryId);
     if (!existing)
         return;
 
     QString resolvedUploadDate = uploadDate;
-    if (const CatalogEntry* parent = findCatalogEntry(parentEntryId)) {
-        if (const CatalogComponent* remoteAddon = findCatalogAddon(*parent, addonId)) {
+    if (const CatalogEntry* parent = m_hooks.findCatalogEntry(parentEntryId)) {
+        if (const CatalogComponent* remoteAddon = m_hooks.findCatalogAddon(*parent, addonId)) {
             if (!remoteAddon->uploadDate.isEmpty())
                 resolvedUploadDate = remoteAddon->uploadDate;
         }
@@ -126,18 +147,18 @@ void CoreController::markCatalogAddonInstalled(const QString& parentEntryId,
         game.components.append(component);
     }
 
-    m_libraryStore.upsertGame(game);
-    m_libraryFacade->syncLibraryFromStore();
-    m_libraryFacade->queueLibraryHealthRefresh(parentEntryId);
-    if (!m_catalogCache.isEmpty())
-        recalculateLibraryUpdates(false);
+    m_services.libraryStore.upsertGame(game);
+    m_services.libraryFacade->syncLibraryFromStore();
+    m_services.libraryFacade->queueLibraryHealthRefresh(parentEntryId);
+    if (m_services.gameUpdates && !m_services.catalogCache.isEmpty())
+        m_services.gameUpdates->recalculateLibraryUpdates(false);
 }
 
-QString CoreController::resolveAddonArtifactPath(const QString& parentEntryId,
+QString InstallFacade::resolveAddonArtifactPath(const QString& parentEntryId,
                                                  const QString& addonId) const
 {
     const JobEntry* latest = nullptr;
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.entryId != addonId || job.parentEntryId != parentEntryId)
             continue;
         if (job.status != QStringLiteral("completed"))
@@ -157,10 +178,10 @@ QString CoreController::resolveAddonArtifactPath(const QString& parentEntryId,
     return {};
 }
 
-bool CoreController::isCatalogAddonInstalled(const QString& entryId,
+bool InstallFacade::isCatalogAddonInstalled(const QString& entryId,
                                              const QString& addonId) const
 {
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game)
         return false;
     for (const auto& component : game->components) {
@@ -170,69 +191,36 @@ bool CoreController::isCatalogAddonInstalled(const QString& entryId,
     return false;
 }
 
-void CoreController::installDownloadedCatalogAddon(const QString& entryId, const QString& addonId)
+void InstallFacade::installDownloadedCatalogAddon(const QString& entryId, const QString& addonId)
 {
-    const CatalogEntry* parent = findCatalogEntry(entryId);
+    const CatalogEntry* parent = m_hooks.findCatalogEntry(entryId);
     if (!parent) {
-        showNotice(QCoreApplication::translate("Core", "Game not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found"));
         return;
     }
 
-    const CatalogComponent* addon = findCatalogAddon(*parent, addonId);
+    const CatalogComponent* addon = m_hooks.findCatalogAddon(*parent, addonId);
     if (!addon) {
-        showNotice(QCoreApplication::translate("Core", "Add-on not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Add-on not found"));
         return;
     }
 
     const QString artifactPath = resolveAddonArtifactPath(entryId, addonId);
     if (artifactPath.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Download the add-on first"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Download the add-on first"));
         return;
     }
 
-    const QVariantMap jobMap = m_jobs.jobForAddon(entryId, addonId);
+    const QVariantMap jobMap = m_services.jobs.jobForAddon(entryId, addonId);
     const QString jobId = jobMap.value(QStringLiteral("jobId")).toString();
-    startPluginAddonInstall(*parent, *addon, parent->sourceId, artifactPath, jobId);
+    m_services.installSessionService->startPluginAddonInstall(*parent, *addon, parent->sourceId, artifactPath, jobId);
 }
 
-std::optional<CatalogEntry> CoreController::resolveCatalogEntry(const QString& entryId,
+std::optional<CatalogEntry> InstallFacade::resolveCatalogEntry(const QString& entryId,
                                                                 const QString& sourceId,
                                                                 const JobEntry* jobHint) const
 {
-    auto enrichFromLibraryAndJob = [&](CatalogEntry& entry) {
-        if (const LibraryGame* game = m_libraryStore.gameById(entryId)) {
-            if (entry.version.isEmpty())
-                entry.version = game->version;
-            if (entry.uploadDate.isEmpty())
-                entry.uploadDate = game->uploadDate;
-            if (entry.steamAppId.isEmpty())
-                entry.steamAppId = game->steamAppId;
-            if (entry.sourceId.isEmpty())
-                entry.sourceId = game->sourceId;
-            if (entry.title.isEmpty())
-                entry.title = game->title;
-            if (entry.coverUrl.isEmpty())
-                entry.coverUrl = game->coverUrl;
-            if (entry.magnetUris.isEmpty() && !game->magnetUri.isEmpty())
-                entry.magnetUris.append(game->magnetUri);
-            if (entry.sizeLabel.isEmpty())
-                entry.sizeLabel = game->sizeLabel;
-        }
-        if (!jobHint)
-            return;
-        if (entry.version.isEmpty() && !jobHint->expectedVersion.isEmpty())
-            entry.version = jobHint->expectedVersion;
-        if (entry.uploadDate.isEmpty() && !jobHint->expectedUploadDate.isEmpty())
-            entry.uploadDate = jobHint->expectedUploadDate;
-        if (entry.steamAppId.isEmpty() && !jobHint->expectedSteamAppId.isEmpty())
-            entry.steamAppId = jobHint->expectedSteamAppId;
-        if (entry.coverUrl.isEmpty())
-            entry.coverUrl = jobHint->coverUrl;
-        if (entry.sourceId.isEmpty())
-            entry.sourceId = sourceId.isEmpty() ? jobHint->sourceId : sourceId;
-    };
-
-    if (const CatalogEntry* cached = findCatalogEntry(entryId)) {
+    if (const CatalogEntry* cached = m_hooks.findCatalogEntry(entryId)) {
         CatalogEntry entry = *cached;
         // The job's expected markers describe its payload, even if the catalog has moved on.
         if (jobHint) {
@@ -243,7 +231,7 @@ std::optional<CatalogEntry> CoreController::resolveCatalogEntry(const QString& e
             if (entry.steamAppId.isEmpty() && !jobHint->expectedSteamAppId.isEmpty())
                 entry.steamAppId = jobHint->expectedSteamAppId;
         }
-        enrichFromLibraryAndJob(entry);
+        enrichFromLibraryAndJob(entry, m_services.libraryStore.gameById(entryId), sourceId, jobHint);
         return entry;
     }
 
@@ -273,38 +261,26 @@ std::optional<CatalogEntry> CoreController::resolveCatalogEntry(const QString& e
     synthetic.version = jobHint->expectedVersion;
     synthetic.uploadDate = jobHint->expectedUploadDate;
     synthetic.steamAppId = jobHint->expectedSteamAppId;
-    enrichFromLibraryAndJob(synthetic);
+    enrichFromLibraryAndJob(synthetic, m_services.libraryStore.gameById(entryId), sourceId, jobHint);
     return synthetic;
 }
 
-bool CoreController::gameNeedsInstall(const QString& entryId) const
+bool InstallFacade::gameNeedsInstall(const QString& entryId) const
 {
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || game->installPath.isEmpty())
         return true;
     return !QFileInfo::exists(game->installPath);
 }
 
-const JobEntry* CoreController::findLatestJobForEntry(const QString& entryId) const
+bool InstallFacade::isEntryDownloadComplete(const QString& entryId) const
 {
-    const JobEntry* latest = nullptr;
-    for (const JobEntry& job : m_jobStore.jobs()) {
-        if (job.entryId != entryId)
-            continue;
-        if (!latest || job.completedAt > latest->completedAt || job.createdAt > latest->createdAt)
-            latest = &job;
-    }
-    return latest;
+    return m_services.libraryController && m_services.libraryController->isEntryDownloadComplete(entryId);
 }
 
-bool CoreController::isEntryDownloadComplete(const QString& entryId) const
+bool InstallFacade::entryDownloadFilesExist(const QString& entryId) const
 {
-    return m_libraryController && m_libraryController->isEntryDownloadComplete(entryId);
-}
-
-bool CoreController::entryDownloadFilesExist(const QString& entryId) const
-{
-    return m_libraryController && m_libraryController->entryDownloadFilesExist(entryId);
+    return m_services.libraryController && m_services.libraryController->entryDownloadFilesExist(entryId);
 }
 
 QVariantMap CoreController::entryDetails(const QString& entryId) const
@@ -350,19 +326,19 @@ QString CoreController::suggestionCoverUrl(const QString& gameId, const QString&
     return {};
 }
 
-void CoreController::reconcileJobInstallState()
+void InstallFacade::reconcileJobInstallState()
 {
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (!job.parentEntryId.isEmpty()) {
             if (job.status != QStringLiteral("installing"))
                 continue;
             if (isCatalogAddonInstalled(job.parentEntryId, job.entryId)) {
-                m_jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
+                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
                                                QStringLiteral("Installed"));
                 continue;
             }
             if (!resolveAddonArtifactPath(job.parentEntryId, job.entryId).isEmpty()) {
-                m_jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
+                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
                                                QStringLiteral("Download complete"));
             }
             continue;
@@ -370,14 +346,14 @@ void CoreController::reconcileJobInstallState()
         // Stuck "installing" after the game is on disk (addon phase never finished).
         if (job.status == QStringLiteral("installing") && !gameNeedsInstall(job.entryId)) {
             bool childActive = false;
-            for (const JobEntry& child : m_jobStore.jobs()) {
+            for (const JobEntry& child : m_services.jobStore.jobs()) {
                 if (child.parentEntryId == job.entryId && !isJobTerminal(child.status)) {
                     childActive = true;
                     break;
                 }
             }
             if (!childActive) {
-                m_jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
+                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
                                                QStringLiteral("Installed"));
             }
             continue;
@@ -387,20 +363,20 @@ void CoreController::reconcileJobInstallState()
         if (!gameNeedsInstall(job.entryId)) {
             if (job.detail == QStringLiteral("Installation required")
                 || job.detail == QStringLiteral("Требуется установка")) {
-                m_jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
+                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
                                                QStringLiteral("Installed"));
             }
             continue;
         }
         if (job.detail == QStringLiteral("Installed")
             || job.detail == QStringLiteral("Установлено")) {
-            m_jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
+            m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
                                            QStringLiteral("Installation required"));
         }
     }
 }
 
-void CoreController::pruneUnselectedAddonJobs(const QString& parentEntryId,
+void InstallFacade::pruneUnselectedAddonJobs(const QString& parentEntryId,
                                               const QStringList& selectedAddonIds)
 {
     if (parentEntryId.isEmpty())
@@ -408,7 +384,7 @@ void CoreController::pruneUnselectedAddonJobs(const QString& parentEntryId,
 
     const QSet<QString> keep(selectedAddonIds.cbegin(), selectedAddonIds.cend());
     QVector<QString> removeIds;
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.parentEntryId != parentEntryId)
             continue;
         if (keep.contains(job.entryId))
@@ -417,13 +393,13 @@ void CoreController::pruneUnselectedAddonJobs(const QString& parentEntryId,
     }
 
     for (const QString& jobId : removeIds)
-        m_jobOrchestrator->removeJob(jobId);
+        m_services.jobOrchestrator->removeJob(jobId);
 }
 
-void CoreController::pruneCancelledAddonJobs()
+void InstallFacade::pruneCancelledAddonJobs()
 {
     QVector<QString> removeIds;
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.parentEntryId.isEmpty())
             continue;
         if (job.status == QStringLiteral("cancelled"))
@@ -431,7 +407,7 @@ void CoreController::pruneCancelledAddonJobs()
     }
 
     for (const QString& jobId : removeIds)
-        m_jobOrchestrator->removeJob(jobId);
+        m_services.jobOrchestrator->removeJob(jobId);
 }
 
 /**
@@ -441,9 +417,9 @@ void CoreController::pruneCancelledAddonJobs()
  * the dead one left the game with no usable fix, so when a fix addon is refused, try a
  * sibling that differs only by its version suffix before giving up.
  */
-bool CoreController::retryAddonWithSiblingVersion(const QString& jobId, const QString& error)
+bool InstallFacade::retryAddonWithSiblingVersion(const QString& jobId, const QString& error)
 {
-    const JobEntry* failed = m_jobStore.jobById(jobId);
+    const JobEntry* failed = m_services.jobStore.jobById(jobId);
     if (!failed || failed->parentEntryId.isEmpty())
         return false;
 
@@ -454,7 +430,7 @@ bool CoreController::retryAddonWithSiblingVersion(const QString& jobId, const QS
     if (base.isEmpty())
         return false;
 
-    const CatalogEntry* parent = findCatalogEntry(failed->parentEntryId);
+    const CatalogEntry* parent = m_hooks.findCatalogEntry(failed->parentEntryId);
     if (!parent)
         return false;
 
@@ -466,7 +442,7 @@ bool CoreController::retryAddonWithSiblingVersion(const QString& jobId, const QS
             continue;
         // Skip anything already attempted, so a run of dead versions cannot loop.
         bool tried = false;
-        for (const JobEntry& job : m_jobStore.jobs()) {
+        for (const JobEntry& job : m_services.jobStore.jobs()) {
             if (job.entryId == addon.id && job.parentEntryId == failed->parentEntryId) {
                 tried = true;
                 break;
@@ -478,33 +454,33 @@ bool CoreController::retryAddonWithSiblingVersion(const QString& jobId, const QS
     if (best.isEmpty())
         return false;
 
-    showNotice(QCoreApplication::translate("Core", "%1 - trying another version of this fix")
+    emit noticeRequested(QCoreApplication::translate("Core", "%1 - trying another version of this fix")
                    .arg(error));
     installCatalogAddon(failed->parentEntryId, best);
     return true;
 }
 
-void CoreController::removeJobsForEntry(const QString& entryId)
+void InstallFacade::removeJobsForEntry(const QString& entryId)
 {
     QVector<QString> jobIds;
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.entryId != entryId)
             continue;
         jobIds.append(job.id);
         // removeJob() only drops the row: a plugin worker (download, update or verify)
         // would keep writing into the folder that is about to be deleted.
-        if (job.pluginDownload && m_pluginHost && m_pluginHost->ownedDownloadRunning(job.id)) {
-            m_pluginHost->cancelOwnedDownload(job.sourceId, job.id);
+        if (job.pluginDownload && m_services.pluginHost && m_services.pluginHost->ownedDownloadRunning(job.id)) {
+            m_services.pluginHost->cancelOwnedDownload(job.sourceId, job.id);
             m_stoppingOwnedJobs.insert(job.id);
         }
     }
     for (const QString& jobId : jobIds)
-        m_jobOrchestrator->removeJob(jobId);
+        m_services.jobOrchestrator->removeJob(jobId);
 }
 
-void CoreController::retryPendingInstalls()
+void InstallFacade::retryPendingInstalls()
 {
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (!job.parentEntryId.isEmpty())
             continue;
         if (job.status != QStringLiteral("completed"))
@@ -522,46 +498,35 @@ void CoreController::retryPendingInstalls()
         if (!entry)
             continue;
 
-        startPluginInstall(*entry, job.sourceId, job.savePath, job.kind, job.libraryId, job.id);
+        m_services.installSessionService->startPluginInstall(*entry, job.sourceId, job.savePath, job.kind, job.libraryId, job.id);
     }
 }
 
-bool CoreController::entryHasActiveJob(const QString& entryId) const
+void InstallFacade::cancelJob(const QString& jobId)
 {
-    for (const JobEntry& job : m_jobStore.jobs()) {
-        if (job.entryId != entryId && job.parentEntryId != entryId)
-            continue;
-        if (isJobInProgress(job.status))
-            return true;
-    }
-    return false;
-}
-
-void CoreController::cancelJob(const QString& jobId)
-{
-    const JobEntry* job = m_jobStore.jobById(jobId);
+    const JobEntry* job = m_services.jobStore.jobById(jobId);
     if (job && job->kind == JobKind::Move) {
-        showNotice(QCoreApplication::translate("Core", "Can't cancel a move in progress"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Can't cancel a move in progress"));
         return;
     }
     if (job && !job->parentEntryId.isEmpty()) {
-        m_jobOrchestrator->removeJob(jobId);
+        m_services.jobOrchestrator->removeJob(jobId);
         return;
     }
 
-    if (job && job->pluginDownload && m_pluginHost)
-        m_pluginHost->cancelOwnedDownload(job->sourceId, jobId);
+    if (job && job->pluginDownload && m_services.pluginHost)
+        m_services.pluginHost->cancelOwnedDownload(job->sourceId, jobId);
 
     const QString entryId = job ? job->entryId : QString();
-    m_jobOrchestrator->cancelJob(jobId);
+    m_services.jobOrchestrator->cancelJob(jobId);
 
     if (entryId.isEmpty())
         return;
 
-    m_installSessionService->cancelEntry(entryId);
+    m_services.installSessionService->cancelEntry(entryId);
 
     QVector<QString> staleJobIds;
-    for (const JobEntry& stored : m_jobStore.jobs()) {
+    for (const JobEntry& stored : m_services.jobStore.jobs()) {
         if (stored.entryId != entryId || !stored.parentEntryId.isEmpty())
             continue;
         if (stored.status == QStringLiteral("cancelled")
@@ -569,52 +534,52 @@ void CoreController::cancelJob(const QString& jobId)
             staleJobIds.append(stored.id);
     }
     for (const QString& staleId : staleJobIds)
-        m_jobOrchestrator->removeJob(staleId);
+        m_services.jobOrchestrator->removeJob(staleId);
 }
 
-void CoreController::toggleJobPause(const QString& jobId)
+void InstallFacade::toggleJobPause(const QString& jobId)
 {
     if (jobId.isEmpty())
         return;
-    const JobEntry* job = m_jobStore.jobById(jobId);
+    const JobEntry* job = m_services.jobStore.jobById(jobId);
     if (job && job->pluginDownload) {
         if (isJobTerminal(job->status))
             return;
         const bool pause = job->status != QStringLiteral("paused");
         // A job paused before a restart has no worker: resuming must start one, or the
         // row shows "downloading" while nothing downloads.
-        if (!pause && m_pluginHost && !m_pluginHost->ownedDownloadRunning(jobId)) {
+        if (!pause && m_services.pluginHost && !m_services.pluginHost->ownedDownloadRunning(jobId)) {
             // A worker that just ended has already queued its completion; let it land
             // first, then start a new worker only if the row is still waiting for one.
             QTimer::singleShot(0, this, [this, jobId]() {
-                const JobEntry* current = m_jobStore.jobById(jobId);
+                const JobEntry* current = m_services.jobStore.jobById(jobId);
                 if (!current || isJobTerminal(current->status)
-                    || m_pluginHost->ownedDownloadRunning(jobId))
+                    || m_services.pluginHost->ownedDownloadRunning(jobId))
                     return;
                 restartPluginOwnedDownload(jobId);
             });
             return;
         }
-        if (m_pluginHost)
-            m_pluginHost->setOwnedDownloadPaused(job->sourceId, jobId, pause);
-        m_jobOrchestrator->setPluginDownloadPaused(jobId, pause);
+        if (m_services.pluginHost)
+            m_services.pluginHost->setOwnedDownloadPaused(job->sourceId, jobId, pause);
+        m_services.jobOrchestrator->setPluginDownloadPaused(jobId, pause);
         return;
     }
-    m_jobOrchestrator->toggleJobPause(jobId);
+    m_services.jobOrchestrator->toggleJobPause(jobId);
 }
 
-void CoreController::removeJob(const QString& jobId)
+void InstallFacade::removeJob(const QString& jobId)
 {
     if (jobId.isEmpty())
         return;
-    m_jobOrchestrator->removeJob(jobId);
+    m_services.jobOrchestrator->removeJob(jobId);
 }
 
-void CoreController::retryJob(const QString& jobId)
+void InstallFacade::retryJob(const QString& jobId)
 {
     if (jobId.isEmpty())
         return;
-    m_jobOrchestrator->retryJob(jobId);
+    m_services.jobOrchestrator->retryJob(jobId);
 }
 
 } // namespace arachnel::core

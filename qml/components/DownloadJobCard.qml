@@ -114,7 +114,7 @@ Item {
     readonly property bool isCompleted: status === "completed" && !root.installFailed
     readonly property bool isTerminal: status === "completed" || status === "failed" || status === "cancelled"
     readonly property bool canRetry: status === "failed" || status === "cancelled"
-    // Core.canRetryJobInstall()/canManualInstallJob() are plain invokables, so
+    // InstallFacade.canRetryJobInstall()/canManualInstallJob() are plain invokables, so
     // reading them registers no binding dependency. DownloadsPage updates its rows
     // in place, so jobId - the only property these used to read - never changes
     // after the delegate is built while the job is still downloading, and the
@@ -127,13 +127,13 @@ Item {
         root.status
         root.detail
         root.installActionRevision
-        return root.jobId.length > 0 && Core.canRetryJobInstall(root.jobId)
+        return root.jobId.length > 0 && InstallFacade.canRetryJobInstall(root.jobId)
     }
     readonly property bool canManualInstall: {
         root.status
         root.detail
         root.installActionRevision
-        return root.jobId.length > 0 && Core.canManualInstallJob(root.jobId)
+        return root.jobId.length > 0 && InstallFacade.canManualInstallJob(root.jobId)
     }
     readonly property bool installFailed: root.status === "failed"
         || root.detail.indexOf("Install failed") >= 0
@@ -442,35 +442,35 @@ Item {
                         visible: root.inProgress && !root.isInstalling && !root.isMoving
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: root.isPaused ? MD.Token.icon.play_arrow : MD.Token.icon.pause
-                        onClicked: Core.toggleJobPause(root.jobId)
+                        onClicked: InstallFacade.toggleJobPause(root.jobId)
                     }
 
                     MD.IconButton {
                         visible: root.inProgress && !root.isInstalling && !root.isMoving
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: MD.Token.icon.close
-                        onClicked: Core.cancelJob(root.jobId)
+                        onClicked: InstallFacade.cancelJob(root.jobId)
                     }
 
                     MD.IconButton {
                         visible: root.canRetry
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: MD.Token.icon.refresh
-                        onClicked: Core.retryJob(root.jobId)
+                        onClicked: InstallFacade.retryJob(root.jobId)
                     }
 
                     MD.IconButton {
                         visible: root.canRetryInstall
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: MD.Token.icon.install_desktop
-                        onClicked: Core.retryInstall(root.jobId)
+                        onClicked: InstallFacade.retryInstall(root.jobId)
                     }
 
                     MD.IconButton {
                         visible: root.canManualInstall
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: MD.Token.icon.folder_open
-                        onClicked: Core.confirmManualInstall(root.jobId)
+                        onClicked: InstallFacade.confirmManualInstall(root.jobId)
                     }
 
                     MD.IconButton {
@@ -481,7 +481,7 @@ Item {
                             if (root.embedded && root.showExternalRemove)
                                 root.removeRequested()
                             else
-                                Core.removeJob(root.jobId)
+                                InstallFacade.removeJob(root.jobId)
                         }
                     }
                 }

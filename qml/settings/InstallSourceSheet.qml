@@ -20,8 +20,8 @@ MD.BottomSheet {
         entryId = id || ""
         entryTitle = title || ""
         _pendingChoice = null
-        offers = entryId.length ? Core.installOffersForEntry(entryId) : []
-        Core.checkTorboxCache(entryId)
+        offers = entryId.length ? InstallFacade.installOffersForEntry(entryId) : []
+        InstallFacade.checkTorboxCache(entryId)
         open()
     }
 

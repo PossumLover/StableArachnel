@@ -185,4 +185,27 @@ void JobStore::save()
     }
 }
 
+const JobEntry* JobStore::findLatestJobForEntry(const QString& entryId) const
+{
+    const JobEntry* latest = nullptr;
+    for (const JobEntry& job : m_jobs) {
+        if (job.entryId != entryId)
+            continue;
+        if (!latest || job.completedAt > latest->completedAt || job.createdAt > latest->createdAt)
+            latest = &job;
+    }
+    return latest;
+}
+
+bool JobStore::entryHasActiveJob(const QString& entryId) const
+{
+    for (const JobEntry& job : m_jobs) {
+        if (job.entryId != entryId && job.parentEntryId != entryId)
+            continue;
+        if (isJobInProgress(job.status))
+            return true;
+    }
+    return false;
+}
+
 } // namespace arachnel::core

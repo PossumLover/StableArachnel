@@ -32,6 +32,7 @@
 
 #include "core/facade/core_controller.h"
 #include "core/facade/library_facade.h"
+#include "core/facade/install_facade.h"
 #include "core/install/cli_install.h"
 #include "core/launch/cli_launch.h"
 #include "core/util/process_memory.h"
@@ -184,13 +185,13 @@ std::optional<int> handOffToPrimary(arachnel::SingleInstanceGuard& guard,
 
 /** `--update <gameId>` / `--verify <gameId>`: run `action` once a cold start has settled. */
 void scheduleColdStartCommand(const QStringList& args, const QString& flag,
-                              void (arachnel::core::CoreController::*action)(const QString&))
+                              void (arachnel::core::InstallFacade::*action)(const QString&))
 {
     const int at = args.indexOf(flag);
     if (at < 0 || at + 1 >= args.size())
         return;
     QTimer::singleShot(12000, [entryId = args.at(at + 1), action]() {
-        (arachnel::core::CoreController::instance().*action)(entryId);
+        (arachnel::core::CoreController::instance().installFacade()->*action)(entryId);
     });
 }
 
@@ -320,7 +321,7 @@ int main(int argc, char* argv[])
             auto& core = arachnel::core::CoreController::instance();
             if (arachnel::core::cli_launch::isPayload(payload))
                 return core.libraryFacade()->answerCliLaunch(payload);
-            return core.answerCliInstall(payload);
+            return core.installFacade()->answerCliInstall(payload);
         });
 
         // Copies from before v0.3.18 send `--launch` one way, with no answer to wait for.
@@ -405,9 +406,9 @@ int main(int argc, char* argv[])
             // download plugin.
             const QStringList args = app.arguments();
             scheduleColdStartCommand(args, QStringLiteral("--update"),
-                                     &arachnel::core::CoreController::updateCatalogEntry);
+                                     &arachnel::core::InstallFacade::updateCatalogEntry);
             scheduleColdStartCommand(args, QStringLiteral("--verify"),
-                                     &arachnel::core::CoreController::verifyGameFiles);
+                                     &arachnel::core::InstallFacade::verifyGameFiles);
         }
 
         exitCode = app.exec();

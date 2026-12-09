@@ -23,13 +23,18 @@ Item {
         QtObject {
             property bool needsProton: false
             property bool protonReady: false
-            property bool locationChoice: false
-            property var calls: []
             property var catalogAddons: []
             property var catalog: ({ addonsFor: function(id) { return catalogAddons } })
             function needsProtonOnPlatform() { return needsProton }
-            function needsInstallLocationChoice() { return locationChoice }
             function entryDetails(id) { return { sourceId: "details-source" } }
+        }
+    }
+    Component {
+        id: installComponent
+        QtObject {
+            property bool locationChoice: false
+            property var calls: []
+            function needsInstallLocationChoice() { return locationChoice }
             function installCatalogEntry(id, library, addons) { calls.push([id, library, addons]) }
             function installCatalogEntryFromSource(id, source, library, addons) {
                 calls.push([id, source, library, addons])
@@ -175,7 +180,8 @@ Item {
         }
         function install() {
             const f = { core: make(coreComponent), stack: make(stackComponent), proton: make(sheetComponent) }
-            f.flow = own(Harness.createInstall(parent, f.core, f.stack, f.proton))
+            f.installFacade = make(installComponent)
+            f.flow = own(Harness.createInstall(parent, f.core, f.installFacade, f.stack, f.proton))
             f.location = { get calls() { return f.flow.locationSheet.item ? f.flow.locationSheet.item.calls : [] } }
             return f
         }
@@ -188,16 +194,16 @@ Item {
             f.core.needsProton = true
             f.flow.beginCatalogInstall("game", "library", [" a "], "source")
             compare(f.proton.calls, [[]])
-            compare(f.core.calls, [])
+            compare(f.installFacade.calls, [])
             f.core.protonReady = true
             f.flow.beginCatalogInstall("game", "library", [" a "], "source")
-            compare(f.core.calls, [["game", "source", "library", ["a"]]])
+            compare(f.installFacade.calls, [["game", "source", "library", ["a"]]])
         }
         function test_install_source_dispatch() {
             const f = install()
             f.flow.beginCatalogInstall("game", null, [" a ", ""], "")
             f.flow.beginCatalogInstall("game", "library", undefined, "plugin")
-            compare(f.core.calls, [["game", "", ["a"]], ["game", "plugin", "library", []]])
+            compare(f.installFacade.calls, [["game", "", ["a"]], ["game", "plugin", "library", []]])
         }
         function test_install_page_callbacks_and_fallback_sheets() {
             const f = install()
@@ -207,9 +213,9 @@ Item {
             f.flow.addonsConfirmed("base", "Game", ["dlc"])
             compare(page.calls, [["source", "offer", "plugin"], ["addons", ["dlc"]]])
             compare(f.location.calls, [])
-            compare(f.core.calls, [])
+            compare(f.installFacade.calls, [])
             f.stack.currentItem = null
-            f.core.locationChoice = true
+            f.installFacade.locationChoice = true
             f.flow.sourceChosen("base", "offer", "plugin", "Game")
             f.flow.sourceChosen("base", "", "", "Game")
             f.flow.addonsConfirmed("base", "Game", [])
@@ -221,12 +227,12 @@ Item {
                                       ["base", "Game", [], false, "details-source"],
                                       ["base", "Game", [], true, "details-source"],
                                       ["base", "Game", ["dlc"], true, "plugin"]])
-            f.core.locationChoice = false
+            f.installFacade.locationChoice = false
             f.core.needsProton = true
             // ODD: the source-picker fallback bypasses the Proton gate used by other installs.
             f.flow.sourceChosen("base", "offer", "plugin", "Game")
             f.flow.addonsConfirmed("base", "Game", ["dlc"])
-            compare(f.core.calls, [["base", "plugin", "", []]])
+            compare(f.installFacade.calls, [["base", "plugin", "", []]])
             compare(f.proton.calls, [[]])
         }
         function test_install_lazy_sheet_wiring() {
@@ -235,7 +241,7 @@ Item {
             compare(f.flow.addonSheet.active, false)
             f.flow.sourceSheet.openForEntry("base", "Game")
             compare(f.flow.sourceSheet.calls, [["base", "Game"]])
-            f.core.locationChoice = true
+            f.installFacade.locationChoice = true
             f.flow.sourceSheet.sourceChosen("base", "offer", "plugin", "Game")
             compare(f.flow.locationSheet.active, true)
             compare(f.location.calls, [["offer", "Game", [], false, "plugin"]])
@@ -245,7 +251,7 @@ Item {
             f.flow.addonSheet.item.confirmed("base", "Game", ["dlc"])
             compare(f.location.calls[1], ["base", "Game", ["dlc"], true, "details-source"])
             f.flow.locationSheet.item.installEntry("base", "library", [" dlc "], "plugin")
-            compare(f.core.calls, [["base", "plugin", "library", ["dlc"]]])
+            compare(f.installFacade.calls, [["base", "plugin", "library", ["dlc"]]])
         }
         function test_navigation_reaches_resident_pages() {
             const stack = make(stackComponent)

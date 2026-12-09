@@ -12,8 +12,8 @@ function createNavigation(parent, stack) {
     return create("AppNavigation", parent, { navigator: stack })
 }
 
-function createInstall(parent, core, stack, proton) {
-    return create("CatalogInstallFlow", parent, { core: core, navigator: stack, protonDialog: proton })
+function createInstall(parent, core, installFacade, stack, proton) {
+    return create("CatalogInstallFlow", parent, { core: core, installFacade: installFacade, navigator: stack, protonDialog: proton })
 }
 
 function createSuggestion(parent, social) {

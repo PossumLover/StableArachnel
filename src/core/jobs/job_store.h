@@ -20,6 +20,8 @@ public:
     void setJobs(QVector<JobEntry> jobs);
 
     const JobEntry* jobById(const QString& id) const;
+    const JobEntry* findLatestJobForEntry(const QString& entryId) const;
+    bool entryHasActiveJob(const QString& entryId) const;
     void upsertJob(const JobEntry& job);
     void removeJob(const QString& id);
 

@@ -42,7 +42,7 @@ Flickable {
                 iconName: MD.Token.icon.update
                 clickable: true
                 showChevron: true
-                onClicked: Core.checkUpdates()
+                onClicked: InstallFacade.checkUpdates()
             }
         }
 

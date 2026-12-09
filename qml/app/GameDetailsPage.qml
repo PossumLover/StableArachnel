@@ -98,11 +98,11 @@ Item {
     readonly property bool onLinux: Qt.platform.os === "linux"
     readonly property bool downloadFilesExist: {
         const _rev = root.detailsRevision
-        return Core.entryDownloadFilesExist(gameId)
+        return InstallFacade.entryDownloadFilesExist(gameId)
     }
     readonly property bool downloadComplete: {
         const _rev = root.detailsRevision
-        return Core.isEntryDownloadComplete(gameId)
+        return InstallFacade.isEntryDownloadComplete(gameId)
     }
     // Install-phase failures keep status "failed" with an install detail; treat those
     // as installFailed so retry uses retryInstall instead of re-downloading (#77).
@@ -139,7 +139,7 @@ Item {
     readonly property bool canManualInstall: {
         const _rev = root.detailsRevision
         const id = root.downloadJob.jobId ?? ""
-        return id.length > 0 && !root.playable && Core.jobNeedsManualInstall(id)
+        return id.length > 0 && !root.playable && InstallFacade.jobNeedsManualInstall(id)
     }
 
     readonly property bool downloadPaused: downloadJob.status === "paused" || !!downloadJob.paused
@@ -151,7 +151,7 @@ Item {
     // tick, so look them up once per revision instead of on every progress update.
     readonly property var installOffers: {
         const _rev = root.detailsRevision
-        return root.gameId.length ? Core.installOffersForEntry(root.gameId) : []
+        return root.gameId.length ? InstallFacade.installOffersForEntry(root.gameId) : []
     }
 
     // Assign only when something visible changed: the job map is a fresh object on every call
@@ -348,12 +348,12 @@ Item {
         const details = Core.entryDetails(installId)
         const title = (details.title || root.info.title || "")
         const sourceId = root.pendingInstallSourceId || ""
-        if (Core.needsInstallLocationChoice())
+        if (InstallFacade.needsInstallLocationChoice())
             root.openInstallPicker(installId, title, ids, sourceId)
         else if (sourceId.length)
-            Core.installCatalogEntryFromSource(root.gameId, sourceId, "", ids)
+            InstallFacade.installCatalogEntryFromSource(root.gameId, sourceId, "", ids)
         else
-            Core.installCatalogEntry(installId, "", ids)
+            InstallFacade.installCatalogEntry(installId, "", ids)
     }
 
     function continueAfterSourceChosen() {
@@ -392,7 +392,7 @@ Item {
         }
         root.pendingInstallEntryId = ""
         root.pendingInstallSourceId = ""
-        const offers = Core.installOffersForEntry(root.gameId)
+        const offers = InstallFacade.installOffersForEntry(root.gameId)
         if (offers.length > 1) {
             root.openSourcePicker(root.gameId, root.info.title || "")
             return
@@ -418,7 +418,7 @@ Item {
     }
 
     function confirmRemove() {
-        Core.removeEntry(root.gameId, true)
+        InstallFacade.removeEntry(root.gameId, true)
         root.backRequested()
     }
 

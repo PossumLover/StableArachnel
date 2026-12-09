@@ -125,14 +125,20 @@ bool CoreController::needsProtonOnPlatform() const
 #endif
 }
 
+bool isProtonReady(const SettingsStore& settings, ProtonManager* manager)
+{
+#ifdef Q_OS_LINUX
+    return manager && !manager->executableForId(settings.resolvedProtonId({}, *manager)).isEmpty();
+#else
+    Q_UNUSED(settings);
+    Q_UNUSED(manager);
+    return true;
+#endif
+}
+
 bool CoreController::protonReady() const
 {
-    if (!needsProtonOnPlatform())
-        return true;
-    if (!m_protonManager)
-        return false;
-    const QString protonId = m_settings.resolvedProtonId(QString(), *m_protonManager);
-    return !m_protonManager->executableForId(protonId).isEmpty();
+    return isProtonReady(m_settings, m_protonManager);
 }
 
 QString CoreController::protonVersion() const
@@ -148,22 +154,26 @@ QString CoreController::protonLatestRelease() const
     return m_protonManager ? m_protonManager->latestGeReleaseName() : QString();
 }
 
+QString protonInstallRequirement(const SettingsStore& settings, ProtonManager* manager)
+{
+    if (isProtonReady(settings, manager))
+        return {};
+    if (manager)
+        manager->refreshLatestGeRelease();
+    const QString latest = manager ? manager->latestGeReleaseName() : QString();
+    if (latest.isEmpty())
+        return QCoreApplication::translate(
+            "Core", "Install Proton-GE in Settings → Launch before downloading games");
+    return QCoreApplication::translate(
+        "Core", "Install %1 (Proton-GE) in Settings → Launch before downloading games").arg(latest);
+}
+
 bool CoreController::ensureProtonReady()
 {
-    if (protonReady())
+    const QString message = protonInstallRequirement(m_settings, m_protonManager);
+    if (message.isEmpty())
         return true;
-
-    refreshProtonLatestRelease();
-
-    const QString latest = protonLatestRelease();
-    if (latest.isEmpty()) {
-        showNotice(QCoreApplication::translate(
-            "Core", "Install Proton-GE in Settings → Launch before downloading games"));
-    } else {
-        showNotice(QCoreApplication::translate(
-            "Core", "Install %1 (Proton-GE) in Settings → Launch before downloading games")
-                       .arg(latest));
-    }
+    showNotice(message);
     return false;
 }
 

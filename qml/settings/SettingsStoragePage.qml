@@ -14,7 +14,7 @@ Flickable {
     property int libraryRev: 0
     readonly property var storageGames: {
         const _track = libraryRev + Core.library.count
-        return Core.gamesOnLibrary(root.selectedLibraryId)
+        return InstallFacade.gamesOnLibrary(root.selectedLibraryId)
     }
 
     contentWidth: width
@@ -108,7 +108,7 @@ Flickable {
                         mdState.type: MD.Enum.IBtStandard
                         icon.name: MD.Token.icon.delete
                         onClicked: {
-                            const games = Core.gamesOnLibrary(driveRow.libraryId)
+                            const games = InstallFacade.gamesOnLibrary(driveRow.libraryId)
                             removeDriveDialog.libraryId = driveRow.libraryId
                             removeDriveDialog.libraryLabel = driveRow.label
                             removeDriveDialog.gameCount = games ? games.length : 0
@@ -124,7 +124,7 @@ Flickable {
                 clickable: true
                 showChevron: true
                 onClicked: {
-                    const folder = Core.browseStorageFolder()
+                    const folder = InstallFacade.browseStorageFolder()
                     if (folder.length)
                         Core.settings.storageLibraries.addLibrary(folder)
                 }
@@ -234,7 +234,7 @@ Flickable {
                     mdState.type: MD.Enum.BtFilledTonal
                     onClicked: {
                         for (let i = 0; i < root.selectedGameIds.length; ++i)
-                            Core.moveGame(root.selectedGameIds[i], libraryId)
+                            InstallFacade.moveGame(root.selectedGameIds[i], libraryId)
                         moveSheet.close()
                         root.selectedGameIds = []
                     }
@@ -295,7 +295,7 @@ Flickable {
                         const id = removeDriveDialog.libraryId
                         const force = removeDriveDialog.gameCount > 0
                         removeDriveDialog.close()
-                        if (!Core.removeStorageLibrary(id, force))
+                        if (!InstallFacade.removeStorageLibrary(id, force))
                             return
                         if (root.selectedLibraryId === id)
                             root.selectedLibraryId = Core.settings.storageLibraries.defaultLibraryId

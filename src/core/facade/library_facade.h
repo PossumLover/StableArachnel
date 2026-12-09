@@ -61,9 +61,7 @@ public:
         const bool& quitRequested;
     };
     struct Hooks {
-        std::function<const JobEntry*(const QString&)> findLatestJob;
         std::function<const CatalogEntry*(const QString&)> findCatalogEntry;
-        std::function<bool(const QString&)> entryHasActiveJob;
         std::function<bool(const QString&)> sourceUpdating;
     };
     LibraryFacade(Services services, Hooks hooks, QObject* parent);

@@ -91,7 +91,7 @@ ColumnLayout {
             text: qsTr("Choose folder…")
             icon.name: MD.Token.icon.folder_open
             onClicked: {
-                const folder = Core.browseStorageFolder()
+                const folder = InstallFacade.browseStorageFolder()
                 if (!folder.length)
                     return
                 const id = Core.settings.storageLibraries.addLibrary(folder)

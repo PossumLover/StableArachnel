@@ -59,7 +59,7 @@ struct Offer
     QString sizeLabel;
 };
 
-/** What `run` needs from Sprout; CoreController wires these to the real install path. */
+/** What `run` needs from Sprout; InstallFacade wires these to the real install path. */
 struct Hooks
 {
     std::function<QVector<CatalogRow>()> catalogRows;                      ///< browse rows

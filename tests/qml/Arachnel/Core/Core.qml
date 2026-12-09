@@ -7,13 +7,7 @@ QtObject {
         property string playStatus: ""
         property int sortMode: 0
     }
-    property string cacheState: "checking"
-    signal torboxCacheChanged()
     signal catalogCountsChanged()
-    function torboxCacheStatus(hash) { return cacheState }
-    function checkTorboxCache(id) {}
-    property var offerList: []
-    function installOffersForEntry(id) { return offerList }
     property int catalogActiveFilterCount: 0
     property int catalogTypeFilter: -1
     property int catalogSizeFilter: 0

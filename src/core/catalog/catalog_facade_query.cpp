@@ -152,6 +152,12 @@ void registerCoreTypes()
             QJSEngine::setObjectOwnership(facade, QJSEngine::CppOwnership);
             return facade;
         });
+    qmlRegisterSingletonType<InstallFacade>("Arachnel.Core", 1, 0, "InstallFacade",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* facade = CoreController::instance().installFacade();
+            QJSEngine::setObjectOwnership(facade, QJSEngine::CppOwnership);
+            return facade;
+        });
     qmlRegisterSingletonType<CoreController>("Arachnel.Core", 1, 0, "Core", &CoreController::create);
     qmlRegisterUncreatableType<LibraryViewModel>("Arachnel.Core", 1, 0, "LibraryViewModel",
                                                   QStringLiteral("Use Core.libraryView"));

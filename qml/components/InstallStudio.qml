@@ -30,7 +30,7 @@ Item {
     property bool addonsLoading: false
 
     property string libraryId: ""
-    readonly property bool needsLocation: Core.needsInstallLocationChoice()
+    readonly property bool needsLocation: InstallFacade.needsInstallLocationChoice()
 
     readonly property real baseBytes: {
         const o = offers[offerIndex]
@@ -90,7 +90,7 @@ Item {
             page.protonRequired()
             return
         }
-        offers = Core.installOffersForEntry(page.gameId) || []
+        offers = InstallFacade.installOffersForEntry(page.gameId) || []
         offerIndex = 0
         libraryId = Core.settings.storageLibraries.defaultLibraryId
         applyOffer()
@@ -172,13 +172,13 @@ Item {
         }
         if (needsLocation) {
             if (sourceId.length)
-                Core.installCatalogEntryFromSource(installId, sourceId, libraryId, ids)
+                InstallFacade.installCatalogEntryFromSource(installId, sourceId, libraryId, ids)
             else
-                Core.installCatalogEntry(installId, libraryId, ids)
+                InstallFacade.installCatalogEntry(installId, libraryId, ids)
         } else if (sourceId.length) {
-            Core.installCatalogEntryFromSource(page.gameId, sourceId, "", ids)
+            InstallFacade.installCatalogEntryFromSource(page.gameId, sourceId, "", ids)
         } else {
-            Core.installCatalogEntry(installId, "", ids)
+            InstallFacade.installCatalogEntry(installId, "", ids)
         }
         close()
     }

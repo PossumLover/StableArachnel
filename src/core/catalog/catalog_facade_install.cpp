@@ -153,14 +153,14 @@ bool CoreController::finishClearApplicationData()
     return true;
 }
 
-QVariantList CoreController::installOffersForEntry(const QString& entryId) const
+QVariantList InstallFacade::installOffersForEntry(const QString& entryId) const
 {
-    if (!m_catalogController)
+    if (!m_services.catalogController)
         return {};
-    return m_catalogController->installOffersForEntry(entryId);
+    return m_services.catalogController->installOffersForEntry(entryId);
 }
 
-void CoreController::checkTorboxCache(const QString& entryId)
+void InstallFacade::checkTorboxCache(const QString& entryId)
 {
     if (!m_torboxCache)
         return;
@@ -170,130 +170,134 @@ void CoreController::checkTorboxCache(const QString& entryId)
     m_torboxCache->check(hashes);
 }
 
-QString CoreController::torboxCacheStatus(const QString& hash) const
+QString InstallFacade::torboxCacheStatus(const QString& hash) const
 {
     return m_torboxCache ? m_torboxCache->status(hash) : QString();
 }
 
-void CoreController::installCatalogEntryFromSource(const QString& entryId, const QString& sourceId,
+void InstallFacade::installCatalogEntryFromSource(const QString& entryId, const QString& sourceId,
                                                    const QString& libraryId,
                                                    const QVariantList& addonIdsVariant,
                                                    const QString& installMode)
 {
-    if (!m_catalogController) {
+    if (!m_services.catalogController) {
         installCatalogEntry(entryId, libraryId, addonIdsVariant, installMode);
         return;
     }
-    const auto offer = m_catalogController->resolveInstallOffer(entryId, sourceId);
+    const auto offer = m_services.catalogController->resolveInstallOffer(entryId, sourceId);
     if (!offer) {
-        showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(entryId));
+        emit noticeRequested(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(entryId));
         return;
     }
     installResolvedCatalogEntry(*offer, libraryId, addonIdsVariant, installMode);
 }
 
-void CoreController::installCatalogEntry(const QString& entryId, const QString& libraryId,
+void InstallFacade::installCatalogEntry(const QString& entryId, const QString& libraryId,
                                          const QVariantList& addonIdsVariant,
                                          const QString& installMode)
 {
-    if (!ensureProtonReady())
+    if (const QString message = protonInstallRequirement(m_services.settings, m_services.protonManager); !message.isEmpty()) {
+        emit noticeRequested(message);
         return;
+    }
 
     const std::optional<CatalogEntry> entryOpt = resolveCatalogEntry(entryId);
     if (!entryOpt) {
-        if (const LibraryGame* game = m_libraryStore.gameById(entryId)) {
+        if (const LibraryGame* game = m_services.libraryStore.gameById(entryId)) {
             if (!game->sourceId.isEmpty())
-                if (m_catalogController)
-                    m_catalogController->requestCatalogLoad(game->sourceId);
+                if (m_services.catalogController)
+                    m_services.catalogController->requestCatalogLoad(game->sourceId);
         }
-        showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(entryId));
+        emit noticeRequested(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(entryId));
         return;
     }
 
     installResolvedCatalogEntry(*entryOpt, libraryId, addonIdsVariant, installMode);
 }
 
-QString CoreController::installResolvedCatalogEntry(const CatalogEntry& entryIn,
+QString InstallFacade::installResolvedCatalogEntry(const CatalogEntry& entryIn,
                                                     const QString& libraryId,
                                                     const QVariantList& addonIdsVariant,
                                                     const QString& installMode)
 {
-    if (!ensureProtonReady())
+    if (const QString message = protonInstallRequirement(m_services.settings, m_services.protonManager); !message.isEmpty()) {
+        emit noticeRequested(message);
         return {};
+    }
 
     const QString entryId = entryIn.id;
-    const bool owned = m_pluginHost && m_pluginHost->pluginOwnsDownload(entryIn.sourceId);
+    const bool owned = m_services.pluginHost && m_services.pluginHost->pluginOwnsDownload(entryIn.sourceId);
     if (entryIn.magnetUris.isEmpty() && (!owned || entryIn.steamAppId.isEmpty())) {
-        showNotice(owned ? QCoreApplication::translate("Core", "No Steam App ID for %1").arg(entryIn.title)
+        emit noticeRequested(owned ? QCoreApplication::translate("Core", "No Steam App ID for %1").arg(entryIn.title)
                          : QCoreApplication::translate("Core", "No download link for %1").arg(entryIn.title));
         return {};
     }
     const QStringList addonIds = variantListToStringList(addonIdsVariant);
-    const QString libId = libraryId.isEmpty() ? m_settings.defaultLibraryId() : libraryId;
+    const QString libId = libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : libraryId;
     const CatalogEntry* live = nullptr;
     if (owned) {
-        ensureCatalogAddons(entryId);
-        live = findCatalogEntry(entryId);
+        m_hooks.ensureCatalogAddons(entryId);
+        live = m_hooks.findCatalogEntry(entryId);
     }
     const CatalogEntry& entry = live ? *live : entryIn;
-    ISourcePlugin* plugin = owned ? m_pluginHost->plugin(entry.sourceId) : nullptr;
+    ISourcePlugin* plugin = owned ? m_services.pluginHost->plugin(entry.sourceId) : nullptr;
     if (owned && !plugin) {
-        showNotice(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(entry.sourceId));
+        emit noticeRequested(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(entry.sourceId));
         return {};
     }
     const bool isUpdate = owned && installMode.compare(QStringLiteral("update"), Qt::CaseInsensitive) == 0;
     const QString jobId = owned ? startOwnedCatalogJob(entry, libId, isUpdate)
-                                : m_jobOrchestrator->startCatalogDownload(entry, JobKind::Download, libId);
+                                : m_services.jobOrchestrator->startCatalogDownload(entry, JobKind::Download, libId);
     if (jobId.isEmpty()) {
         if (!owned)
-            showNotice(QCoreApplication::translate("Core", "Could not start download for %1").arg(entry.title));
+            emit noticeRequested(QCoreApplication::translate("Core", "Could not start download for %1").arg(entry.title));
         return {};
     }
     ensureLibraryPlaceholder(entry, libId, addonIds);
     pruneUnselectedAddonJobs(entryId, addonIds);
     // Record the selection even when empty so commit does not invent "all DLC".
-    beginInstallSession(entryId, jobId, entry.sourceId, addonIds);
+    m_services.installSessionService->beginInstallSession(entryId, jobId, entry.sourceId, addonIds);
     startSelectedAddonDownloads(entry, addonIds, owned);
     if (owned)
         launchOwnedCatalogDownload(plugin, entry, libId, jobId, addonIds, installMode, isUpdate);
     return jobId;
 }
 
-void CoreController::startSelectedAddonDownloads(const CatalogEntry& entry, const QStringList& addonIds,
+void InstallFacade::startSelectedAddonDownloads(const CatalogEntry& entry, const QStringList& addonIds,
                                                 bool owned)
 {
     for (const QString& addonId : addonIds) {
-        const CatalogComponent* addon = findCatalogAddon(entry, addonId);
+        const CatalogComponent* addon = m_hooks.findCatalogAddon(entry, addonId);
         // Steam DLC rides inside an owned download.
         if (addon && (!owned || addonHasOwnDownload(*addon)))
-            m_jobOrchestrator->startAddonDownload(entry, *addon);
+            m_services.jobOrchestrator->startAddonDownload(entry, *addon);
     }
 }
 
-QString CoreController::startOwnedCatalogJob(const CatalogEntry& entry, const QString& libId, bool isUpdate)
+QString InstallFacade::startOwnedCatalogJob(const CatalogEntry& entry, const QString& libId, bool isUpdate)
 {
     // startPluginOwnedDownload() hands back the running job for this game; going on
     // would start a second plugin worker writing into the same folder.
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.entryId == entry.id && isJobInProgress(job.status)) {
-            showNotice(QCoreApplication::translate("Core", "%1 is already downloading")
+            emit noticeRequested(QCoreApplication::translate("Core", "%1 is already downloading")
                            .arg(entry.title));
             return {};
         }
     }
     const JobKind kind = isUpdate ? JobKind::Update : JobKind::Download;
-    const QString jobId = m_jobOrchestrator->startPluginOwnedDownload(entry, kind, libId);
+    const QString jobId = m_services.jobOrchestrator->startPluginOwnedDownload(entry, kind, libId);
     if (jobId.isEmpty())
-        showNotice(isUpdate ? QCoreApplication::translate("Core", "Could not start update for %1").arg(entry.title)
+        emit noticeRequested(isUpdate ? QCoreApplication::translate("Core", "Could not start update for %1").arg(entry.title)
                             : QCoreApplication::translate("Core", "Could not start download for %1").arg(entry.title));
     return jobId;
 }
 
-void CoreController::launchOwnedCatalogDownload(ISourcePlugin* plugin, const CatalogEntry& entry,
+void InstallFacade::launchOwnedCatalogDownload(ISourcePlugin* plugin, const CatalogEntry& entry,
     const QString& libId, const QString& jobId, const QStringList& addonIds, const QString& installMode,
     bool isUpdate)
 {
-    const LibraryGame* existing = m_libraryStore.gameById(entry.id);
+    const LibraryGame* existing = m_services.libraryStore.gameById(entry.id);
     InstallContext ctx;
     ctx.jobId = jobId;
     ctx.entryId = entry.id;
@@ -302,8 +306,8 @@ void CoreController::launchOwnedCatalogDownload(ISourcePlugin* plugin, const Cat
     ctx.targetPath =
         existing && !existing->installPath.isEmpty() && QDir(existing->installPath).exists()
             ? existing->installPath
-            : m_settings.gameDirFor(libId, entry.id);
-    ctx.downloadsPath = m_settings.resolvedDownloadsRoot(libId);
+            : m_services.settings.gameDirFor(libId, entry.id);
+    ctx.downloadsPath = m_services.settings.resolvedDownloadsRoot(libId);
     ctx.downloadPath =
         ctx.downloadsPath + QLatin1Char('/')
         + (isUpdate ? QStringLiteral("update/") : QStringLiteral("install/")) + entry.id;
@@ -314,7 +318,7 @@ void CoreController::launchOwnedCatalogDownload(ISourcePlugin* plugin, const Cat
     ctx.installKind = entry.installKind;
     ctx.installMode = isUpdate ? QStringLiteral("update") : installMode;
     ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, addonIds, isUpdate);
-    m_jobOrchestrator->setJobAddonIds(jobId, ctx.selectedAddonIds);
+    m_services.jobOrchestrator->setJobAddonIds(jobId, ctx.selectedAddonIds);
     qInfo().noquote() << "[owns-download]" << entry.id
                       << "mode" << ctx.installMode
                       << "forceUpdate" << isUpdate
@@ -326,54 +330,54 @@ void CoreController::launchOwnedCatalogDownload(ISourcePlugin* plugin, const Cat
     runOwnedDownload(plugin, ctx, QCoreApplication::translate("Core", "Install failed"));
 }
 
-bool CoreController::needsInstallLocationChoice() const
+bool InstallFacade::needsInstallLocationChoice() const
 {
-    return m_settings.storageLibraries()->count() > 1;
+    return m_services.settings.storageLibraries()->count() > 1;
 }
 
-void CoreController::installCatalogAddon(const QString& entryId, const QString& addonId)
+void InstallFacade::installCatalogAddon(const QString& entryId, const QString& addonId)
 {
-    const CatalogEntry* entry = findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
     if (!entry) {
-        showNotice(QCoreApplication::translate("Core", "Game not found: %1").arg(entryId));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found: %1").arg(entryId));
         return;
     }
 
-    const CatalogComponent* addon = findCatalogAddon(*entry, addonId);
+    const CatalogComponent* addon = m_hooks.findCatalogAddon(*entry, addonId);
     if (!addon) {
-        showNotice(QCoreApplication::translate("Core", "Add-on not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Add-on not found"));
         return;
     }
 
-    const QString jobId = m_jobOrchestrator->startAddonDownload(*entry, *addon);
+    const QString jobId = m_services.jobOrchestrator->startAddonDownload(*entry, *addon);
     if (jobId.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Could not start add-on download"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Could not start add-on download"));
         return;
     }
 }
 
-void CoreController::updateCatalogEntry(const QString& entryId)
+void InstallFacade::updateCatalogEntry(const QString& entryId)
 {
-    const CatalogEntry* entry = findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
     if (!entry) {
-        showNotice(QCoreApplication::translate("Core", "Entry not found: %1").arg(entryId));
+        emit noticeRequested(QCoreApplication::translate("Core", "Entry not found: %1").arg(entryId));
         return;
     }
 
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     const QString libId = game && !game->libraryId.isEmpty() ? game->libraryId
-                                                            : m_settings.defaultLibraryId();
+                                                            : m_services.settings.defaultLibraryId();
 
-    if (m_pluginHost && m_pluginHost->pluginOwnsDownload(entry->sourceId)) {
+    if (m_services.pluginHost && m_services.pluginHost->pluginOwnsDownload(entry->sourceId)) {
         // The DLC fallback in installCatalogEntry() can only use DLC the catalog knows
         // about, and for a game installed from a repack that list is often still empty -
         // the plugin fetches it on demand. Ask for it before updating, so the fallback
         // has something to work with rather than silently updating the base game alone.
-        if (!ensureCatalogAddons(entryId)) {
+        if (!m_hooks.ensureCatalogAddons(entryId)) {
             // Disconnect only this update's handler: disconnecting every handler on the
             // signal dropped other games' updates that were waiting for their DLC lists.
             auto connection = std::make_shared<QMetaObject::Connection>();
-            *connection = connect(this, &CoreController::catalogAddonsReady, this,
+            *connection = m_hooks.onCatalogAddonsReady(this,
                                   [this, entryId, libId, connection](const QString& readyId) {
                                       if (readyId != entryId)
                                           return;
@@ -382,8 +386,8 @@ void CoreController::updateCatalogEntry(const QString& entryId)
                                       // If it now finds unavailable DLC, stop: pressing Update
                                       // again shows the warning, and auto-update skips it.
                                       if (catalogUpdateHasDlcRisk(entryId)) {
-                                          const LibraryGame* g = m_libraryStore.gameById(entryId);
-                                          showNotice(QCoreApplication::translate(
+                                          const LibraryGame* g = m_services.libraryStore.gameById(entryId);
+                                          emit noticeRequested(QCoreApplication::translate(
                                                          "Core",
                                                          "Update for %1 paused: some of its DLC is "
                                                          "not available from the source yet")
@@ -398,9 +402,9 @@ void CoreController::updateCatalogEntry(const QString& entryId)
         return;
     }
 
-    const QString jobId = m_jobOrchestrator->startCatalogDownload(*entry, JobKind::Update, libId);
+    const QString jobId = m_services.jobOrchestrator->startCatalogDownload(*entry, JobKind::Update, libId);
     if (jobId.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Could not start update for %1").arg(entry->title));
+        emit noticeRequested(QCoreApplication::translate("Core", "Could not start update for %1").arg(entry->title));
         return;
     }
 }
@@ -419,7 +423,7 @@ void CoreController::updateCatalogEntry(const QString& entryId)
  * A resumed update goes through here too, so a restart mid-update does not finish
  * the base depot alone and leave the DLC depots at the old build.
  */
-QStringList CoreController::ownedDownloadAddonIds(const CatalogEntry& entry,
+QStringList InstallFacade::ownedDownloadAddonIds(const CatalogEntry& entry,
                                                   const LibraryGame* existing,
                                                   const QStringList& requested, bool isUpdate)
 {
@@ -437,10 +441,10 @@ QStringList CoreController::ownedDownloadAddonIds(const CatalogEntry& entry,
     return ids;
 }
 
-void CoreController::startOwnedUpdate(const QString& entryId, const QString& libraryId)
+void InstallFacade::startOwnedUpdate(const QString& entryId, const QString& libraryId)
 {
     QVariantList addonIds;
-    if (const LibraryGame* game = m_libraryStore.gameById(entryId)) {
+    if (const LibraryGame* game = m_services.libraryStore.gameById(entryId)) {
         for (const QString& id : installedAddonIds(*game))
             addonIds.append(id);
     }
@@ -568,19 +572,19 @@ void CoreController::reportIncompatiblePlugins()
     showNotice(lines.join(QStringLiteral("\n")));
 }
 
-bool CoreController::catalogUpdateHasDlcRisk(const QString& entryId) const
+bool InstallFacade::catalogUpdateHasDlcRisk(const QString& entryId) const
 {
     // Local-only: never call plugin HTTP from the UI thread.
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || !game->hasUpdate)
         return false;
 
-    const CatalogEntry* entry = findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
     if (!entry || entry->sourceId != game->sourceId || entry->addons.isEmpty())
         return false;
 
     for (const QString& id : installedAddonIds(*game)) {
-        const CatalogComponent* addon = findCatalogAddon(*entry, id);
+        const CatalogComponent* addon = m_hooks.findCatalogAddon(*entry, id);
         if (addon && !addon->contentAvailable)
             return true;
     }
@@ -631,14 +635,7 @@ void CoreController::prepareShutdown()
     if (m_catalogValidateLoader)
         m_catalogValidateLoader->cancelActive();
 
-    if (m_jobOrchestrator) {
-        m_jobOrchestrator->flushPersistence();
-        m_jobOrchestrator->shutdownDownloads();
-    }
-    if (m_httpSession)
-        m_httpSession->shutdown();
-    if (m_torrentSession)
-        m_torrentSession->shutdown();
+    m_installFacade->shutdownDownloads();
     // The event loop is over. Leave a busy module mapped until main's _Exit;
     // neither blocking forever nor unloading under a running worker is safe.
     if (m_pluginHost && !m_pluginHost->hasInFlightPluginWorkers()

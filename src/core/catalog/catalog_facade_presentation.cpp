@@ -54,12 +54,12 @@ const CatalogEntry* CoreController::findCatalogEntry(const QString& entryId) con
     return nullptr;
 }
 
-std::optional<CatalogEntry> CoreController::resolveCatalogEntry(const QString& entryId) const
+std::optional<CatalogEntry> InstallFacade::resolveCatalogEntry(const QString& entryId) const
 {
-    if (const CatalogEntry* found = findCatalogEntry(entryId))
+    if (const CatalogEntry* found = m_hooks.findCatalogEntry(entryId))
         return *found;
 
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || game->magnetUri.isEmpty())
         return std::nullopt;
 
@@ -187,28 +187,28 @@ void CoreController::syncEntryToCatalogModel(const QString& entryId)
     m_catalog.notifyEntryChanged(entryId);
 }
 
-InstallKind CoreController::detectInstallKindForEntry(const QString& sourceId,
+InstallKind InstallFacade::detectInstallKindForEntry(const QString& sourceId,
                                                       const QString& downloadPath) const
 {
-    if (downloadPath.isEmpty() || !m_installAnalyzer)
+    if (downloadPath.isEmpty() || !m_services.installAnalyzer)
         return InstallKind::PortableArchive;
 
     InstallContext ctx;
     ctx.sourceId = sourceId;
     ctx.downloadPath = downloadPath;
-    return m_installAnalyzer->resolveDownload(ctx).analysis.kind;
+    return m_services.installAnalyzer->resolveDownload(ctx).analysis.kind;
 }
 
-bool CoreController::hasInstallHandlerForPath(const QString& sourceId,
+bool InstallFacade::hasInstallHandlerForPath(const QString& sourceId,
                                               const QString& downloadPath) const
 {
-    if (downloadPath.isEmpty() || !m_installAnalyzer)
+    if (downloadPath.isEmpty() || !m_services.installAnalyzer)
         return false;
 
     InstallContext ctx;
     ctx.sourceId = sourceId;
     ctx.downloadPath = downloadPath;
-    return m_installAnalyzer->resolveDownload(ctx).installerPlugin != nullptr;
+    return m_services.installAnalyzer->resolveDownload(ctx).installerPlugin != nullptr;
 }
 
 void CoreController::syncInstallKindProbeSuspension()

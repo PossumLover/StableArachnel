@@ -56,6 +56,7 @@ class InstallKindProbeService;
 class InstallAnalyzer;
 class InstallSessionService;
 class LibraryController;
+class InstallFacade;
 class LibraryFacade;
 class LibraryMaintenanceService;
 class GameUpdateService;
@@ -120,6 +121,7 @@ public:
     static CoreController& instance();
     static void setCrashReporterMode(bool);
 
+    InstallFacade* installFacade() const { return m_installFacade; }
     LibraryFacade* libraryFacade() const { return m_libraryFacade; }
     LibraryModel* library() { return &m_library; }
     LibraryViewModel* libraryView() { return &m_libraryView; }
@@ -161,8 +163,6 @@ public:
     QString protonLatestRelease() const;
     bool protonReady() const;
     QString protonVersion() const;
-    /** Answer an `arachnel-cli:install/` payload (`--install`); empty for any other payload. */
-    QString answerCliInstall(const QString& payload);
     QVariantList availableProtons() const;
 
     int catalogTypeFilter() const;
@@ -204,7 +204,6 @@ signals:
     void pluginInstallBusyChanged();
     void pluginRemoveBusyChanged();
     void pluginAutoUpdatingChanged();
-    void torboxCacheChanged();
     void protonDownloadChanged();
     void protonLatestReleaseChanged();
     void protonStateChanged();

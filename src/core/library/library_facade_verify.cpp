@@ -6,7 +6,7 @@
 
 namespace arachnel::core {
 
-QStringList CoreController::installedAddonIds(const LibraryGame& game)
+QStringList InstallFacade::installedAddonIds(const LibraryGame& game)
 {
     QStringList ids;
     for (const InstalledComponent& component : game.components) {
@@ -36,70 +36,33 @@ QStringList CoreController::installedAddonIds(const LibraryGame& game)
     return ids;
 }
 
-bool CoreController::canVerifyGameFiles(const QString& entryId) const
+bool InstallFacade::canVerifyGameFiles(const QString& entryId) const
 {
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || game->installPath.isEmpty() || !QFileInfo::exists(game->installPath))
         return false;
     // Only a plugin that downloads the game itself has a file list to check against.
     // Torrent installs come from archives and installers, and the payload is deleted
     // once the game is installed.
-    return m_pluginHost && m_pluginHost->pluginOwnsDownload(game->sourceId);
+    return m_services.pluginHost && m_services.pluginHost->pluginOwnsDownload(game->sourceId);
 }
 
-bool CoreController::isVerifyingGameFiles(const QString& entryId) const
+bool InstallFacade::isVerifyingGameFiles(const QString& entryId) const
 {
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (job.entryId == entryId && job.kind == JobKind::Verify && isJobInProgress(job.status))
             return true;
     }
     return false;
 }
 
-/**
- * Steam's "verify integrity of game files", for sources that download the game
- * themselves. The plugin runs its own download again into the existing install in
- * "update" mode, which checks every file against the source's manifests and fetches
- * only the ones that are missing or differ. The manifests are the source's current
- * ones, so a pending update is installed along the way.
- */
-void CoreController::verifyGameFiles(const QString& entryId)
+CatalogEntry InstallFacade::entryForVerify(const LibraryGame& game) const
 {
-    const LibraryGame* existing = m_libraryStore.gameById(entryId);
-    if (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists()) {
-        showNotice(QCoreApplication::translate("Core", "Install the game first"));
-        return;
-    }
-    const LibraryGame game = *existing;
-
-    if (m_libraryFacade->runningGameId() == entryId
-        || (m_libraryFacade->runtimeSetupInProgress() && m_libraryFacade->runtimeSetupGameId() == entryId)) {
-        showNotice(QCoreApplication::translate("Core", "Close %1 before verifying its files")
-                       .arg(game.title));
-        return;
-    }
-    if (entryHasActiveJob(entryId)) {
-        showNotice(QCoreApplication::translate(
-                       "Core", "%1 is busy - wait for its current task to finish")
-                       .arg(game.title));
-        return;
-    }
-
-    ISourcePlugin* plugin = m_pluginHost ? m_pluginHost->plugin(game.sourceId) : nullptr;
-    if (!plugin) {
-        showNotice(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(game.sourceId));
-        return;
-    }
-    if (!m_pluginHost->pluginOwnsDownload(game.sourceId)) {
-        showNotice(QCoreApplication::translate("Core", "This source can't verify game files"));
-        return;
-    }
-
     // The offer from the game's own source: its version markers describe what the
     // plugin is about to check against, and the commit records them.
     std::optional<CatalogEntry> offer;
-    if (m_catalogController)
-        offer = m_catalogController->resolveInstallOffer(entryId, game.sourceId);
+    if (m_services.catalogController)
+        offer = m_services.catalogController->resolveInstallOffer(game.id, game.sourceId);
     CatalogEntry entry;
     if (offer && offer->id == game.id) {
         entry = *offer;
@@ -119,19 +82,61 @@ void CoreController::verifyGameFiles(const QString& entryId)
         entry.sizeLabel = game.sizeLabel;
     if (entry.steamAppId.isEmpty())
         entry.steamAppId = game.steamAppId;
+    return entry;
+}
 
+/**
+ * Steam's "verify integrity of game files", for sources that download the game
+ * themselves. The plugin runs its own download again into the existing install in
+ * "update" mode, which checks every file against the source's manifests and fetches
+ * only the ones that are missing or differ. The manifests are the source's current
+ * ones, so a pending update is installed along the way.
+ */
+void InstallFacade::verifyGameFiles(const QString& entryId)
+{
+    const LibraryGame* existing = m_services.libraryStore.gameById(entryId);
+    if (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists()) {
+        emit noticeRequested(QCoreApplication::translate("Core", "Install the game first"));
+        return;
+    }
+    const LibraryGame game = *existing;
+
+    if (m_services.libraryFacade->runningGameId() == entryId
+        || (m_services.libraryFacade->runtimeSetupInProgress() && m_services.libraryFacade->runtimeSetupGameId() == entryId)) {
+        emit noticeRequested(QCoreApplication::translate("Core", "Close %1 before verifying its files")
+                       .arg(game.title));
+        return;
+    }
+    if (m_services.jobStore.entryHasActiveJob(entryId)) {
+        emit noticeRequested(QCoreApplication::translate(
+                       "Core", "%1 is busy - wait for its current task to finish")
+                       .arg(game.title));
+        return;
+    }
+
+    ISourcePlugin* plugin = m_services.pluginHost ? m_services.pluginHost->plugin(game.sourceId) : nullptr;
+    if (!plugin) {
+        emit noticeRequested(QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(game.sourceId));
+        return;
+    }
+    if (!m_services.pluginHost->pluginOwnsDownload(game.sourceId)) {
+        emit noticeRequested(QCoreApplication::translate("Core", "This source can't verify game files"));
+        return;
+    }
+
+    const CatalogEntry entry = entryForVerify(game);
     QString sourceRef = entry.steamAppId.isEmpty() ? entry.magnetUris.value(0) : entry.steamAppId;
     if (sourceRef.startsWith(QStringLiteral("steam://app/")))
         sourceRef = sourceRef.mid(QStringLiteral("steam://app/").size());
     if (sourceRef.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "No Steam App ID for %1").arg(game.title));
+        emit noticeRequested(QCoreApplication::translate("Core", "No Steam App ID for %1").arg(game.title));
         return;
     }
 
-    const QString libId = game.libraryId.isEmpty() ? m_settings.defaultLibraryId() : game.libraryId;
-    const QString jobId = m_jobOrchestrator->startPluginOwnedDownload(entry, JobKind::Verify, libId);
+    const QString libId = game.libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : game.libraryId;
+    const QString jobId = m_services.jobOrchestrator->startPluginOwnedDownload(entry, JobKind::Verify, libId);
     if (jobId.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Could not start verifying %1")
+        emit noticeRequested(QCoreApplication::translate("Core", "Could not start verifying %1")
                        .arg(game.title));
         return;
     }
@@ -142,8 +147,8 @@ void CoreController::verifyGameFiles(const QString& entryId)
     ctx.sourceId = game.sourceId;
     ctx.title = entry.title;
     ctx.targetPath = game.installPath;
-    ctx.downloadsPath = m_settings.resolvedDownloadsRoot(libId);
-    const JobEntry* job = m_jobStore.jobById(jobId);
+    ctx.downloadsPath = m_services.settings.resolvedDownloadsRoot(libId);
+    const JobEntry* job = m_services.jobStore.jobById(jobId);
     ctx.downloadPath = job && !job->savePath.isEmpty()
                            ? job->savePath
                            : ctx.downloadsPath + QStringLiteral("/verify/") + game.id;
@@ -166,15 +171,15 @@ void CoreController::verifyGameFiles(const QString& entryId)
                      QCoreApplication::translate("Core", "Could not verify game files"));
 }
 
-void CoreController::runOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx,
+void InstallFacade::runOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx,
                                       const QString& failText)
 {
     const QString jobId = ctx.jobId;
     const QString entryId = ctx.entryId;
-    m_pluginHost->runOwnedDownloadAsync(
+    m_services.pluginHost->runOwnedDownloadAsync(
         plugin, ctx,
         [this, jobId](const OwnedDownloadProgress& progress) {
-            m_jobOrchestrator->reportPluginProgress(jobId, progress);
+            m_services.jobOrchestrator->reportPluginProgress(jobId, progress);
         },
         [this, jobId, entryId, failText](const InstallResult& result) {
             if (result.success) {
@@ -182,16 +187,16 @@ void CoreController::runOwnedDownload(ISourcePlugin* plugin, const InstallContex
                 // ("Cities2_Data\foo"). Split them into real folders while they are fresh.
                 if (!result.installPath.isEmpty())
                     healWindowsInstallLayout(result.installPath);
-                m_jobOrchestrator->completePluginDownload(jobId, result.installPath);
+                m_services.jobOrchestrator->completePluginDownload(jobId, result.installPath);
                 return;
             }
             restoreOnlineFixAfterVerify(jobId, entryId);
-            m_jobOrchestrator->failPluginDownload(jobId,
+            m_services.jobOrchestrator->failPluginDownload(jobId,
                                                   result.error.isEmpty() ? failText : result.error);
         });
 }
 
-void CoreController::prepareGameFilesVerify(const QString& jobId, const LibraryGame& game,
+void InstallFacade::prepareGameFilesVerify(const QString& jobId, const LibraryGame& game,
                                             InstallContext& ctx)
 {
     ctx.selectedAddonIds = installedAddonIds(game);
@@ -202,42 +207,42 @@ void CoreController::prepareGameFilesVerify(const QString& jobId, const LibraryG
         m_verifyKeepsOnlineFixOff.insert(jobId);
 }
 
-void CoreController::beginGameFilesVerifyCommit(const QString& jobId, const QString& entryId,
+void InstallFacade::beginGameFilesVerifyCommit(const QString& jobId, const QString& entryId,
                                                 const QString& sourceId)
 {
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game)
         return;
     // The commit rebuilds the DLC list from the catalog plus the session's selection.
     // Without one, DLC the catalog has not listed yet would be dropped from the library.
-    beginInstallSession(entryId, jobId, sourceId, installedAddonIds(*game));
+    m_services.installSessionService->beginInstallSession(entryId, jobId, sourceId, installedAddonIds(*game));
 }
 
-void CoreController::restoreOnlineFixAfterVerify(const QString& jobId, const QString& entryId)
+void InstallFacade::restoreOnlineFixAfterVerify(const QString& jobId, const QString& entryId)
 {
     if (!m_verifyKeepsOnlineFixOff.remove(jobId))
         return;
     // The plugin embeds Online Fix again at the end of its run. Turn it back off if that
     // is how the user had it.
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (game && detectOnlineFixOverlay(game->installPath).enabled)
-        m_libraryFacade->setGameOnlineFixEnabled(entryId, false);
+        m_services.libraryFacade->setGameOnlineFixEnabled(entryId, false);
 }
 
-void CoreController::finishGameFilesVerify(const QString& jobId, const QString& entryId)
+void InstallFacade::finishGameFilesVerify(const QString& jobId, const QString& entryId)
 {
     // The session only carried the DLC selection into the commit. It is left open when
     // the catalog has no row for the game, so close it here.
-    m_installSessionService->cancelEntry(entryId);
+    m_services.installSessionService->cancelEntry(entryId);
     restoreOnlineFixAfterVerify(jobId, entryId);
-    m_libraryFacade->queueLibraryHealthRefresh(entryId);
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    m_services.libraryFacade->queueLibraryHealthRefresh(entryId);
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game)
         return;
     const QString title = game->title;
-    m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"),
+    m_services.jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"),
                                    QStringLiteral("Files verified"));
-    showNotice(QCoreApplication::translate("Core", "Files verified: %1").arg(title));
+    emit noticeRequested(QCoreApplication::translate("Core", "Files verified: %1").arg(title));
 }
 
 } // namespace arachnel::core

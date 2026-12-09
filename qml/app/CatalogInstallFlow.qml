@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: root
 
+    required property var installFacade
     required property var core
     required property var navigator
     required property var protonDialog
@@ -30,10 +31,10 @@ Item {
         }
         const sid = sourceId || ""
         if (sid.length)
-            core.installCatalogEntryFromSource(entryId, sid, libraryId || "",
+            installFacade.installCatalogEntryFromSource(entryId, sid, libraryId || "",
                                                root.addonIdsForInstall(addonIds))
         else
-            core.installCatalogEntry(entryId, libraryId || "", root.addonIdsForInstall(addonIds))
+            installFacade.installCatalogEntry(entryId, libraryId || "", root.addonIdsForInstall(addonIds))
     }
 
     function sourceChosen(entryId, offerEntryId, sourceId, title) {
@@ -43,18 +44,18 @@ Item {
             return
         }
         // Fallback when details page is not current (should be rare).
-        if (core.needsInstallLocationChoice())
+        if (installFacade.needsInstallLocationChoice())
             installLocationSheet.openForEntry(offerEntryId || entryId, title, [], false,
                                               sourceId || "")
         else
-            core.installCatalogEntryFromSource(entryId, sourceId, "", [])
+            installFacade.installCatalogEntryFromSource(entryId, sourceId, "", [])
     }
 
     function addonsConfirmed(entryId, title, selectedAddonIds) {
         const page = navigator.currentItem
         if (page && typeof page.afterAddonsSelected === "function")
             page.afterAddonsSelected(selectedAddonIds)
-        else if (core.needsInstallLocationChoice()) {
+        else if (installFacade.needsInstallLocationChoice()) {
             const catalogAddons = core.catalog.addonsFor(entryId)
             const fromPicker = (selectedAddonIds && selectedAddonIds.length > 0)
                                || (catalogAddons && catalogAddons.length > 0)

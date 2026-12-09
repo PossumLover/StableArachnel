@@ -1,5 +1,6 @@
 #include "library_facade.h"
 
+#include "job_store.h"
 #include "desktop_shortcut_service.h"
 #include "game_launch_target.h"
 #include "game_update_service.h"
@@ -465,7 +466,7 @@ void LibraryFacade::changeGameOnlineFixPackage(const QString& entryId, const QSt
         return;
     }
     if (runningGameId() == entryId || (m_runtimeSetupInProgress && runtimeSetupGameId() == entryId)
-        || m_hooks.entryHasActiveJob(entryId)) {
+        || m_services.jobStore.entryHasActiveJob(entryId)) {
         emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "Close the game and wait for its current task to finish."));
         return;
     }

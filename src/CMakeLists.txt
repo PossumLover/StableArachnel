@@ -127,6 +127,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/social/social_facade.cpp
     src/core/social/social_store.cpp
     src/core/settings/app_updater.cpp
+    src/core/facade/install_facade.cpp
     src/core/facade/library_facade.cpp
     src/core/facade/core_controller.cpp
     src/core/catalog/catalog_facade_presentation.cpp
@@ -135,6 +136,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/catalog/catalog_facade_cli_install.cpp
     src/core/facade/crash_facade.cpp
     src/core/facade/share_facade.cpp
+    src/core/jobs/job_facade_completion.cpp
     src/core/jobs/job_facade_lifecycle.cpp
     src/core/jobs/job_facade_manual.cpp
     src/core/launch/launch_facade.cpp

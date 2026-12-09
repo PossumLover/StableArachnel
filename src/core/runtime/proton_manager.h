@@ -7,6 +7,11 @@
 
 namespace arachnel::core {
 
+class SettingsStore;
+class ProtonManager;
+bool isProtonReady(const SettingsStore& settings, ProtonManager* manager);
+QString protonInstallRequirement(const SettingsStore& settings, ProtonManager* manager);
+
 struct ProtonEntry {
     QString id;
     QString name;

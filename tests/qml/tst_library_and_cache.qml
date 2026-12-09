@@ -114,8 +114,8 @@ MD.Pane {
             Core.settings.torboxApiKey = "test"
             const label = findChild(badge, "cacheStatusLabel")
             for (const state of ["cached", "uncached", "unavailable"]) {
-                Core.cacheState = state
-                Core.torboxCacheChanged()
+                InstallFacade.cacheState = state
+                InstallFacade.torboxCacheChanged()
                 wait(10)
                 compare(label.text, state === "cached" ? "Cached on TorBox"
                     : state === "uncached" ? "Not cached on TorBox" : "Cache status unavailable")
@@ -132,11 +132,11 @@ MD.Pane {
         function test_sources_loading_after_details_open() {
             Core.settings.torboxEnabled = true
             Core.settings.torboxApiKey = "test"
-            Core.offerList = [{sourceName: "Torrent", cacheHash: "a"}, {sourceName: "HTTP", directDownload: true}]
+            InstallFacade.offerList = [{sourceName: "Torrent", cacheHash: "a"}, {sourceName: "HTTP", directDownload: true}]
             Core.catalogCountsChanged()
             compare(availability.offers.length, 2)
             verify(availability.visible)
-            Core.offerList = []
+            InstallFacade.offerList = []
             Core.catalogCountsChanged()
             verify(!availability.visible)
             Core.settings.torboxEnabled = false

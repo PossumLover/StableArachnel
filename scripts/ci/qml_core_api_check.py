@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # QML singleton name -> headers that declare its QML-visible surface.
 SINGLETONS = {
+    "InstallFacade": ["src/core/facade/install_facade.h"],
     "LibraryFacade": ["src/core/facade/library_facade.h"],
     "Core": ["src/core/facade/core_controller.h", "src/core/facade/core_controller_api.h"],
 }

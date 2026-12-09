@@ -88,9 +88,9 @@ MD.ElevationRectangle {
     }
 
     function removeWholeGroup() {
-        Core.removeJob(group.jobId)
+        InstallFacade.removeJob(group.jobId)
         for (let i = 0; i < addons.length; ++i)
-            Core.removeJob(addons[i].jobId)
+            InstallFacade.removeJob(addons[i].jobId)
     }
 
     radius: MD.Token.shape.corner.extra_large
@@ -158,7 +158,7 @@ MD.ElevationRectangle {
                 fillProgress: root.gameJobActive ? (root.group.progress ?? 0) : -1
                 onOpenDetails: function (entryId) { root.openDetails(entryId) }
                 onRemoveRequested: root.hasAddons ? root.removeWholeGroup()
-                                                  : Core.removeJob(root.group.jobId)
+                                                  : InstallFacade.removeJob(root.group.jobId)
             }
         }
 

@@ -291,10 +291,10 @@ Item {
                                     mdState.type: MD.Enum.BtFilledTonal
                                     enabled: !!(page.heroGameId)
                                     onClicked: {
-                                        if (Core.catalogUpdateHasDlcRisk(page.heroGameId))
+                                        if (InstallFacade.catalogUpdateHasDlcRisk(page.heroGameId))
                                             dlcUpdateRiskDialog.openForGame(page.heroGameId)
                                         else
-                                            Core.updateCatalogEntry(page.heroGameId)
+                                            InstallFacade.updateCatalogEntry(page.heroGameId)
                                     }
                                 }
                             }
@@ -447,10 +447,10 @@ Item {
                                 cardMenu.popup(p.x, p.y)
                             }
                             onRequestUpdate: function (id) {
-                                if (Core.catalogUpdateHasDlcRisk(id))
+                                if (InstallFacade.catalogUpdateHasDlcRisk(id))
                                     dlcUpdateRiskDialog.openForGame(id)
                                 else
-                                    Core.updateCatalogEntry(id)
+                                    InstallFacade.updateCatalogEntry(id)
                             }
                         }
                     }
@@ -486,7 +486,7 @@ Item {
         id: dlcUpdateRiskDialog
         width: Math.min(420, page.width > 0 ? page.width - 48 : 420)
         onUpdateAccepted: function(gameId) {
-            Core.updateCatalogEntry(gameId)
+            InstallFacade.updateCatalogEntry(gameId)
         }
     }
 }

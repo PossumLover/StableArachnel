@@ -1,5 +1,6 @@
 #include "library_facade.h"
 
+#include "job_store.h"
 #include "library_store.h"
 
 #include <QFutureWatcher>
@@ -71,7 +72,7 @@ void LibraryFacade::startLibraryHealthCheck()
                 continue;
             // An update or verify is rewriting these files: checking now reports the
             // half-written state as broken. Hold the check until the job ends.
-            if (m_hooks.entryHasActiveJob(id)) {
+            if (m_services.jobStore.entryHasActiveJob(id)) {
                 m_deferredLibraryHealth.insert(id, mode);
                 continue;
             }
@@ -85,7 +86,7 @@ void LibraryFacade::startLibraryHealthCheck()
                         const LibraryHealthResult result = watcher->result();
                         watcher->deleteLater();
                         const auto* current = m_services.libraryStore.gameById(id);
-                        if (current && m_hooks.entryHasActiveJob(id)) {
+                        if (current && m_services.jobStore.entryHasActiveJob(id)) {
                             // A job started while the check ran: its answer is stale.
                             m_deferredLibraryHealth.insert(id, LibraryHealthCheckMode::Refresh);
                         } else if (current && healthInput(*current) == result.input
@@ -112,7 +113,7 @@ void LibraryFacade::resumeDeferredLibraryHealth()
         return;
     bool queued = false;
     for (auto it = m_deferredLibraryHealth.begin(); it != m_deferredLibraryHealth.end();) {
-        if (m_hooks.entryHasActiveJob(it.key())) {
+        if (m_services.jobStore.entryHasActiveJob(it.key())) {
             ++it;
             continue;
         }

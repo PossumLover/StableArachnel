@@ -550,6 +550,7 @@ MD.ApplicationWindow {
     CatalogInstallFlow {
         id: catalogInstall
         anchors.fill: parent
+        installFacade: InstallFacade
         core: Core
         navigator: pageStack
         protonDialog: protonRequiredDialog

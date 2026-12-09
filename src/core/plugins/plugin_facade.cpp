@@ -45,28 +45,6 @@ void CoreController::applyPluginCatalog(const QString& sourceId,
         m_catalogController->commitCatalogLoad(sourceId, std::move(entries));
 }
 
-void CoreController::startPluginInstall(const CatalogEntry& entry, const QString& sourceId,
-                                        const QString& savePath, JobKind kind,
-                                        const QString& libraryId, const QString& jobId)
-{
-    m_installSessionService->startPluginInstall(entry, sourceId, savePath, kind, libraryId, jobId);
-}
-
-void CoreController::startPluginAddonInstall(const CatalogEntry& parent, const CatalogComponent& addon,
-                                             const QString& sourceId, const QString& artifactPath,
-                                             const QString& progressJobId,
-                                             std::function<void(bool)> done)
-{
-    m_installSessionService->startPluginAddonInstall(parent, addon, sourceId, artifactPath,
-                                                     progressJobId, std::move(done));
-}
-
-void CoreController::beginInstallSession(const QString& entryId, const QString& gameJobId,
-                                         const QString& sourceId, const QStringList& addonIds)
-{
-    m_installSessionService->beginInstallSession(entryId, gameJobId, sourceId, addonIds);
-}
-
 int CoreController::pluginCount() const
 {
     return m_pluginHost ? m_pluginHost->count() : 0;

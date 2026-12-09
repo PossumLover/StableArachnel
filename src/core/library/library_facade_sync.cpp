@@ -61,15 +61,15 @@ void CoreController::migratePollutedEntryIds()
     }
 }
 
-void CoreController::ensureLibraryPlaceholder(const CatalogEntry& entry, const QString& libraryId,
+void InstallFacade::ensureLibraryPlaceholder(const CatalogEntry& entry, const QString& libraryId,
                                               const QStringList& selectedAddonIds)
 {
-    const LibraryGame* existing = m_libraryStore.gameById(entry.id);
+    const LibraryGame* existing = m_services.libraryStore.gameById(entry.id);
     // An installed game on a disconnected drive is not a download placeholder.
     if (existing && !existing->installPath.isEmpty())
         return;
 
-    const QString libId = libraryId.isEmpty() ? m_settings.defaultLibraryId() : libraryId;
+    const QString libId = libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : libraryId;
 
     LibraryGame game;
     if (existing)
@@ -79,7 +79,7 @@ void CoreController::ensureLibraryPlaceholder(const CatalogEntry& entry, const Q
     game.title = entry.title;
     game.coverUrl = entry.coverUrl;
     game.sourceId = entry.sourceId;
-    game.sourceName = m_sources.nameForId(entry.sourceId);
+    game.sourceName = m_services.sources.nameForId(entry.sourceId);
     game.version = entry.version;
     game.description = entry.description;
     game.genres = entry.genres;
@@ -135,28 +135,28 @@ void CoreController::ensureLibraryPlaceholder(const CatalogEntry& entry, const Q
     }
     game.components = components;
 
-    m_libraryStore.upsertGame(game);
-    m_libraryFacade->syncLibraryFromStore();
+    m_services.libraryStore.upsertGame(game);
+    m_services.libraryFacade->syncLibraryFromStore();
 
     if (!entry.coverUrl.isEmpty())
-        m_catalogCovers->ensureDiskCover(entry.id, entry.coverUrl);
+        m_services.catalogCovers->ensureDiskCover(entry.id, entry.coverUrl);
 }
 
-bool CoreController::restartPluginOwnedDownload(const QString& jobId)
+bool InstallFacade::restartPluginOwnedDownload(const QString& jobId)
 {
-    const JobEntry* jobPtr = m_jobStore.jobById(jobId);
-    if (!jobPtr || !jobPtr->pluginDownload || !m_pluginHost || !m_jobOrchestrator)
+    const JobEntry* jobPtr = m_services.jobStore.jobById(jobId);
+    if (!jobPtr || !jobPtr->pluginDownload || !m_services.pluginHost || !m_services.jobOrchestrator)
         return false;
 
     // A job that cannot restart must not stay "starting": with no worker behind it the
     // game counts as busy forever (no health checks, no updates, no new download).
     // Fail it instead, so Retry is offered once the plugin or catalog is back.
-    ISourcePlugin* plugin = m_pluginHost->plugin(jobPtr->sourceId);
+    ISourcePlugin* plugin = m_services.pluginHost->plugin(jobPtr->sourceId);
     if (!plugin) {
         const QString why =
             QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(jobPtr->sourceId);
-        showNotice(why);
-        m_jobOrchestrator->failPluginDownload(jobId, why);
+        emit noticeRequested(why);
+        m_services.jobOrchestrator->failPluginDownload(jobId, why);
         return false;
     }
 
@@ -164,23 +164,23 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
     if (!entryOpt) {
         const QString why = QCoreApplication::translate("Core", "Catalog entry not found: %1")
                                 .arg(jobPtr->entryId);
-        showNotice(why);
-        m_jobOrchestrator->failPluginDownload(jobId, why);
+        emit noticeRequested(why);
+        m_services.jobOrchestrator->failPluginDownload(jobId, why);
         return false;
     }
     const CatalogEntry& entry = *entryOpt;
     const JobEntry job = *jobPtr;
     const bool isUpdate = job.kind == JobKind::Update;
     const bool isVerify = job.kind == JobKind::Verify;
-    const QString libId = job.libraryId.isEmpty() ? m_settings.defaultLibraryId() : job.libraryId;
+    const QString libId = job.libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : job.libraryId;
 
-    m_jobOrchestrator->preparePluginJobResume(jobId);
+    m_services.jobOrchestrator->preparePluginJobResume(jobId);
 
-    const LibraryGame* existing = m_libraryStore.gameById(entry.id);
+    const LibraryGame* existing = m_services.libraryStore.gameById(entry.id);
     // A verify with no install left would download the whole game into a new folder.
     if (isVerify
         && (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists())) {
-        m_jobOrchestrator->failPluginDownload(
+        m_services.jobOrchestrator->failPluginDownload(
             jobId, QCoreApplication::translate("Core", "Install the game first"));
         return false;
     }
@@ -192,8 +192,8 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
     ctx.targetPath =
         existing && !existing->installPath.isEmpty() && QDir(existing->installPath).exists()
             ? existing->installPath
-            : m_settings.gameDirFor(libId, entry.id);
-    ctx.downloadsPath = m_settings.resolvedDownloadsRoot(libId);
+            : m_services.settings.gameDirFor(libId, entry.id);
+    ctx.downloadsPath = m_services.settings.resolvedDownloadsRoot(libId);
     ctx.downloadPath = job.savePath.isEmpty()
                            ? (ctx.downloadsPath + QLatin1Char('/')
                               + (isUpdate   ? QStringLiteral("update/")
@@ -210,8 +210,19 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
     ctx.installKind = entry.installKind;
     // Empty = resume/continue; "update" forces verify. Never treat retry as brand-new skip.
     ctx.installMode = isUpdate || isVerify ? QStringLiteral("update") : QString();
-    if (isVerify) {
-        prepareGameFilesVerify(jobId, *existing, ctx);
+    restoreDownloadAddons(job, entry, existing, ctx);
+
+    runOwnedDownload(plugin, ctx,
+                     isVerify ? QCoreApplication::translate("Core", "Could not verify game files")
+                              : QCoreApplication::translate("Core", "Install failed"));
+    return true;
+}
+
+void InstallFacade::restoreDownloadAddons(const JobEntry& job, const CatalogEntry& entry,
+                                         const LibraryGame* existing, InstallContext& ctx)
+{
+    if (job.kind == JobKind::Verify) {
+        prepareGameFilesVerify(job.id, *existing, ctx);
     } else if (job.addonIdsRecorded) {
         // The set the job started with. Rebuilding it here is unreliable: the catalog may
         // not be loaded yet at startup, and placeholders get rebuilt before resume.
@@ -227,27 +238,22 @@ bool CoreController::restartPluginOwnedDownload(const QString& jobId)
                     requested.append(c.id);
             }
         }
-        ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, requested, isUpdate);
+        ctx.selectedAddonIds = ownedDownloadAddonIds(entry, existing, requested, job.kind == JobKind::Update);
     }
-
-    runOwnedDownload(plugin, ctx,
-                     isVerify ? QCoreApplication::translate("Core", "Could not verify game files")
-                              : QCoreApplication::translate("Core", "Install failed"));
-    return true;
 }
 
-void CoreController::resumePluginOwnedDownloads()
+void InstallFacade::resumePluginOwnedDownloads()
 {
-    if (!m_jobOrchestrator)
+    if (!m_services.jobOrchestrator)
         return;
-    const QVector<QString> ids = m_jobOrchestrator->pluginJobsNeedingResume();
+    const QVector<QString> ids = m_services.jobOrchestrator->pluginJobsNeedingResume();
     for (const QString& jobId : ids)
         restartPluginOwnedDownload(jobId);
 }
 
-void CoreController::restoreLibraryPlaceholders()
+void InstallFacade::restoreLibraryPlaceholders()
 {
-    for (const JobEntry& job : m_jobStore.jobs()) {
+    for (const JobEntry& job : m_services.jobStore.jobs()) {
         if (!job.parentEntryId.isEmpty())
             continue;
         if (!isJobInProgress(job.status))
@@ -258,7 +264,7 @@ void CoreController::restoreLibraryPlaceholders()
             continue;
 
         QStringList selected;
-        if (const LibraryGame* g = m_libraryStore.gameById(entry->id)) {
+        if (const LibraryGame* g = m_services.libraryStore.gameById(entry->id)) {
             for (const InstalledComponent& c : g->components)
                 selected.append(c.id);
         }
@@ -373,13 +379,13 @@ void CoreController::runAutoInstallUpdates()
         m_gameUpdates->runAutoInstallUpdates();
 }
 
-void CoreController::healInstalledAddons(const QString& entryId)
+void InstallFacade::healInstalledAddons(const QString& entryId)
 {
-    if (m_libraryController)
-        m_libraryController->healInstalledAddons(entryId);
+    if (m_services.libraryController)
+        m_services.libraryController->healInstalledAddons(entryId);
 }
 
-QString CoreController::browseStorageFolder()
+QString InstallFacade::browseStorageFolder()
 {
 #if defined(Q_OS_WIN)
     QString path;
@@ -423,37 +429,37 @@ QString CoreController::browseStorageFolder()
 #endif
 }
 
-void CoreController::removeEntry(const QString& entryId, bool deleteFiles)
+void InstallFacade::removeEntry(const QString& entryId, bool deleteFiles)
 {
-    if (m_libraryController)
-        m_libraryController->removeEntry(entryId, deleteFiles);
+    if (m_services.libraryController)
+        m_services.libraryController->removeEntry(entryId, deleteFiles);
 }
 
-void CoreController::moveGame(const QString& gameId, const QString& targetLibraryId)
+void InstallFacade::moveGame(const QString& gameId, const QString& targetLibraryId)
 {
-    if (m_libraryFacade->runningGameId() == gameId
-        || (m_libraryFacade->runtimeSetupInProgress() && m_libraryFacade->runtimeSetupGameId() == gameId)) {
-        showNotice(tr("Stop the game before moving its files."));
+    if (m_services.libraryFacade->runningGameId() == gameId
+        || (m_services.libraryFacade->runtimeSetupInProgress() && m_services.libraryFacade->runtimeSetupGameId() == gameId)) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "Stop the game before moving its files."));
         return;
     }
-    if (m_libraryController)
-        m_libraryController->moveGame(gameId, targetLibraryId);
+    if (m_services.libraryController)
+        m_services.libraryController->moveGame(gameId, targetLibraryId);
 }
 
-QVariantList CoreController::gamesOnLibrary(const QString& libraryId) const
+QVariantList InstallFacade::gamesOnLibrary(const QString& libraryId) const
 {
-    return m_libraryController ? m_libraryController->gamesOnLibrary(libraryId) : QVariantList();
+    return m_services.libraryController ? m_services.libraryController->gamesOnLibrary(libraryId) : QVariantList();
 }
 
-bool CoreController::removeStorageLibrary(const QString& libraryId, bool force)
+bool InstallFacade::removeStorageLibrary(const QString& libraryId, bool force)
 {
-    return m_libraryController && m_libraryController->removeStorageLibrary(libraryId, force);
+    return m_services.libraryController && m_services.libraryController->removeStorageLibrary(libraryId, force);
 }
 
-void CoreController::checkUpdates()
+void InstallFacade::checkUpdates()
 {
-    if (m_gameUpdates)
-        m_gameUpdates->checkUpdates(!m_catalogCache.isEmpty());
+    if (m_services.gameUpdates)
+        m_services.gameUpdates->checkUpdates(!m_services.catalogCache.isEmpty());
 }
 
 } // namespace arachnel::core

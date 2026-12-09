@@ -30,7 +30,7 @@ Item {
     }
     readonly property bool healthCanVerify: {
         const _rev = page.detailsRevision
-        return healthNeedsVerify && Core.canVerifyGameFiles(page.gameId)
+        return healthNeedsVerify && InstallFacade.canVerifyGameFiles(page.gameId)
     }
 
     Connections {
@@ -516,14 +516,14 @@ Item {
                                 onActivated: {
                                     // Prefer retryInstall when files are already on disk.
                                     if (page.installFailed || page.readyToInstall)
-                                        Core.retryInstall(page.downloadJob.jobId)
+                                        InstallFacade.retryInstall(page.downloadJob.jobId)
                                     else if (page.downloadFailed)
-                                        Core.retryJob(page.downloadJob.jobId)
+                                        InstallFacade.retryJob(page.downloadJob.jobId)
                                     else
                                         installStudio.openStudio()
                                 }
-                                onPauseToggleRequested: Core.toggleJobPause(page.downloadJob.jobId)
-                                onCancelRequested: Core.cancelJob(page.downloadJob.jobId)
+                                onPauseToggleRequested: InstallFacade.toggleJobPause(page.downloadJob.jobId)
+                                onCancelRequested: InstallFacade.cancelJob(page.downloadJob.jobId)
                             }
 
                             MD.Button {
@@ -533,17 +533,17 @@ Item {
                                 icon.name: MD.Token.icon.update
                                 mdState.type: MD.Enum.BtFilledTonal
                                 onClicked: {
-                                    if (Core.catalogUpdateHasDlcRisk(page.gameId))
+                                    if (InstallFacade.catalogUpdateHasDlcRisk(page.gameId))
                                         dlcUpdateRiskDialog.openForGame(page.gameId)
                                     else
-                                        Core.updateCatalogEntry(page.gameId)
+                                        InstallFacade.updateCatalogEntry(page.gameId)
                                 }
                             }
 
                             GameActionIconButton {
                                 visible: page.canManualInstall
                                 icon.name: MD.Token.icon.folder_open
-                                onClicked: Core.confirmManualInstall(page.downloadJob.jobId)
+                                onClicked: InstallFacade.confirmManualInstall(page.downloadJob.jobId)
 
                                 MD.ToolTip {
                                     visible: parent.hovered
@@ -1179,7 +1179,7 @@ Item {
         id: dlcUpdateRiskDialog
         width: Math.min(420, page.width > 0 ? page.width - 48 : 420)
         onUpdateAccepted: function(gameId) {
-            Core.updateCatalogEntry(gameId)
+            InstallFacade.updateCatalogEntry(gameId)
         }
     }
 }

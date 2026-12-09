@@ -79,5 +79,5 @@ running Sprout.
 
 Code: `src/core/install/cli_install.*` and `src/core/launch/cli_launch.*` (decisions,
 tested in `tests/cli_install_tests.cpp` and `tests/cli_launch_tests.cpp`),
-`CoreController::answerCliInstall` and `answerCliLaunch` (wiring to the real install and
+`InstallFacade::answerCliInstall` and `LibraryFacade::answerCliLaunch` (wiring to the real install and
 launch paths), `src/app/main.cpp`.

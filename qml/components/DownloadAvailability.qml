@@ -10,9 +10,9 @@ ColumnLayout {
     visible: Core.settings.torboxEnabled && offers.some(offer => (offer.cacheHash || "").length > 0)
     spacing: MD.Token.spacing.small
     function refresh() {
-        offers = entryId.length ? Core.installOffersForEntry(entryId) : []
+        offers = entryId.length ? InstallFacade.installOffersForEntry(entryId) : []
         if (entryId.length)
-            Core.checkTorboxCache(entryId)
+            InstallFacade.checkTorboxCache(entryId)
     }
     onEntryIdChanged: refresh()
     Component.onCompleted: refresh()
@@ -28,7 +28,7 @@ ColumnLayout {
         interval: 60000
         repeat: true
         running: root.visible
-        onTriggered: Core.checkTorboxCache(root.entryId)
+        onTriggered: InstallFacade.checkTorboxCache(root.entryId)
     }
     Repeater {
         model: root.offers.filter(offer => (offer.cacheHash || "").length > 0)

@@ -51,7 +51,7 @@ void LibraryFacade::enrichLibraryGameCover(LibraryGame& game) const
     }
     game.coverUrl.clear();
 
-    if (const JobEntry* job = m_hooks.findLatestJob(game.id)) {
+    if (const JobEntry* job = m_services.jobStore.findLatestJobForEntry(game.id)) {
         const QString jobLocal = m_services.coverCache->localUrlFor(job->coverUrl);
         if (!jobLocal.isEmpty()) {
             game.coverUrl = jobLocal;
