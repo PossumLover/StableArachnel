@@ -109,6 +109,9 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT WIN32)
 endif()
 add_executable(plugin_boundary_tests
     plugin_boundary_tests.cpp
+    ${core}/plugins/plugin_source_sync.cpp
+    ${core}/catalog/catalog_snapshot.cpp
+    ${core}/util/process_memory.cpp
     ${core}/plugins/plugin_boundary.cpp
     ${core}/plugins/plugin_host.cpp
     ${core}/plugins/plugin_host_async.cpp

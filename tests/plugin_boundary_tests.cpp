@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -7,7 +8,12 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QProcess>
+#include <QTcpServer>
+#include <QTcpSocket>
 
+#include "catalog_disk_cache.h"
+#include "plugin_source_sync.h"
 #include "crash_log.h"
 #include "library_store.h"
 #include "plugin_host.h"
@@ -187,9 +193,204 @@ private slots:
         QDir(dir).removeRecursively();
     }
 
+    void installPackages();
+    void catalogSync();
+
 private:
     QTemporaryDir m_appData;
 };
+
+void PluginBoundaryTests::installPackages()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString archive = temp.filePath("fixture.arach");
+    QFile invalid(archive);
+    QVERIFY(invalid.open(QIODevice::WriteOnly));
+    invalid.write("not a zip");
+    invalid.close();
+    PluginHost host;
+    QSignalSpy changed(&host, &PluginHost::pluginsChanged);
+    for (const QString& id : {QStringLiteral("../x"), QString()}) {
+        QVERIFY(!host.uninstallPlugin(id));
+        QCOMPARE(host.lastError(), "Invalid plugin id");
+        QCOMPARE(changed.count(), 0);
+    }
+    QVERIFY(!host.installFromArach(archive));
+    QCOMPARE(host.lastError(), "Invalid plugin file. Choose a plugin package (.arach)");
+    QCOMPARE(changed.count(), 0);
+
+    const QString library = QStringLiteral(BOUNDARY_TEST_PLUGIN);
+    const QString filename = QFileInfo(library).fileName();
+    QVERIFY(QDir().mkpath(temp.filePath("bundle/assets")));
+    QVERIFY(QDir().mkpath(temp.filePath("bundle/empty")));
+    QVERIFY(QFile::copy(library, temp.filePath("bundle/" + filename)));
+    const QString target = PluginHost::pluginSearchRoots().first() + "/boundary-test";
+    for (const QByteArray version : {QByteArray("2"), QByteArray("1"), QByteArray("3")}) {
+        QFile manifest(temp.filePath("bundle/plugin.json"));
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        const QByteArray json = R"({"id":"boundary-test","library":"boundary_test_plugin","apiVersion":4,"version":")"
+                                + version + "\"}";
+        manifest.write(json);
+        manifest.close();
+        QFile asset(temp.filePath("bundle/assets/version"));
+        QVERIFY(asset.open(QIODevice::WriteOnly));
+        asset.write(version);
+        asset.close();
+        QProcess zip;
+        zip.setWorkingDirectory(temp.path());
+        zip.start("cmake", {"-E", "tar", "cf", archive, "--format=zip", "bundle"});
+        QVERIFY(zip.waitForFinished());
+        QCOMPARE(zip.exitCode(), 0);
+        QVERIFY2(host.installFromArach(archive), qPrintable(host.lastError()));
+        QCOMPARE(host.pluginInfos().first().pluginVersion, QString::fromLatin1(version));
+        QCOMPARE(changed.count(), 1);
+        changed.clear();
+        QVERIFY(QFile::exists(target + '/' + filename));
+        // ODD: empty bundle directories disappear because staging copies only files.
+        QVERIFY(!QFileInfo::exists(target + "/empty"));
+        QFile installed(target + "/assets/version");
+        QVERIFY(installed.open(QIODevice::ReadOnly));
+        QCOMPARE(installed.readAll(), version);
+        QFile installedManifest(target + "/plugin.json");
+        QVERIFY(installedManifest.open(QIODevice::ReadOnly));
+        QCOMPARE(installedManifest.readAll(), json);
+        QVERIFY(!QFileInfo::exists(target + ".bak"));
+        QVERIFY(!QFileInfo::exists(target + ".staging"));
+    }
+    QVERIFY(host.uninstallPlugin(" boundary-test "));
+    QVERIFY(!QFileInfo::exists(target));
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(!host.uninstallPlugin("boundary-test"));
+    QCOMPARE(host.lastError(), "Plugin is not installed");
+    // ODD: a missing plugin still emits pluginsChanged although nothing was removed.
+    QCOMPARE(changed.count(), 2);
+}
+
+void PluginBoundaryTests::catalogSync()
+{
+    const QString id = "boundary-test";
+    const QString dir = PluginHost::pluginSearchRoots().first() + '/' + id;
+    QDir(dir).removeRecursively();
+    QVERIFY(QDir().mkpath(dir));
+    const QString library = QStringLiteral(BOUNDARY_TEST_PLUGIN);
+    QVERIFY(QFile::copy(library, dir + '/' + QFileInfo(library).fileName()));
+    QFile manifest(dir + "/plugin.json");
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    manifest.write(R"({"id":"boundary-test","library":"boundary_test_plugin","apiVersion":4})");
+    manifest.close();
+    CatalogDiskCache::remove(id);
+    qputenv("SPROUT_TEST_DESCRIPTOR", "{}");
+    PluginHost host;
+    host.scan();
+    using Status = PluginSourceSyncResult::Status;
+    const auto invalid = syncPluginCatalogSource(host, id, {});
+    QCOMPARE(invalid.status, Status::Failed);
+    QCOMPARE(invalid.error, "invalid catalog source descriptor");
+    qputenv("ARACHNEL_DISABLE_PLUGIN_SOURCE", "1");
+    const auto disabled = syncPluginCatalogSource(host, id, {});
+    qunsetenv("ARACHNEL_DISABLE_PLUGIN_SOURCE");
+    QCOMPARE(disabled.status, Status::Failed);
+    QCOMPARE(disabled.error, "catalog source not available");
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const QByteArray descriptor = "{\"url\":\"http://127.0.0.1:" + QByteArray::number(server.serverPort())
+                                  + "/\",\"rowsKeys\":[\"games\"],\"ttlSeconds\":";
+    QByteArray body = R"({"games":[{"id":"old"},{"id":"first"}]})" + QByteArray(610000, ' ');
+    QByteArray tag = "\"one\"";
+    QList<QByteArray> requests;
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+        auto* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+            if (!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n"))
+                return;
+            requests.append(socket->readAll().toLower());
+            const bool unchanged = requests.last().contains("if-none-match: " + tag);
+            const QByteArray payload = unchanged ? QByteArray() : body;
+            socket->write(QByteArray("HTTP/1.1 ") + (unchanged ? "304 Not Modified" : "200 OK")
+                          + "\r\nConnection: close\r\nETag: " + tag + "\r\nContent-Length: "
+                          + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+            socket->disconnectFromHost();
+        });
+    });
+    QList<QVector<CatalogEntry>> previews;
+    const auto sync = [&](const QByteArray& key) {
+        return syncPluginCatalogSource(host, id, key, false, [&](auto rows) { previews.append(rows); });
+    };
+    qputenv("SPROUT_TEST_DESCRIPTOR", descriptor + "3600}");
+    auto first = sync({});
+    QCOMPARE(first.status, Status::Loaded);
+    QCOMPARE(first.entries.size(), 1);
+    QCOMPARE(first.entries.first().id, "first");
+    QCOMPARE(previews.size(), 1);
+    QCOMPARE(previews.first().size(), 1);
+    QCOMPARE(previews.first().first().id, "first");
+    QCOMPARE(sync(first.payloadKey).status, Status::Unchanged);
+    QCOMPARE(requests.size(), 1);
+    QVERIFY(!requests.first().contains("if-none-match"));
+    qputenv("SPROUT_TEST_DESCRIPTOR", descriptor + "0}");
+    const auto revalidated = sync(first.payloadKey);
+    QCOMPARE(revalidated.status, Status::Unchanged);
+    QCOMPARE(revalidated.payloadKey, first.payloadKey);
+    QVERIFY(revalidated.entries.isEmpty());
+    QCOMPARE(requests.size(), 2);
+    QVERIFY(requests.last().contains("if-none-match: \"one\""));
+    tag = "\"two\"";
+    body.replace("first", "next");
+    const auto updated = sync(first.payloadKey);
+    QCOMPARE(updated.status, Status::Loaded);
+    QCOMPARE(updated.entries.size(), 1);
+    QCOMPARE(updated.entries.first().id, "next");
+    QVERIFY(updated.payloadKey != first.payloadKey);
+    QCOMPARE(CatalogDiskCache::storedPayloadKey(id), updated.payloadKey);
+    QFile raw(CatalogDiskCache::sidecarPath(id, ".src"));
+    QVERIFY(raw.open(QIODevice::ReadOnly));
+    QCOMPARE(raw.readAll(), body);
+    raw.close();
+    QCOMPARE(previews.size(), 1);
+    // Normalizing again would reject this one-row feed.
+    qputenv("SPROUT_TEST_DESCRIPTOR", descriptor + "3600,\"minRows\":2}");
+    const auto snapshot = syncPluginCatalogSource(host, id, first.payloadKey, true);
+    QCOMPARE(requests.size(), 4);
+    QCOMPARE(snapshot.status, Status::Loaded);
+    QCOMPARE(snapshot.payloadKey, updated.payloadKey);
+    QCOMPARE(snapshot.entries.size(), 1);
+    QCOMPARE(snapshot.entries.first().id, "next");
+
+    qputenv("SPROUT_TEST_DESCRIPTOR", descriptor + "0,\"minRows\":2}");
+    tag = "\"three\"";
+    body.replace("next", "last");
+    const auto shortFeed = sync(updated.payloadKey);
+    QCOMPARE(shortFeed.status, Status::Failed);
+    QCOMPARE(shortFeed.error, "catalog has too few rows (1)");
+    QVERIFY(shortFeed.entries.isEmpty());
+
+    qputenv("SPROUT_TEST_DESCRIPTOR", descriptor + "0}");
+    const auto cached = sync({});
+    QCOMPARE(cached.status, Status::Loaded);
+    qint64 savedAt = 0;
+    CatalogDiskCache::loadPayload(id, nullptr, nullptr, &savedAt);
+    QVERIFY(savedAt > 0);
+    QTRY_VERIFY(QDateTime::currentMSecsSinceEpoch() > savedAt);
+    server.close();
+    const auto offline = sync({});
+    QCOMPARE(offline.status, Status::Loaded);
+    QCOMPARE(offline.payloadKey, cached.payloadKey);
+    QCOMPARE(offline.entries.size(), 1);
+    QCOMPARE(offline.entries.first().id, "last");
+    qint64 offlineSavedAt = 0;
+    CatalogDiskCache::loadPayload(id, nullptr, nullptr, &offlineSavedAt);
+    QCOMPARE(offlineSavedAt, savedAt);
+
+    CatalogDiskCache::remove(id);
+    const auto unavailable = sync({});
+    QCOMPARE(unavailable.status, Status::Failed);
+    QCOMPARE(unavailable.error, "Connection refused");
+    qunsetenv("SPROUT_TEST_DESCRIPTOR");
+    QVERIFY(host.uninstallPlugin(id));
+    CatalogDiskCache::remove(id);
+}
 
 QTEST_GUILESS_MAIN(PluginBoundaryTests)
 #include "plugin_boundary_tests.moc"
