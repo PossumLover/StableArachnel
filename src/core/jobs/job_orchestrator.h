@@ -74,6 +74,9 @@ signals:
     void pluginDownloadResumeRequested(const QString& jobId);
 
 private:
+    // How one saved job comes back after a restart (before anything is started again).
+    void restoreSavedJob(JobEntry& job);
+    void restorePluginJob(JobEntry& job);
     QString pickMagnet(const QStringList& uris) const;
     QString createJob(const QString& title, JobKind kind, const QString& entryId,
                       const QString& sourceId, const QString& downloadUri, const QString& saveSubdir,

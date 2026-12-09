@@ -10,6 +10,8 @@
 
 class QNetworkAccessManager;
 
+class QNetworkReply;
+
 namespace arachnel::core {
 class SettingsStore;
 
@@ -47,6 +49,12 @@ private:
     void prepareFiles(const TransferPtr& transfer, const QJsonObject& torrent);
     void downloadNext(const TransferPtr& transfer);
     void downloadFile(const TransferPtr& transfer, const QUrl& url);
+    // Opens the .sprout-part file at its resume offset. False when the file needs no request
+    // (already complete, or it failed - both already reported).
+    bool openPartFile(const TransferPtr& transfer);
+    // Checks the first response of a file request. False when it was refused (and reported).
+    bool acceptFileResponse(const TransferPtr& transfer, QNetworkReply* reply);
+    void drainFile(const TransferPtr& transfer, QNetworkReply* reply);
     void finishFile(const TransferPtr& transfer);
 
     SettingsStore* m_settings;

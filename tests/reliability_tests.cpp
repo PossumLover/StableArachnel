@@ -62,6 +62,23 @@ QString serve(QTcpServer& server, const QByteArray& body, bool truncate = false)
     });
     return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
 }
+
+// Replies with status, extra header lines and body; the request it got goes into *request.
+QString serveReply(QTcpServer& server, const QByteArray& status, const QByteArray& headers, const QByteArray& body,
+                   QByteArray* request)
+{
+    if (!server.listen(QHostAddress::LocalHost)) return {};
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, status, headers, body, request] {
+        auto* socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, status, headers, body, request] {
+            *request += socket->readAll();
+            socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\n" + headers + "\r\n" + body);
+            socket->disconnectFromHost();
+        }, Qt::SingleShotConnection);
+    });
+    return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+}
 }
 
 class ReliabilityTests : public QObject {
@@ -423,6 +440,81 @@ private slots:
         QTest::newRow("complete") << false << false;
         QTest::newRow("truncated") << true << false;
         QTest::newRow("commit-failure") << false << true;
+    }
+    void directDownloadNaming_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QByteArray>("status");
+        QTest::addColumn<QByteArray>("headers");
+        QTest::addColumn<QString>("referer");
+        QTest::addColumn<QString>("savedAs");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("name from the link") << "/files/archive.7z" << QByteArray("200 OK") << QByteArray() << ""
+                                            << "archive.7z" << "";
+        QTest::newRow("name from content-disposition")
+            << "/get?id=1" << QByteArray("200 OK") << QByteArray("Content-Disposition: attachment; filename=\"My Game.zip\"\r\n")
+            << "https://ref.example/page" << "My Game.zip" << "";
+        QTest::newRow("unsafe disposition name is cleaned")
+            << "/x" << QByteArray("200 OK") << QByteArray("Content-Disposition: attachment; filename=\"a/b:c?.zip\"\r\n")
+            << "" << "CLEANED" << "";
+        QTest::newRow("dot-dot name becomes download.bin")
+            << "/x" << QByteArray("200 OK") << QByteArray("Content-Disposition: attachment; filename=\"..\"\r\n")
+            << "" << "download.bin" << "";
+        QTest::newRow("no name at all") << "/" << QByteArray("200 OK") << QByteArray() << "" << "download.bin" << "";
+        QTest::newRow("server error") << "/missing.zip" << QByteArray("404 Not Found") << QByteArray() << "" << ""
+                                      << "ERROR";
+    }
+    void directDownloadNaming()
+    {
+        QFETCH(QString, path);
+        QFETCH(QByteArray, status);
+        QFETCH(QByteArray, headers);
+        QFETCH(QString, referer);
+        QFETCH(QString, savedAs);
+        QFETCH(QString, error);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString saveDir = temp.filePath("nested/dir");
+        QTcpServer server;
+        QByteArray request;
+        const auto base = serveReply(server, status, headers, "payload", &request);
+        QVERIFY(!base.isEmpty());
+        HttpDownloadSession http;
+        QSignalSpy done(&http, &HttpDownloadSession::httpFinished), failed(&http, &HttpDownloadSession::httpFailed);
+        QVERIFY(http.addJob("1", base + path, referer, saveDir));
+        QVERIFY(!http.addJob("1", base + path, referer, saveDir)); // already running
+        QTRY_COMPARE(done.size() + failed.size(), 1);
+        QCOMPARE(request.contains("\r\nReferer: " + referer.toUtf8() + "\r\n"), !referer.isEmpty());
+        QVERIFY(request.contains("Arachnel/0.1"));
+        const QStringList files = QDir(saveDir).entryList(QDir::Files);
+        if (!error.isEmpty()) {
+            QCOMPARE(failed.size(), 1);
+            QVERIFY(!failed.first().at(1).toString().isEmpty());
+            QVERIFY(files.isEmpty());
+            return;
+        }
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(files.size(), 1);
+        if (savedAs != QLatin1String("CLEANED"))
+            QCOMPARE(files.first(), savedAs);
+        else
+            QVERIFY2(!files.first().contains('/') && !files.first().contains(':') && files.first().endsWith(".zip"),
+                     qPrintable(files.first()));
+        QCOMPARE(done.first().at(1).toString(), QDir(saveDir).absoluteFilePath(files.first()));
+        QCOMPARE(contents(QDir(saveDir).filePath(files.first())), QByteArray("payload"));
+    }
+    void directDownloadRefusals()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QVERIFY(writeFile(temp.filePath("file"), "x"));
+        HttpDownloadSession http;
+        QVERIFY(!http.addJob({}, "http://127.0.0.1:1/a", {}, temp.path()));
+        QVERIFY(!http.addJob("1", {}, {}, temp.path()));
+        QVERIFY(!http.addJob("1", "http://127.0.0.1:1/a", {}, {}));
+        QVERIFY(!http.addJob("1", "ftp://127.0.0.1/a", {}, temp.path()));
+        QVERIFY(!http.addJob("1", "file:///etc/passwd", {}, temp.path()));
+        QVERIFY(!http.addJob("1", "http://127.0.0.1:1/a", {}, temp.filePath("file/sub")));
     }
     void directDownload()
     {

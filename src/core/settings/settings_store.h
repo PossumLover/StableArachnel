@@ -6,6 +6,7 @@
 #include "storage_library_model.h"
 #include "bookmark_entry.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -159,6 +160,12 @@ private:
     bool m_saveFailed = false;
     void ensureDefaultStorageLibraries();
     void loadTorboxKey();
+    // Parts of load(), each reading its own keys from settings.json.
+    void loadPreferences(const QJsonObject& obj);
+    void loadBookmarks(const QJsonObject& obj);
+    void loadStorageLibraries(const QJsonObject& obj);
+    bool loadSources(const QJsonObject& obj); // true when the legacy FreeTP URL was migrated
+    void emitLoaded(bool withBookmarks);
     bool saveTorboxKey(const QString& key);
 
     bool m_achievementNotifications = true;

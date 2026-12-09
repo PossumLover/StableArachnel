@@ -13,6 +13,8 @@
 #include <QStandardPaths>
 #include <QCoreApplication>
 
+#include <algorithm>
+
 namespace arachnel::core {
 
 #include "settings_store_helpers.h"
@@ -24,24 +26,33 @@ void SettingsStore::load()
     if (!file.open(QIODevice::ReadOnly)) {
         m_sources.clear();
         m_onboardingCompleted = false;
-        emit libraryRootChanged();
-        emit downloadsRootChanged();
-        emit maxConcurrentDownloadsChanged();
-        emit autoCheckUpdatesChanged();
-        emit autoInstallUpdatesChanged();
-        emit autoCheckAppUpdatesChanged();
-        emit hideAdultGamesChanged();
-        emit includeAppPreReleasesChanged();
-        emit uiLanguageChanged();
-        emit onboardingCompletedChanged();
-        emit globalLaunchArgsChanged();
-        emit defaultProtonIdChanged();
-        emit protonPriorityChanged();
-        emit sourcesChanged();
+        emitLoaded(false);
         return;
     }
-
+    // Closed before anything below saves: Windows cannot replace a file that is still open.
     const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+
+    loadPreferences(obj);
+    loadBookmarks(obj);
+    loadStorageLibraries(obj);
+    const bool migrated = loadSources(obj);
+    m_pluginEnabledStates.clear();
+    const QJsonObject pluginStates = obj.value(QStringLiteral("pluginStates")).toObject();
+    for (auto it = pluginStates.constBegin(); it != pluginStates.constEnd(); ++it) {
+        if (it.value().isObject())
+            m_pluginEnabledStates.insert(it.key(), it.value().toObject().value(QStringLiteral("enabled")).toBool(true));
+        else
+            m_pluginEnabledStates.insert(it.key(), it.value().toBool(true));
+    }
+
+    if (migrated)
+        save();
+    emitLoaded(true);
+}
+
+void SettingsStore::loadPreferences(const QJsonObject& obj)
+{
     m_achievementNotifications = obj.value(QStringLiteral("achievementNotifications")).toBool(true);
     emit achievementNotificationsChanged();
     m_torboxEnabled = obj.value(QStringLiteral("torboxEnabled")).toBool(false);
@@ -69,6 +80,10 @@ void SettingsStore::load()
         if (!id.isEmpty() && !m_protonPriority.contains(id))
             m_protonPriority.append(id);
     }
+}
+
+void SettingsStore::loadBookmarks(const QJsonObject& obj)
+{
     m_bookmarks.clear();
     const QJsonArray bookmarks = obj.contains(QStringLiteral("bookmarks"))
                                      ? obj.value(QStringLiteral("bookmarks")).toArray()
@@ -84,38 +99,16 @@ void SettingsStore::load()
         } else {
             entry.id = value.toString().trimmed();
         }
-        if (entry.id.isEmpty())
-            continue;
-        bool exists = false;
-        for (const auto& prev : m_bookmarks) {
-            if (prev.id == entry.id) {
-                exists = true;
-                break;
-            }
-        }
-        if (!exists)
+        const bool seen = std::any_of(m_bookmarks.cbegin(), m_bookmarks.cend(),
+                                      [&](const BookmarkEntry& prev) { return prev.id == entry.id; });
+        if (!entry.id.isEmpty() && !seen)
             m_bookmarks.append(entry);
     }
+}
 
-    if (obj.contains(QStringLiteral("storageLibraries"))) {
-        QVector<StorageLibrary> libraries;
-        const QJsonArray storage = obj.value(QStringLiteral("storageLibraries")).toArray();
-        libraries.reserve(storage.size());
-        for (const QJsonValue& value : storage) {
-            const QJsonObject libObj = value.toObject();
-            StorageLibrary library;
-            library.id = libObj.value(QStringLiteral("id")).toString();
-            library.label = libObj.value(QStringLiteral("label")).toString();
-            library.path = normalizedStoragePath(libObj.value(QStringLiteral("path")).toString());
-            library.isDefault = libObj.value(QStringLiteral("isDefault")).toBool(false);
-            if (!library.id.isEmpty() && !library.path.isEmpty())
-                libraries.append(std::move(library));
-        }
-        if (!libraries.isEmpty())
-            m_storageLibraries.setLibraries(libraries);
-        else
-            ensureDefaultStorageLibraries();
-    } else {
+void SettingsStore::loadStorageLibraries(const QJsonObject& obj)
+{
+    if (!obj.contains(QStringLiteral("storageLibraries"))) {
         if (obj.contains(QStringLiteral("libraryRoot")))
             m_libraryRoot = normalizedStoragePath(
                 obj.value(QStringLiteral("libraryRoot")).toString(m_libraryRoot));
@@ -123,8 +116,29 @@ void SettingsStore::load()
             m_downloadsRoot = normalizedStoragePath(
                 obj.value(QStringLiteral("downloadsRoot")).toString(m_downloadsRoot));
         ensureDefaultStorageLibraries();
+        return;
     }
+    QVector<StorageLibrary> libraries;
+    const QJsonArray storage = obj.value(QStringLiteral("storageLibraries")).toArray();
+    libraries.reserve(storage.size());
+    for (const QJsonValue& value : storage) {
+        const QJsonObject libObj = value.toObject();
+        StorageLibrary library;
+        library.id = libObj.value(QStringLiteral("id")).toString();
+        library.label = libObj.value(QStringLiteral("label")).toString();
+        library.path = normalizedStoragePath(libObj.value(QStringLiteral("path")).toString());
+        library.isDefault = libObj.value(QStringLiteral("isDefault")).toBool(false);
+        if (!library.id.isEmpty() && !library.path.isEmpty())
+            libraries.append(std::move(library));
+    }
+    if (!libraries.isEmpty())
+        m_storageLibraries.setLibraries(libraries);
+    else
+        ensureDefaultStorageLibraries();
+}
 
+bool SettingsStore::loadSources(const QJsonObject& obj)
+{
     QVector<SourcePluginInfo> loaded;
     const QJsonArray sources = obj.value(QStringLiteral("sources")).toArray();
     for (const QJsonValue& value : sources) {
@@ -134,39 +148,27 @@ void SettingsStore::load()
     }
 
     // Legacy: only promote old FreeTP URL field if the user actually had one configured.
-    bool migrated = false;
-    if (loaded.isEmpty()) {
-        const QString legacyUrl = obj.value(QStringLiteral("freetpCatalogUrl")).toString().trimmed();
-        if (!legacyUrl.isEmpty()) {
-            SourcePluginInfo freetp;
-            freetp.id = QStringLiteral("freetp");
-            freetp.name = QStringLiteral("FreeTP");
-            freetp.description =
-                QCoreApplication::translate("Core", "FreeTP torrent catalog - magnet links and add-ons");
-            freetp.catalogUrl = legacyUrl;
-            freetp.iconName = QStringLiteral("storefront");
-            freetp.enabled = true;
-            freetp.capabilities = {QStringLiteral("search"), QStringLiteral("install"),
-                                   QStringLiteral("update")};
-            loaded.append(std::move(freetp));
-            migrated = true;
-        }
+    const QString legacyUrl = obj.value(QStringLiteral("freetpCatalogUrl")).toString().trimmed();
+    const bool migrated = loaded.isEmpty() && !legacyUrl.isEmpty();
+    if (migrated) {
+        SourcePluginInfo freetp;
+        freetp.id = QStringLiteral("freetp");
+        freetp.name = QStringLiteral("FreeTP");
+        freetp.description =
+            QCoreApplication::translate("Core", "FreeTP torrent catalog - magnet links and add-ons");
+        freetp.catalogUrl = legacyUrl;
+        freetp.iconName = QStringLiteral("storefront");
+        freetp.enabled = true;
+        freetp.capabilities = {QStringLiteral("search"), QStringLiteral("install"),
+                               QStringLiteral("update")};
+        loaded.append(std::move(freetp));
     }
-
     m_sources = std::move(loaded);
+    return migrated;
+}
 
-    m_pluginEnabledStates.clear();
-    const QJsonObject pluginStates = obj.value(QStringLiteral("pluginStates")).toObject();
-    for (auto it = pluginStates.constBegin(); it != pluginStates.constEnd(); ++it) {
-        if (it.value().isObject())
-            m_pluginEnabledStates.insert(it.key(), it.value().toObject().value(QStringLiteral("enabled")).toBool(true));
-        else
-            m_pluginEnabledStates.insert(it.key(), it.value().toBool(true));
-    }
-
-    if (migrated)
-        save();
-
+void SettingsStore::emitLoaded(bool withBookmarks)
+{
     emit libraryRootChanged();
     emit downloadsRootChanged();
     emit maxConcurrentDownloadsChanged();
@@ -180,7 +182,8 @@ void SettingsStore::load()
     emit globalLaunchArgsChanged();
     emit defaultProtonIdChanged();
     emit protonPriorityChanged();
-    emit bookmarkedEntryIdsChanged();
+    if (withBookmarks)
+        emit bookmarkedEntryIdsChanged();
     emit sourcesChanged();
 }
 

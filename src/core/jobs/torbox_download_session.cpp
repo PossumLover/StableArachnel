@@ -336,27 +336,34 @@ void TorBoxDownloadSession::downloadNext(const TransferPtr& t)
     QTimer::singleShot(0, this, &TorBoxDownloadSession::pump);
 }
 
-void TorBoxDownloadSession::downloadFile(const TransferPtr& t, const QUrl& url)
+bool TorBoxDownloadSession::openPartFile(const TransferPtr& t)
 {
     const auto& file = t->files.at(t->index);
     t->output.setFileName(file.path + QStringLiteral(".sprout-part"));
     if (!t->output.open(QIODevice::ReadWrite)) {
         fail(t, QCoreApplication::translate("Core", "Could not write the TorBox download file"));
-        return;
+        return false;
     }
     t->offset = t->output.size();
     if (t->offset == file.size) {
         finishFile(t);
-        return;
+        return false;
     }
     if (t->offset > file.size) {
         if (!t->output.resize(0)) {
             fail(t, QCoreApplication::translate("Core", "Could not reset the partial download"));
-            return;
+            return false;
         }
         t->offset = 0;
     }
     t->output.seek(t->offset);
+    return true;
+}
+
+void TorBoxDownloadSession::downloadFile(const TransferPtr& t, const QUrl& url)
+{
+    if (!openPartFile(t))
+        return;
     QNetworkRequest req(url);
     req.setTransferTimeout(60000);
     req.setRawHeader("Accept-Encoding", "identity");
@@ -366,49 +373,9 @@ void TorBoxDownloadSession::downloadFile(const TransferPtr& t, const QUrl& url)
     reply->setReadBufferSize(1024 * 1024);
     t->headersChecked = false;
     t->reply = reply;
-    auto drain = [this, t, reply]() {
-        if (!current(t) || !t->output.isOpen())
-            return;
-        const auto& file = t->files.at(t->index);
-        if (!t->headersChecked) {
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (status != 200 && status != 206)
-                return;
-            if (status == 206) {
-                const auto range = QRegularExpression(QStringLiteral("^bytes (\\d+)-(\\d+)/(\\d+)$"))
-                                       .match(QString::fromLatin1(reply->rawHeader("Content-Range")));
-                if (!range.hasMatch() || range.captured(1).toLongLong() != t->offset
-                    || range.captured(3).toLongLong() != file.size) {
-                    fail(t, QCoreApplication::translate("Core", "The server returned an invalid download range"));
-                    return;
-                }
-            } else if (t->offset > 0) {
-                if (!t->output.resize(0) || !t->output.seek(0)) {
-                    fail(t, QCoreApplication::translate("Core", "Could not reset the partial download"));
-                    return;
-                }
-                t->offset = 0;
-            }
-            t->headersChecked = true;
-        }
-        while (reply->bytesAvailable() > 0) {
-            const QByteArray chunk = reply->read(256 * 1024);
-            if (t->output.pos() + chunk.size() > file.size || t->output.write(chunk) != chunk.size()) {
-                fail(t, QCoreApplication::translate("Core", "Could not write the TorBox download file"));
-                return;
-            }
-        }
-        // Reads arrive hundreds of times a second on a fast link, and every progress
-        // signal redraws the job list. A few updates a second are plenty.
-        if (t->progressClock.isValid() && t->progressClock.elapsed() < 250)
-            return;
-        t->progressClock.start();
-        const qint64 downloaded = t->completed + t->output.pos();
-        emit progress(t->id, t->total > 0 ? static_cast<int>(downloaded * 100 / t->total) : 0, downloaded, t->total);
-    };
-    connect(reply, &QNetworkReply::readyRead, this, drain);
-    connect(reply, &QNetworkReply::finished, this, [this, t, reply, drain]() {
-        drain();
+    connect(reply, &QNetworkReply::readyRead, this, [this, t, reply]() { drainFile(t, reply); });
+    connect(reply, &QNetworkReply::finished, this, [this, t, reply]() {
+        drainFile(t, reply);
         if (!current(t))
             return;
         const auto file = t->files.at(t->index);
@@ -423,6 +390,54 @@ void TorBoxDownloadSession::downloadFile(const TransferPtr& t, const QUrl& url)
         }
         finishFile(t);
     });
+}
+
+bool TorBoxDownloadSession::acceptFileResponse(const TransferPtr& t, QNetworkReply* reply)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status != 200 && status != 206)
+        return false;
+    if (status == 206) {
+        const auto range = QRegularExpression(QStringLiteral("^bytes (\\d+)-(\\d+)/(\\d+)$"))
+                               .match(QString::fromLatin1(reply->rawHeader("Content-Range")));
+        if (!range.hasMatch() || range.captured(1).toLongLong() != t->offset
+            || range.captured(3).toLongLong() != t->files.at(t->index).size) {
+            fail(t, QCoreApplication::translate("Core", "The server returned an invalid download range"));
+            return false;
+        }
+    } else if (t->offset > 0) {
+        // The server ignored the Range request and sent the whole file: start the part over.
+        if (!t->output.resize(0) || !t->output.seek(0)) {
+            fail(t, QCoreApplication::translate("Core", "Could not reset the partial download"));
+            return false;
+        }
+        t->offset = 0;
+    }
+    t->headersChecked = true;
+    return true;
+}
+
+void TorBoxDownloadSession::drainFile(const TransferPtr& t, QNetworkReply* reply)
+{
+    if (!current(t) || !t->output.isOpen())
+        return;
+    if (!t->headersChecked && !acceptFileResponse(t, reply))
+        return;
+    const qint64 size = t->files.at(t->index).size;
+    while (reply->bytesAvailable() > 0) {
+        const QByteArray chunk = reply->read(256 * 1024);
+        if (t->output.pos() + chunk.size() > size || t->output.write(chunk) != chunk.size()) {
+            fail(t, QCoreApplication::translate("Core", "Could not write the TorBox download file"));
+            return;
+        }
+    }
+    // Reads arrive hundreds of times a second on a fast link, and every progress
+    // signal redraws the job list. A few updates a second are plenty.
+    if (t->progressClock.isValid() && t->progressClock.elapsed() < 250)
+        return;
+    t->progressClock.start();
+    const qint64 downloaded = t->completed + t->output.pos();
+    emit progress(t->id, t->total > 0 ? static_cast<int>(downloaded * 100 / t->total) : 0, downloaded, t->total);
 }
 
 void TorBoxDownloadSession::finishFile(const TransferPtr& t)

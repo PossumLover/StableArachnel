@@ -1,4 +1,6 @@
 #include <QtTest>
+
+#include <algorithm>
 #include <QLocale>
 #include <QScopeGuard>
 
@@ -35,12 +37,6 @@
 #include <QUrlQuery>
 
 using namespace arachnel::core;
-
-// Proton isn't exercised by this standalone network test target.
-QString ProtonManager::resolveProtonId(const QString&, const QString&, const QStringList&) const
-{
-    Q_UNREACHABLE();
-}
 
 namespace {
 const QString hash(40, QLatin1Char('a'));
@@ -1286,6 +1282,87 @@ private slots:
             QCOMPARE(network.requests.last().rawHeader("Range"), QByteArray("bytes=12345-"));
             QVERIFY(!network.requests.last().hasRawHeader("Authorization"));
         }
+    }
+    void torboxFileEdges_data()
+    {
+        QTest::addColumn<QByteArray>("part");
+        QTest::addColumn<int>("cdnStatus");
+        QTest::addColumn<QByteArray>("cdnBody");
+        QTest::addColumn<QByteArray>("cdnRange");
+        QTest::addColumn<QString>("error");
+        QTest::addColumn<int>("cdnRequests");
+        QTest::addColumn<QByteArray>("rangeAsked");
+        QTest::addColumn<qint64>("partAfter");
+        const QByteArray content(64 * 1024, 'y');
+        const QString interrupted = QStringLiteral("TorBox download was interrupted. Retry to resume.");
+        const QString unwritable = QStringLiteral("Could not write the TorBox download file");
+        QTest::newRow("part already complete") << content << 200 << QByteArray() << QByteArray() << QString() << 0
+                                               << QByteArray() << qint64(-1);
+        QTest::newRow("part longer than the file restarts") << content + "extra" << 200 << content << QByteArray()
+                                                            << QString() << 1 << QByteArray() << qint64(-1);
+        QTest::newRow("server error page is not saved") << QByteArray() << 404 << QByteArray("nope") << QByteArray()
+                                                        << interrupted << 1 << QByteArray() << qint64(0);
+        QTest::newRow("body longer than the file") << QByteArray() << 200 << content + "z" << QByteArray() << unwritable
+                                                   << 1 << QByteArray() << qint64(0);
+        QTest::newRow("body cut short keeps what arrived") << QByteArray() << 200 << content.left(1000) << QByteArray()
+                                                           << interrupted << 1 << QByteArray() << qint64(1000);
+        QTest::newRow("resume range for another size")
+            << content.left(100) << 206 << content.mid(100) << QByteArray("bytes 100-65535/99999")
+            << QStringLiteral("The server returned an invalid download range") << 1 << QByteArray("bytes=100-") << qint64(100);
+    }
+    void torboxFileEdges()
+    {
+        QFETCH(QByteArray, part);
+        QFETCH(int, cdnStatus);
+        QFETCH(QByteArray, cdnBody);
+        QFETCH(QByteArray, cdnRange);
+        QFETCH(QString, error);
+        QFETCH(int, cdnRequests);
+        QFETCH(QByteArray, rangeAsked);
+        QFETCH(qint64, partAfter);
+        const QByteArray content(64 * 1024, 'y');
+        QTemporaryDir dir;
+        SettingsStore settings;
+        settings.setTorboxApiKey(QStringLiteral("test-key"));
+        FakeNetwork network;
+        torboxFixture(network, content, QStringLiteral("Example/data.bin"));
+        const auto api = network.handler;
+        network.handler = [=](const QNetworkRequest& req, const QByteArray& body) -> Response {
+            if (req.url().host() == QStringLiteral("cdn.example"))
+                return {cdnBody, cdnStatus, cdnRange};
+            return api(req, body);
+        };
+        const QString path = outputPath(dir, QStringLiteral("Example/data.bin"));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        if (!part.isEmpty()) {
+            QFile partFile(path + QStringLiteral(".sprout-part"));
+            QVERIFY(partFile.open(QIODevice::WriteOnly));
+            partFile.write(part);
+        }
+        TorBoxDownloadSession session(&settings, nullptr, QUrl(QStringLiteral("https://torbox.example")), &network);
+        QSignalSpy done(&session, &TorBoxDownloadSession::finished);
+        QSignalSpy failed(&session, &TorBoxDownloadSession::failed);
+        session.addJob(QStringLiteral("job"), magnet, dir.path());
+        QTRY_COMPARE(done.size() + failed.size(), 1);
+        QList<QNetworkRequest> cdn;
+        for (const auto& req : network.requests) {
+            if (req.url().host() == QStringLiteral("cdn.example"))
+                cdn << req;
+        }
+        QCOMPARE(cdn.size(), cdnRequests);
+        if (!cdn.isEmpty())
+            QCOMPARE(cdn.first().rawHeader("Range"), rangeAsked);
+        if (!error.isEmpty()) {
+            QCOMPARE(failed.first().at(1).toString(), error);
+            QVERIFY(!QFileInfo::exists(path));
+            // The part file stays for a later resume, holding only bytes of the real file.
+            QCOMPARE(QFileInfo(path + QStringLiteral(".sprout-part")).size(), partAfter);
+            return;
+        }
+        QFile output(path);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        QCOMPARE(output.readAll(), content);
+        QVERIFY(!QFileInfo::exists(path + QStringLiteral(".sprout-part")));
     }
     void torboxPauseAndResume()
     {

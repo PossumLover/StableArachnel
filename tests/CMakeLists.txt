@@ -5,8 +5,7 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Concurrent Network Test)
 enable_testing()
 set(core "${CMAKE_CURRENT_SOURCE_DIR}/../src/core")
-add_executable(network_tests
-    network_tests.cpp
+set(transport_test_sources
     transport_stubs.cpp
     ${core}/torrent/torrent_session.h
     ${core}/jobs/http_download_session.h
@@ -43,6 +42,7 @@ add_executable(network_tests
     ${core}/library/library_snapshot.cpp
     ${core}/library/storage_library_model.cpp
     ${core}/plugins/source_plugin_model.cpp)
+add_executable(network_tests network_tests.cpp ${transport_test_sources})
 target_include_directories(network_tests PRIVATE
     ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
     ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
@@ -53,6 +53,17 @@ if(WIN32)
     target_link_libraries(network_tests PRIVATE crypt32)
 endif()
 add_test(NAME network_tests COMMAND network_tests)
+add_executable(jobs_settings_tests jobs_settings_tests.cpp ${transport_test_sources})
+target_include_directories(jobs_settings_tests PRIVATE
+    ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
+    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_compile_definitions(jobs_settings_tests PRIVATE ARACHNEL_VERSION="test")
+target_link_libraries(jobs_settings_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
+if(WIN32)
+    target_link_libraries(jobs_settings_tests PRIVATE crypt32)
+endif()
+add_test(NAME jobs_settings_tests COMMAND jobs_settings_tests)
 
 add_executable(catalog_search_tests catalog_search_tests.cpp
     ${core}/catalog/catalog_identity.cpp ${core}/catalog/catalog_merge.cpp

@@ -67,55 +67,8 @@ JobOrchestrator::JobOrchestrator(SettingsStore* settings, JobStore* jobStore,
 void JobOrchestrator::restoreJobs()
 {
     QVector<JobEntry> jobs = m_jobStore->jobs();
-    for (auto& job : jobs) {
-        // Library moves are not resumable - mark interrupted work failed.
-        if (job.kind == JobKind::Move) {
-            if (!isJobTerminal(job.status)) {
-                job.status = QStringLiteral("failed");
-                job.detail = QCoreApplication::translate("Core", "Move interrupted");
-                job.completedAt = isoNow();
-            }
-            continue;
-        }
-        if (job.pluginDownload) {
-            // Old bug routed plugin jobs through startTorrent ("Failed to start torrent").
-            const bool falseTorrentFail = job.status == QStringLiteral("failed")
-                && job.detail.contains(QStringLiteral("Failed to start torrent"),
-                                       Qt::CaseInsensitive);
-            if (isJobTerminal(job.status) && !falseTorrentFail)
-                continue;
-            m_jobKinds.insert(job.id, job.kind);
-            // Paused stays paused across a restart: no worker runs until the user resumes it
-            // (CoreController::toggleJobPause starts one then).
-            if (isJobPaused(job.status))
-                continue;
-            // Keep plugin jobs out of torrent/HTTP restore; Core resumes them after plugins load.
-            job.status = QStringLiteral("starting");
-            job.detail = QStringLiteral("Resuming…");
-            job.completedAt.clear();
-            m_jobKinds.insert(job.id, job.kind);
-            continue;
-        }
-        if (job.httpDownload && job.status == QStringLiteral("installing")
-            && !job.artifactPath.isEmpty() && QFileInfo(job.artifactPath).isFile()) {
-            // The file finished downloading before the restart; only its installer was
-            // cut short. Fetching it again wastes the transfer, or fails once the link
-            // expires. Leave it as a finished download that Retry Install picks up.
-            job.status = QStringLiteral("completed");
-            job.progress = 100;
-            job.detail = QStringLiteral("Download complete");
-            // Without a completion time pruneFinishedJobs() treats the row as long expired.
-            job.completedAt = isoNow();
-            continue;
-        }
-        if (isJobTerminal(job.status))
-            continue;
-        if (!job.httpDownload && m_settings->torboxEnabled())
-            job.torboxDownload = true;
-        if (isJobQueued(job.status) || isJobActive(job.status))
-            job.status = QStringLiteral("starting");
-        m_jobKinds.insert(job.id, job.kind);
-    }
+    for (auto& job : jobs)
+        restoreSavedJob(job);
 
     m_jobStore->setJobs(jobs);
     m_jobs->setJobs(jobs);
@@ -132,6 +85,60 @@ void JobOrchestrator::restoreJobs()
     }
 
     pruneFinishedJobs();
+}
+
+void JobOrchestrator::restoreSavedJob(JobEntry& job)
+{
+    // Library moves are not resumable - mark interrupted work failed.
+    if (job.kind == JobKind::Move) {
+        if (!isJobTerminal(job.status)) {
+            job.status = QStringLiteral("failed");
+            job.detail = QCoreApplication::translate("Core", "Move interrupted");
+            job.completedAt = isoNow();
+        }
+        return;
+    }
+    if (job.pluginDownload) {
+        restorePluginJob(job);
+        return;
+    }
+    if (job.httpDownload && job.status == QStringLiteral("installing")
+        && !job.artifactPath.isEmpty() && QFileInfo(job.artifactPath).isFile()) {
+        // The file finished downloading before the restart; only its installer was
+        // cut short. Fetching it again wastes the transfer, or fails once the link
+        // expires. Leave it as a finished download that Retry Install picks up.
+        job.status = QStringLiteral("completed");
+        job.progress = 100;
+        job.detail = QStringLiteral("Download complete");
+        // Without a completion time pruneFinishedJobs() treats the row as long expired.
+        job.completedAt = isoNow();
+        return;
+    }
+    if (isJobTerminal(job.status))
+        return;
+    if (!job.httpDownload && m_settings->torboxEnabled())
+        job.torboxDownload = true;
+    if (isJobQueued(job.status) || isJobActive(job.status))
+        job.status = QStringLiteral("starting");
+    m_jobKinds.insert(job.id, job.kind);
+}
+
+void JobOrchestrator::restorePluginJob(JobEntry& job)
+{
+    // Old bug routed plugin jobs through startTorrent ("Failed to start torrent").
+    const bool falseTorrentFail = job.status == QStringLiteral("failed")
+        && job.detail.contains(QStringLiteral("Failed to start torrent"), Qt::CaseInsensitive);
+    if (isJobTerminal(job.status) && !falseTorrentFail)
+        return;
+    m_jobKinds.insert(job.id, job.kind);
+    // Paused stays paused across a restart: no worker runs until the user resumes it
+    // (CoreController::toggleJobPause starts one then).
+    if (isJobPaused(job.status))
+        return;
+    // Keep plugin jobs out of torrent/HTTP restore; Core resumes them after plugins load.
+    job.status = QStringLiteral("starting");
+    job.detail = QStringLiteral("Resuming…");
+    job.completedAt.clear();
 }
 
 void JobOrchestrator::flushPersistence()

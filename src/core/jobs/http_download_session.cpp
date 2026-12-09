@@ -37,6 +37,66 @@ QString sanitizeFileName(QString name)
     return name.trimmed();
 }
 
+// The server's name for the download, else the link's, made safe as a file name.
+QString downloadFileName(const QNetworkReply* reply)
+{
+    QString name = filenameFromContentDisposition(
+        reply->header(QNetworkRequest::ContentDispositionHeader).toString());
+    if (name.isEmpty())
+        name = QFileInfo(reply->url().path()).fileName();
+    name = sanitizeFileName(name);
+    if (name.isEmpty() || name == QLatin1String(".") || name == QLatin1String(".."))
+        return QStringLiteral("download.bin");
+    return name;
+}
+
+QNetworkRequest downloadRequest(const QUrl& source, const QString& referer)
+{
+    QNetworkRequest request(source);
+    request.setTransferTimeout(60000);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Arachnel/0.1"));
+    if (!referer.isEmpty())
+        request.setRawHeader("Referer", referer.toUtf8());
+    return request;
+}
+
+// Streams one reply into a QSaveFile, so an existing file is only replaced by a complete download.
+struct DownloadOutput {
+    QSaveFile file;
+    QString error;
+
+    void drain(QNetworkReply* reply, const QString& saveDirectory)
+    {
+        if (!error.isEmpty() || reply->error() != QNetworkReply::NoError)
+            return;
+        if (!file.isOpen()) {
+            file.setFileName(QDir(saveDirectory).absoluteFilePath(downloadFileName(reply)));
+            if (!file.open(QIODevice::WriteOnly)) {
+                error = file.errorString();
+                return;
+            }
+        }
+        while (reply->bytesAvailable() > 0) {
+            const QByteArray bytes = reply->read(256 * 1024);
+            if (bytes.isEmpty() || file.write(bytes) != bytes.size()) {
+                error = bytes.isEmpty() ? reply->errorString() : file.errorString();
+                break;
+            }
+        }
+    }
+
+    // The error that ends this download, or empty when it was saved.
+    QString finish(const QNetworkReply* reply)
+    {
+        if (error.isEmpty() && reply->error() != QNetworkReply::NoError)
+            error = reply->errorString();
+        if (error.isEmpty() && !file.commit())
+            error = file.errorString();
+        return error;
+    }
+};
+
 } // namespace
 
 HttpDownloadSession::HttpDownloadSession(QObject* parent)
@@ -71,27 +131,16 @@ void HttpDownloadSession::shutdown()
 bool HttpDownloadSession::addJob(const QString& jobId, const QString& url, const QString& referer,
                                  const QString& saveDirectory)
 {
-    if (!m_impl)
+    if (!m_impl || jobId.isEmpty() || url.isEmpty() || saveDirectory.isEmpty()
+        || m_impl->replies.contains(jobId))
         return false;
-    if (jobId.isEmpty() || url.isEmpty() || saveDirectory.isEmpty())
-        return false;
-    if (m_impl->replies.contains(jobId))
-        return false;
-
     if (!QDir().mkpath(saveDirectory))
         return false;
-
     const QUrl source(url);
     if (source.scheme() != QStringLiteral("http") && source.scheme() != QStringLiteral("https"))
         return false;
-    QNetworkRequest request(source);
-    request.setTransferTimeout(60000);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Arachnel/0.1"));
-    if (!referer.isEmpty())
-        request.setRawHeader("Referer", referer.toUtf8());
 
-    QNetworkReply* reply = m_impl->network.get(request);
+    QNetworkReply* reply = m_impl->network.get(downloadRequest(source, referer));
     reply->setReadBufferSize(1024 * 1024);
     m_impl->replies.insert(jobId, reply);
 
@@ -101,53 +150,20 @@ bool HttpDownloadSession::addJob(const QString& jobId, const QString& url, const
                     total > 0 ? static_cast<int>((received * 100) / total) : 0;
                 emit httpProgress(jobId, progress, received, total);
             });
-
-    struct Output {
-        QSaveFile file;
-        QString error;
-    };
-    auto out = std::make_shared<Output>();
-    auto drain = [reply, out, saveDirectory] {
-        if (!out->error.isEmpty() || reply->error() != QNetworkReply::NoError)
-            return;
-        if (!out->file.isOpen()) {
-            QString name = filenameFromContentDisposition(
-                reply->header(QNetworkRequest::ContentDispositionHeader).toString());
-            if (name.isEmpty()) name = QFileInfo(reply->url().path()).fileName();
-            name = sanitizeFileName(name);
-            if (name.isEmpty() || name == "." || name == "..") name = QStringLiteral("download.bin");
-            out->file.setFileName(QDir(saveDirectory).absoluteFilePath(name));
-            if (!out->file.open(QIODevice::WriteOnly)) {
-                out->error = out->file.errorString();
-                return;
-            }
-        }
-        while (reply->bytesAvailable() > 0) {
-            const QByteArray bytes = reply->read(256 * 1024);
-            if (bytes.isEmpty() || out->file.write(bytes) != bytes.size()) {
-                out->error = bytes.isEmpty() ? reply->errorString() : out->file.errorString();
-                break;
-            }
-        }
-    };
-    connect(reply, &QNetworkReply::readyRead, this, [drain, reply, out] {
-        drain();
+    auto out = std::make_shared<DownloadOutput>();
+    connect(reply, &QNetworkReply::readyRead, this, [reply, out, saveDirectory] {
+        out->drain(reply, saveDirectory);
         if (!out->error.isEmpty()) reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, jobId, reply, out, drain] {
+    connect(reply, &QNetworkReply::finished, this, [this, jobId, reply, out, saveDirectory] {
         m_impl->replies.remove(jobId);
-        drain();
+        out->drain(reply, saveDirectory);
         reply->deleteLater();
-        if (out->error.isEmpty() && reply->error() != QNetworkReply::NoError)
-            out->error = reply->errorString();
-        if (out->error.isEmpty() && !out->file.commit())
-            out->error = out->file.errorString();
-        if (!out->error.isEmpty())
-            emit httpFailed(jobId, out->error);
+        if (const QString error = out->finish(reply); !error.isEmpty())
+            emit httpFailed(jobId, error);
         else
             emit httpFinished(jobId, out->file.fileName());
     });
-
     return true;
 }
 
