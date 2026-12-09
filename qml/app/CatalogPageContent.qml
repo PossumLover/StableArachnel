@@ -119,20 +119,6 @@ Item {
             page.openGame(pick.entryId)
     }
 
-    readonly property bool discoveryShelvesEmpty:
-        CatalogFacade.catalogDiscovery.onFireShelf.count === 0
-        && CatalogFacade.catalogDiscovery.friendsShelf.count === 0
-        && CatalogFacade.catalogDiscovery.newShelf.count === 0
-    readonly property bool discoveryShowSkeleton: CatalogFacade.catalogDiscovery.loading
-                                                  || (CatalogFacade.catalogLoading && discoveryShelvesEmpty)
-    readonly property bool discoveryNoFeed: !CatalogFacade.catalogDiscovery.feedLoaded
-                                            && !CatalogFacade.catalogDiscovery.loading
-                                            && !CatalogFacade.catalogLoading
-    readonly property bool discoveryEmptyShelves: CatalogFacade.catalogDiscovery.feedLoaded
-                                                  && discoveryShelvesEmpty
-                                                  && !CatalogFacade.catalogDiscovery.loading
-                                                  && !CatalogFacade.catalogLoading
-
     readonly property bool docked: width >= 920
     CatalogGenreNavigation { id: genreNavigation }
 
