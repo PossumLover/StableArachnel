@@ -6,7 +6,11 @@
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <atomic>
+#include <libtorrent/create_torrent.hpp>
 #include <libtorrent/extensions.hpp>
+#include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/torrent_info.hpp>
+#include <QSignalSpy>
 #include "torrent_metadata_fetcher.h"
 #include "torrent_session.h"
 #include "../src/core/torrent/torrent_session_internal.h"
@@ -29,8 +33,76 @@ struct SlowExtension : lt::plugin {
     std::shared_ptr<ShutdownLatch> latch;
 };
 
+
+// A seed on 127.0.0.1 for one generated file, and a TorrentSession that only talks to it.
+struct LocalSeed {
+    QTemporaryDir seedDir;
+    QByteArray content;
+    std::shared_ptr<lt::torrent_info> info;
+    std::unique_ptr<lt::session> session;
+
+    static lt::settings_pack localSettings()
+    {
+        lt::settings_pack settings;
+        settings.set_bool(lt::settings_pack::enable_dht, false);
+        settings.set_bool(lt::settings_pack::enable_lsd, false);
+        settings.set_bool(lt::settings_pack::enable_upnp, false);
+        settings.set_bool(lt::settings_pack::enable_natpmp, false);
+        settings.set_bool(lt::settings_pack::allow_multiple_connections_per_ip, true);
+        settings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
+        settings.set_int(lt::settings_pack::alert_mask, lt::alert_category::all);
+        // Test pacing only: reconnect to the seed at once after a resume (default 60 s).
+        settings.set_int(lt::settings_pack::min_reconnect_time, 1);
+        settings.set_int(lt::settings_pack::stop_tracker_timeout, 1);
+        return settings;
+    }
+
+    bool start()
+    {
+        content.resize(300 * 1024);
+        for (qsizetype i = 0; i < content.size(); ++i)
+            content[i] = static_cast<char>((i * 7 + i / 1024) & 0xff);
+        if (!QDir(seedDir.path()).mkpath(QStringLiteral("Game")))
+            return false;
+        QFile file(seedDir.filePath(QStringLiteral("Game/data.bin")));
+        if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size())
+            return false;
+        file.close();
+        lt::file_storage fs;
+        lt::add_files(fs, seedDir.filePath(QStringLiteral("Game")).toStdString());
+        lt::create_torrent torrent(fs, 16 * 1024);
+        lt::set_piece_hashes(torrent, seedDir.path().toStdString());
+        std::vector<char> encoded;
+        lt::bencode(std::back_inserter(encoded), torrent.generate());
+        info = std::make_shared<lt::torrent_info>(encoded.data(), static_cast<int>(encoded.size()));
+        session = std::make_unique<lt::session>(lt::session_params{localSettings()});
+        lt::add_torrent_params params;
+        params.ti = info;
+        params.save_path = seedDir.path().toStdString();
+        const lt::torrent_handle handle = session->add_torrent(params);
+        // Only serve once the file is checked: a peer that connects earlier is turned away.
+        QElapsedTimer waited;
+        waited.start();
+        while (handle.status().state != lt::torrent_status::seeding && waited.elapsed() < 10000)
+            QTest::qWait(20);
+        return handle.status().state == lt::torrent_status::seeding;
+    }
+    QString magnet() const
+    {
+        return QString::fromStdString(lt::make_magnet_uri(*info))
+            + QStringLiteral("&x.pe=127.0.0.1:%1").arg(session->listen_port());
+    }
+};
+
 class TorrentSessionTests : public QObject {
     Q_OBJECT
+
+    // The engine winds down on the thread pool. With the public trackers Sprout adds, that
+    // waits on their name lookups (about 10 s), so tests that download wait for it here
+    // rather than in cleanupTestCase's short budget.
+    static void waitForEngineShutdown() {
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(60000));
+    }
 private slots:
     void initTestCase() {
         QStandardPaths::setTestModeEnabled(true);
@@ -145,6 +217,53 @@ private slots:
     }
     void cleanupTestCase() {
         QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+    }
+    void downloadsFromLocalSeedAndFinishes() {
+        LocalSeed seed;
+        QVERIFY(seed.start());
+        QTemporaryDir downloads;
+        TorrentSession session;
+        session.m_impl = std::make_unique<TorrentSession::Impl>(LocalSeed::localSettings());
+        QSignalSpy progress(&session, &TorrentSession::torrentProgress);
+        QSignalSpy finished(&session, &TorrentSession::torrentFinished);
+        QSignalSpy failed(&session, &TorrentSession::torrentFailed);
+        QVERIFY(session.addJob(QStringLiteral("job"), seed.magnet(), downloads.path()));
+        QTRY_VERIFY_WITH_TIMEOUT(finished.size() == 1 || failed.size() > 0, 60000);
+        QCOMPARE(failed.size(), 0);
+        QCOMPARE(finished.first().at(0).toString(), QStringLiteral("job"));
+        QCOMPARE(finished.first().at(1).toString(), downloads.path());
+        QFile file(downloads.filePath(QStringLiteral("Game/data.bin")));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), seed.content);
+        // Progress is polled, so a fast download may finish before any report; reports that
+        // do arrive are only sent when something changed.
+        for (int i = 1; i < progress.size(); ++i)
+            QVERIFY(progress.at(i) != progress.at(i - 1));
+        // The job is forgotten once finished: no resume file, nothing left to report.
+        QVERIFY(!QFile::exists(TorrentSession::resumeDirectory() + QStringLiteral("/job.resume")));
+        QVERIFY(!session.m_impl->handles.contains(QStringLiteral("job")));
+        session.shutdown();
+        waitForEngineShutdown();
+    }
+    void pausedDownloadReportsPausedAndResumes() {
+        LocalSeed seed;
+        QVERIFY(seed.start());
+        QTemporaryDir downloads;
+        TorrentSession session;
+        session.m_impl = std::make_unique<TorrentSession::Impl>(LocalSeed::localSettings());
+        QSignalSpy progress(&session, &TorrentSession::torrentProgress);
+        QSignalSpy finished(&session, &TorrentSession::torrentFinished);
+        QVERIFY(session.addJob(QStringLiteral("job"), seed.magnet(), downloads.path()));
+        session.setPaused(QStringLiteral("job"), true);
+        QVERIFY(session.isPaused(QStringLiteral("job")));
+        QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty() && progress.last().at(6).toString() == QStringLiteral("paused"), 10000);
+        QCOMPARE(progress.last().at(4).toInt(), 0); // no download rate while paused
+        QTest::qWait(1500);
+        QCOMPARE(finished.size(), 0);
+        session.setPaused(QStringLiteral("job"), false);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 60000);
+        session.shutdown();
+        waitForEngineShutdown();
     }
 };
 } // namespace arachnel::core
