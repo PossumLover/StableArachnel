@@ -49,65 +49,21 @@ QString CoreController::answerCliInstall(const QString& payload)
         }
         return offers;
     };
-    // The details page asks for DLC once ensureCatalogAddons() reports the list ready.
     hooks.addons = [this](const QString& id) -> std::optional<QVector<cli_install::Addon>> {
-        if (!ensureCatalogAddons(id))
+        const std::optional<QVector<CatalogComponent>> ready = selectableAddonsWhenReady(id);
+        if (!ready)
             return std::nullopt;
-        std::optional<CatalogEntry> entry;
-        {
-            QReadLocker locker(&m_catalogCacheLock);
-            if (const CatalogEntry* cached = findCatalogEntry(id))
-                entry = *cached;
-        }
-        // Offers from another source are not in the merged cache; their DLC rides on the offer.
-        if (!entry)
-            entry = resolveCatalogEntry(id);
         QVector<cli_install::Addon> addons;
-        if (entry) {
-            for (const CatalogComponent& addon : selectableCatalogAddons(*entry))
-                addons.append({addon.id, addon.title});
-        }
+        for (const CatalogComponent& addon : *ready)
+            addons.append({addon.id, addon.title});
         return addons;
     };
     hooks.installedDlc = [this](const QString& id) {
         const LibraryGame* game = m_libraryStore.gameById(id);
         return game ? installedAddonIds(*game) : QStringList();
     };
-    // Adding DLC to an installed game. A plugin that owns its downloads gets the DLC with
-    // an update carrying what is installed plus the new ids, as startOwnedUpdate() does;
-    // other sources download each DLC on its own, as installCatalogAddon() does.
     hooks.addDlc = [this](const QString& id, const QStringList& dlcIds) {
-        const LibraryGame* game = m_libraryStore.gameById(id);
-        const std::optional<CatalogEntry> entry = resolveCatalogEntry(id);
-        if (!game || !entry) {
-            showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(id));
-            return QString();
-        }
-        if (m_pluginHost && m_pluginHost->pluginOwnsDownload(entry->sourceId)) {
-            QVariantList addonIds;
-            for (const QString& have : installedAddonIds(*game))
-                addonIds.append(have);
-            for (const QString& add : dlcIds) {
-                if (!addonIds.contains(add))
-                    addonIds.append(add);
-            }
-            const QString libraryId =
-                game->libraryId.isEmpty() ? m_settings.defaultLibraryId() : game->libraryId;
-            return installResolvedCatalogEntry(*entry, libraryId, addonIds,
-                                               QStringLiteral("update"));
-        }
-        QString lastJob;
-        for (const QString& add : dlcIds) {
-            const CatalogComponent* addon = findCatalogAddon(*entry, add);
-            if (!addon)
-                continue;
-            const QString job = m_jobOrchestrator->startAddonDownload(*entry, *addon);
-            if (!job.isEmpty())
-                lastJob = job;
-        }
-        if (lastJob.isEmpty())
-            showNotice(QCoreApplication::translate("Core", "Could not start add-on download"));
-        return lastJob;
+        return addDlcToInstalledGame(id, dlcIds);
     };
     hooks.blockingChoice = [this]() {
         if (!protonReady())
@@ -139,6 +95,61 @@ QString CoreController::answerCliInstall(const QString& payload)
                       .arg(result.value(QStringLiteral("status")).toString(),
                            result.value(QStringLiteral("message")).toString()));
     return QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+}
+
+// The details page asks for DLC once ensureCatalogAddons() reports the list ready.
+std::optional<QVector<CatalogComponent>> CoreController::selectableAddonsWhenReady(
+    const QString& entryId)
+{
+    if (!ensureCatalogAddons(entryId))
+        return std::nullopt;
+    std::optional<CatalogEntry> entry;
+    {
+        QReadLocker locker(&m_catalogCacheLock);
+        if (const CatalogEntry* cached = findCatalogEntry(entryId))
+            entry = *cached;
+    }
+    // Offers from another source are not in the merged cache; their DLC rides on the offer.
+    if (!entry)
+        entry = resolveCatalogEntry(entryId);
+    return entry ? selectableCatalogAddons(*entry) : QVector<CatalogComponent>();
+}
+
+// A plugin that owns its downloads gets the DLC with an update carrying what is installed
+// plus the new ids, as startOwnedUpdate() does; other sources download each DLC on its
+// own, as installCatalogAddon() does.
+QString CoreController::addDlcToInstalledGame(const QString& entryId, const QStringList& dlcIds)
+{
+    const LibraryGame* game = m_libraryStore.gameById(entryId);
+    const std::optional<CatalogEntry> entry = resolveCatalogEntry(entryId);
+    if (!game || !entry) {
+        showNotice(QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(entryId));
+        return QString();
+    }
+    if (m_pluginHost && m_pluginHost->pluginOwnsDownload(entry->sourceId)) {
+        QVariantList addonIds;
+        for (const QString& have : installedAddonIds(*game))
+            addonIds.append(have);
+        for (const QString& add : dlcIds) {
+            if (!addonIds.contains(add))
+                addonIds.append(add);
+        }
+        const QString libraryId =
+            game->libraryId.isEmpty() ? m_settings.defaultLibraryId() : game->libraryId;
+        return installResolvedCatalogEntry(*entry, libraryId, addonIds, QStringLiteral("update"));
+    }
+    QString lastJob;
+    for (const QString& add : dlcIds) {
+        const CatalogComponent* addon = findCatalogAddon(*entry, add);
+        if (!addon)
+            continue;
+        const QString job = m_jobOrchestrator->startAddonDownload(*entry, *addon);
+        if (!job.isEmpty())
+            lastJob = job;
+    }
+    if (lastJob.isEmpty())
+        showNotice(QCoreApplication::translate("Core", "Could not start add-on download"));
+    return lastJob;
 }
 
 } // namespace arachnel::core

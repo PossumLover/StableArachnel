@@ -100,6 +100,10 @@
     void startOwnedUpdate(const QString& entryId, const QString& libraryId);
     /** DLC the install carries (library row plus the steamidra marker). */
     static QStringList installedAddonIds(const LibraryGame& game);
+    /** The DLC a player can pick for a game, or nullopt while its DLC list is still loading. */
+    std::optional<QVector<CatalogComponent>> selectableAddonsWhenReady(const QString& entryId);
+    /** Starts downloading DLC for an installed game; returns the job id, empty on failure. */
+    QString addDlcToInstalledGame(const QString& entryId, const QStringList& dlcIds);
     /** DLC an owns_download install, update or resumed update should carry. */
     static QStringList ownedDownloadAddonIds(const CatalogEntry& entry, const LibraryGame* existing,
                                              const QStringList& requested, bool isUpdate);

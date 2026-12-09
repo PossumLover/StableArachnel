@@ -113,9 +113,10 @@ void launchFromCli(const QString& gameId)
     arachnel::core::CoreController::instance().launchGame(gameId);
 }
 
-/** One line for whoever ran `--install`; a Windows GUI build first finds its console. */
-void printCliLine(const QByteArray& line)
+/** One JSON line for whoever ran `--install`/`--launch`; a Windows GUI build first finds its console. */
+void printCliAnswer(const QJsonObject& answer)
 {
+    const QByteArray line = QJsonDocument(answer).toJson(QJsonDocument::Compact);
 #if defined(Q_OS_WIN)
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
     if ((out == nullptr || out == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -143,8 +144,53 @@ int runCliInstall(const arachnel::core::cli_install::Request& request,
         result = cli::run(request, {});
     else
         result = cli::interpretReply(guard.requestFromPrimary(cli::encodePayload(request), 30000));
-    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    printCliAnswer(result);
     return cli::exitCode(result);
+}
+
+/**
+ * Another copy is already running: hand it the `--launch` request or the deep link. Returns
+ * this process's exit code, or nullopt when the other copy was closing and this one should
+ * start in its place.
+ */
+std::optional<int> handOffToPrimary(arachnel::SingleInstanceGuard& guard,
+                                    const std::optional<arachnel::core::cli_launch::Request>& cliLaunch,
+                                    const QString& launchLink)
+{
+    namespace cli_launch = arachnel::core::cli_launch;
+    if (!cliLaunch) {
+        const bool handedOff = guard.forwardToPrimary(launchLink);
+        // The running copy is closing (it waits up to 5 s for plugin work, then saves).
+        // Start once it is gone rather than leave the user with no window.
+        if (handedOff || !guard.waitToBecomePrimary(30000))
+            return 0;
+        return std::nullopt;
+    }
+    const std::optional<QString> reply =
+        guard.requestFromPrimary(cli_launch::encodePayload(*cliLaunch), 30000);
+    const bool closing = reply && reply->trimmed() == QStringLiteral("quitting");
+    if (reply && !closing) {
+        const QJsonObject result = cli_launch::interpretReply(reply);
+        printCliAnswer(result);
+        return cli_launch::exitCode(result);
+    }
+    if (guard.waitToBecomePrimary(30000))
+        return std::nullopt;
+    const QJsonObject result = cli_launch::interpretReply(std::nullopt);
+    printCliAnswer(result);
+    return cli_launch::exitCode(result);
+}
+
+/** `--update <gameId>` / `--verify <gameId>`: run `action` once a cold start has settled. */
+void scheduleColdStartCommand(const QStringList& args, const QString& flag,
+                              void (arachnel::core::CoreController::*action)(const QString&))
+{
+    const int at = args.indexOf(flag);
+    if (at < 0 || at + 1 >= args.size())
+        return;
+    QTimer::singleShot(12000, [entryId = args.at(at + 1), action]() {
+        (arachnel::core::CoreController::instance().*action)(entryId);
+    });
 }
 
 #if defined(Q_OS_UNIX)
@@ -257,32 +303,14 @@ int main(int argc, char* argv[])
             cli_launch::parseArguments(app.arguments());
         if (cliLaunch && cliLaunch->query.isEmpty()) {
             const QJsonObject usage = cli_launch::run(*cliLaunch, {});
-            printCliLine(QJsonDocument(usage).toJson(QJsonDocument::Compact));
+            printCliAnswer(usage);
             return cli_launch::exitCode(usage);
         }
 
         if (!singleInstance->tryBecomePrimary()) {
-            if (cliLaunch) {
-                const std::optional<QString> reply = singleInstance->requestFromPrimary(
-                    cli_launch::encodePayload(*cliLaunch), 30000);
-                if (reply && reply->trimmed() != QStringLiteral("quitting")) {
-                    const QJsonObject result = cli_launch::interpretReply(reply);
-                    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
-                    return cli_launch::exitCode(result);
-                }
-                // The running copy is closing: start once it is gone, below.
-                if (!singleInstance->waitToBecomePrimary(30000)) {
-                    const QJsonObject result = cli_launch::interpretReply(std::nullopt);
-                    printCliLine(QJsonDocument(result).toJson(QJsonDocument::Compact));
-                    return cli_launch::exitCode(result);
-                }
-            } else {
-                const bool handedOff = singleInstance->forwardToPrimary(launchLink);
-                // The running copy is closing (it waits up to 5 s for plugin work, then
-                // saves). Start once it is gone rather than leave the user with no window.
-                if (handedOff || !singleInstance->waitToBecomePrimary(30000))
-                    return 0;
-            }
+            if (const std::optional<int> exitNow =
+                    handOffToPrimary(*singleInstance, cliLaunch, launchLink))
+                return *exitNow;
         }
         singleInstance->setShuttingDownCheck([]() {
             return arachnel::core::CoreController::instance().quitRequested();
@@ -308,8 +336,7 @@ int main(int argc, char* argv[])
         if (cliLaunch) {
             // Started cold with --launch: say so, then give the library and plugins time
             // to load. This process goes on as Sprout itself.
-            printCliLine(QJsonDocument(cli_launch::startingAnswer(cliLaunch->query))
-                             .toJson(QJsonDocument::Compact));
+            printCliAnswer(cli_launch::startingAnswer(cliLaunch->query));
             // Same decisions as a running copy; nobody reads this answer, so it goes to the log.
             QTimer::singleShot(8000, &app, [payload = cli_launch::encodePayload(*cliLaunch)]() {
                 arachnel::core::CoreController::instance().answerCliLaunch(payload);
@@ -333,20 +360,13 @@ int main(int argc, char* argv[])
                              arachnel::configureWindowFrame(qobject_cast<QWindow*>(object));
                          });
 
-        if (!crashDialogMode) {
-            if (auto* guiApp = qobject_cast<QGuiApplication*>(&app))
-                guiApp->setQuitOnLastWindowClosed(true);
-            QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
-                arachnel::markApplicationShuttingDown();
-            });
-        } else {
+        if (crashDialogMode)
             arachnel::core::CoreController::setCrashReporterMode(true);
-            if (auto* guiApp = qobject_cast<QGuiApplication*>(&app))
-                guiApp->setQuitOnLastWindowClosed(true);
-            QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
-                arachnel::markApplicationShuttingDown();
-            });
-        }
+        if (auto* guiApp = qobject_cast<QGuiApplication*>(&app))
+            guiApp->setQuitOnLastWindowClosed(true);
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, []() {
+            arachnel::markApplicationShuttingDown();
+        });
 
         if (crashDialogMode)
             engine.loadFromModule(QStringLiteral("arachnel"), QStringLiteral("CrashReportWindow"));
@@ -380,23 +400,13 @@ int main(int argc, char* argv[])
             }
             applyTranslations(engine, app);
             QTimer::singleShot(0, &app, []() { arachnel::startHangWatchdog(); });
+            // `--verify` is the game page's "Verify files", for scripted testing of the
+            // download plugin.
             const QStringList args = app.arguments();
-            const int updateAt = args.indexOf(QStringLiteral("--update"));
-            if (updateAt >= 0 && updateAt + 1 < args.size()) {
-                const QString entryId = args.at(updateAt + 1);
-                QTimer::singleShot(12000, [entryId]() {
-                    arachnel::core::CoreController::instance().updateCatalogEntry(entryId);
-                });
-            }
-            // `--verify <gameId>`: same as the game page's "Verify files", for scripted
-            // testing of the download plugin (cold start only, like --update).
-            const int verifyAt = args.indexOf(QStringLiteral("--verify"));
-            if (verifyAt >= 0 && verifyAt + 1 < args.size()) {
-                const QString entryId = args.at(verifyAt + 1);
-                QTimer::singleShot(12000, [entryId]() {
-                    arachnel::core::CoreController::instance().verifyGameFiles(entryId);
-                });
-            }
+            scheduleColdStartCommand(args, QStringLiteral("--update"),
+                                     &arachnel::core::CoreController::updateCatalogEntry);
+            scheduleColdStartCommand(args, QStringLiteral("--verify"),
+                                     &arachnel::core::CoreController::verifyGameFiles);
         }
 
         exitCode = app.exec();
