@@ -6,12 +6,18 @@
 #include "version_compare.h"
 #include <QtConcurrent>
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QtTest>
 #include <filesystem>
+#ifdef Q_OS_LINUX
+#include <sys/stat.h>
+#endif
 #ifdef Q_OS_WIN
 #include "process_launcher.h"
 #include "process_tracker.h"
@@ -200,6 +206,191 @@ private slots:
         QVERIFY(movePathRecursive(src, dst, nullptr, {}, &warning));
         QVERIFY(!warning.isEmpty());
         QCOMPARE(contents(dst + "/save"), "progress");
+    }
+#endif
+
+    void moveRefusesBadSourceOrTarget()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto src = temp.filePath("game");
+        QVERIFY(QDir().mkpath(src));
+        QVERIFY(writeFile(src + "/save", "progress"));
+        QString error;
+        QVERIFY(!movePathRecursive(src, src + "/nested/game", &error));
+        QCOMPARE(error, QString("Destination is inside the source folder"));
+        QCOMPARE(contents(src + "/save"), "progress");
+        // ODD: the refused destination's parent folder is still created inside the source.
+        QVERIFY(QFileInfo(src + "/nested").isDir());
+        QVERIFY(!movePathRecursive(temp.filePath("absent"), temp.filePath("moved"), &error));
+        QCOMPARE(error, "Missing source or destination already exists: " + temp.filePath("moved"));
+        QVERIFY(!movePathRecursive(src, {}, &error));
+    }
+
+    void moveRenamesOnSameVolume()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto src = temp.filePath("game"), dst = temp.filePath("library/game");
+        QVERIFY(QDir().mkpath(src + "/sub"));
+        QVERIFY(writeFile(src + "/sub/file", "x"));
+        int progressCalls = 0;
+        QString error, warning;
+        QVERIFY(movePathRecursive(src, dst, &error, [&](qint64, qint64) { ++progressCalls; }, &warning));
+        QVERIFY(!QFileInfo::exists(src));
+        QCOMPARE(contents(dst + "/sub/file"), "x");
+        QCOMPARE(progressCalls, 0);
+        QVERIFY(warning.isEmpty());
+    }
+
+    void healUnityScriptingAssemblies_data()
+    {
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<bool>("win64");
+        QTest::addColumn<QStringList>("names");
+        const QByteArray posix = R"({"names":["Facepunch.Steamworks.Posix.dll","A.dll"],"types":[1,2]})";
+        QTest::newRow("empty") << QByteArray("  ") << true << QStringList{};
+        QTest::newRow("posix without win64 dll") << posix << false << QStringList{};
+        QTest::newRow("posix swapped for win64") << posix << true
+            << QStringList{"Facepunch.Steamworks.Win64.dll", "A.dll"};
+        QTest::newRow("trailing bytes trimmed") << QByteArray(R"({"names":["A.dll"],"types":[1]}{"x":1})") << false
+            << QStringList{"A.dll"};
+        QTest::newRow("not json") << QByteArray("not json") << true << QStringList{};
+        QTest::newRow("names and types differ") << QByteArray(R"({"names":["Facepunch.Steamworks.Posix.dll"],"types":[]})")
+            << true << QStringList{};
+        QTest::newRow("nothing to swap") << QByteArray(R"({"names":["A.dll"],"types":[1]})") << true << QStringList{};
+    }
+
+    void healUnityScriptingAssemblies()
+    {
+        QFETCH(QByteArray, json);
+        QFETCH(bool, win64);
+        QFETCH(QStringList, names);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString managed = temp.filePath("Game_Data/Managed");
+        QVERIFY(QDir().mkpath(managed));
+        const QString file = managed + "/ScriptingAssemblies.json";
+        QVERIFY(writeFile(file, json));
+        if (win64)
+            QVERIFY(writeFile(managed + "/Facepunch.Steamworks.Win64.dll", "MZ"));
+        QCOMPARE(arachnel::core::healUnityScriptingAssemblies(temp.path()), names.isEmpty() ? 0 : 1);
+        if (names.isEmpty()) {
+            QCOMPARE(contents(file), json);
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(contents(file)).object();
+        QCOMPARE(root.value("names").toVariant().toStringList(), names);
+        QCOMPARE(root.value("types").toArray().size(), names.size());
+        QVERIFY(!contents(file).contains('\n'));
+    }
+
+#ifdef Q_OS_WIN
+    void moveCopiesWhenRenameIsBlocked()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto src = temp.filePath("game"), dst = temp.filePath("library/game");
+        QVERIFY(QDir().mkpath(src + "/sub"));
+        const QByteArray data(1000, 'd');
+        QVERIFY(writeFile(src + "/data.bin", data));
+        QVERIFY(writeFile(src + "/sub/readme", "hi"));
+        QFile held(src + "/data.bin");
+        QVERIFY(held.open(QIODevice::ReadOnly)); // an open file blocks renaming its folder
+        qint64 lastCopied = 0, lastTotal = 0;
+        QString error, warning;
+        const bool moved = movePathRecursive(src, dst, &error, [&](qint64 copied, qint64 total) {
+            lastCopied = copied;
+            lastTotal = total;
+        }, &warning);
+        held.close();
+        QVERIFY2(moved, qPrintable(error));
+        QCOMPARE(contents(dst + "/data.bin"), data);
+        QCOMPARE(contents(dst + "/sub/readme"), "hi");
+        QCOMPARE(lastTotal, 1002);
+        QCOMPARE(lastCopied, lastTotal);
+        QVERIFY(warning.startsWith("Game moved, but some files remain in "));
+        QCOMPARE(QDir(temp.filePath("library")).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{"game"});
+    }
+#endif
+
+#ifdef Q_OS_LINUX
+    void moveAbortsWhenSourceChanges()
+    {
+        QTemporaryDir source, dest(QStringLiteral("/dev/shm/sprout-test-XXXXXX"));
+        if (!dest.isValid()) QSKIP("No writable /dev/shm");
+        QVERIFY(source.isValid());
+        const auto src = source.filePath("game"), dst = dest.filePath("game");
+        QVERIFY(QDir().mkpath(src));
+        QVERIFY(writeFile(src + "/a", "first"));
+        QVERIFY(writeFile(src + "/b", "second"));
+        bool touched = false;
+        QString error;
+        QVERIFY(!movePathRecursive(src, dst, &error, [&](qint64, qint64) {
+            if (!touched)
+                touched = writeFile(src + "/new-save", "x");
+        }));
+        QVERIFY(touched);
+        QCOMPARE(error, "Game files changed while moving: " + src);
+        QVERIFY(!QFileInfo::exists(dst));
+        QCOMPARE(contents(src + "/a"), "first");
+        QCOMPARE(QDir(dest.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{});
+    }
+
+    void moveRefusesUnsupportedFiles()
+    {
+        QTemporaryDir source, dest(QStringLiteral("/dev/shm/sprout-test-XXXXXX"));
+        if (!dest.isValid()) QSKIP("No writable /dev/shm");
+        QVERIFY(source.isValid());
+        const auto src = source.filePath("game"), dst = dest.filePath("game");
+        QVERIFY(QDir().mkpath(src));
+        QCOMPARE(::mkfifo(QFile::encodeName(src + "/pipe").constData(), 0600), 0);
+        QString error;
+        QVERIFY(!movePathRecursive(src, dst, &error));
+        QCOMPARE(error, "Unsupported file in " + src);
+        QVERIFY(!QFileInfo::exists(dst));
+        QVERIFY(QFileInfo::exists(src + "/pipe"));
+    }
+
+    void healLayoutSplitsBackslashNames()
+    {
+        namespace fs = std::filesystem;
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString root = temp.path();
+        QVERIFY(writeFile(root + "/Data\\Managed\\a.dll", "new"));
+        QVERIFY(QDir().mkpath(root + "/Dir\\Sub"));
+        QVERIFY(writeFile(root + "/Dir\\Sub/f", "inside"));
+        QVERIFY(writeFile(root + "/..\\escape", "x"));
+        QVERIFY(QDir().mkpath(root + "/Old") && QDir().mkpath(root + "/Keep"));
+        QVERIFY(writeFile(root + "/Old/b.txt", "stale"));
+        QVERIFY(writeFile(root + "/Old\\b.txt", "fresh"));
+        QVERIFY(writeFile(root + "/Keep/c.txt", "kept"));
+        QVERIFY(writeFile(root + "/Keep\\c.txt", "older"));
+        const auto now = fs::file_time_type::clock::now();
+        fs::last_write_time(QFile::encodeName(root + "/Old/b.txt").toStdString(), now - std::chrono::hours(2));
+        fs::last_write_time(QFile::encodeName(root + "/Old\\b.txt").toStdString(), now - std::chrono::hours(1));
+        fs::last_write_time(QFile::encodeName(root + "/Keep\\c.txt").toStdString(), now - std::chrono::hours(2));
+        QVERIFY(writeFile(root + "/.arachnel-steamidra", R"({"launch":{"path":"Bin\\Game.exe"},"v":1})"));
+
+        QCOMPARE(healWindowsInstallLayout(root), 3);
+        QCOMPARE(contents(root + "/Data/Managed/a.dll"), "new");
+        QCOMPARE(contents(root + "/Dir/Sub/f"), "inside");
+        QCOMPARE(contents(root + "/Old/b.txt"), "fresh");
+        QVERIFY(!QFileInfo::exists(root + "/Old\\b.txt"));
+        QCOMPARE(contents(root + "/Keep/c.txt"), "kept");
+        QVERIFY(QFileInfo::exists(root + "/Keep\\c.txt"));
+        QVERIFY(QFileInfo::exists(root + "/..\\escape"));
+        const QJsonObject marker = QJsonDocument::fromJson(contents(root + "/.arachnel-steamidra")).object();
+        QCOMPARE(marker.value("launch").toObject().value("path").toString(), QString("Bin/Game.exe"));
+        QCOMPARE(marker.value("v").toInt(), 1);
+
+        QTemporaryDir plain;
+        QVERIFY(writeFile(plain.filePath(".arachnel-steamidra"), "path=Bin\\\\Game.exe;Tools\\x"));
+        QCOMPARE(healWindowsInstallLayout(plain.path()), 0);
+        QCOMPARE(contents(plain.filePath(".arachnel-steamidra")), "path=Bin/Game.exe;Tools/x");
+        QCOMPARE(healWindowsInstallLayout({}), 0);
     }
 #endif
 
