@@ -151,55 +151,55 @@ bool InstallFacade::restartPluginOwnedDownload(const QString& jobId)
     // game counts as busy forever (no health checks, no updates, no new download).
     // Fail it instead, so Retry is offered once the plugin or catalog is back.
     ISourcePlugin* plugin = m_services.pluginHost->plugin(jobPtr->sourceId);
-    if (!plugin) {
-        const QString why =
-            QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(jobPtr->sourceId);
-        emit noticeRequested(why);
-        m_services.jobOrchestrator->failPluginDownload(jobId, why);
-        return false;
-    }
-
-    const auto entryOpt = resolveCatalogEntry(jobPtr->entryId, jobPtr->sourceId, jobPtr);
-    if (!entryOpt) {
-        const QString why = QCoreApplication::translate("Core", "Catalog entry not found: %1")
-                                .arg(jobPtr->entryId);
-        emit noticeRequested(why);
-        m_services.jobOrchestrator->failPluginDownload(jobId, why);
-        return false;
-    }
-    const CatalogEntry& entry = *entryOpt;
+    if (!plugin)
+        return failOwnedRestart(jobId, QCoreApplication::translate("Core", "Plugin not loaded: %1").arg(jobPtr->sourceId));
+    const auto entry = resolveCatalogEntry(jobPtr->entryId, jobPtr->sourceId, jobPtr);
+    if (!entry)
+        return failOwnedRestart(jobId, QCoreApplication::translate("Core", "Catalog entry not found: %1").arg(jobPtr->entryId));
     const JobEntry job = *jobPtr;
-    const bool isUpdate = job.kind == JobKind::Update;
     const bool isVerify = job.kind == JobKind::Verify;
-    const QString libId = job.libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : job.libraryId;
 
     m_services.jobOrchestrator->preparePluginJobResume(jobId);
 
-    const LibraryGame* existing = m_services.libraryStore.gameById(entry.id);
+    const LibraryGame* existing = m_services.libraryStore.gameById(entry->id);
+    const bool hasInstall = existing && !existing->installPath.isEmpty() && QDir(existing->installPath).exists();
     // A verify with no install left would download the whole game into a new folder.
-    if (isVerify
-        && (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists())) {
+    if (isVerify && !hasInstall) {
         m_services.jobOrchestrator->failPluginDownload(
             jobId, QCoreApplication::translate("Core", "Install the game first"));
         return false;
     }
+    InstallContext ctx = ownedResumeContext(job, *entry, hasInstall ? existing->installPath : QString());
+    restoreDownloadAddons(job, *entry, existing, ctx);
+
+    runOwnedDownload(plugin, ctx,
+                     isVerify ? QCoreApplication::translate("Core", "Could not verify game files")
+                              : QCoreApplication::translate("Core", "Install failed"));
+    return true;
+}
+
+bool InstallFacade::failOwnedRestart(const QString& jobId, const QString& why)
+{
+    emit noticeRequested(why);
+    m_services.jobOrchestrator->failPluginDownload(jobId, why);
+    return false;
+}
+
+InstallContext InstallFacade::ownedResumeContext(const JobEntry& job, const CatalogEntry& entry,
+                                                 const QString& installPath) const
+{
+    const QString libId = job.libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : job.libraryId;
+    const bool isUpdate = job.kind == JobKind::Update;
+    const bool isVerify = job.kind == JobKind::Verify;
     InstallContext ctx;
-    ctx.jobId = jobId;
+    ctx.jobId = job.id;
     ctx.entryId = entry.id;
     ctx.sourceId = entry.sourceId;
     ctx.title = entry.title;
-    ctx.targetPath =
-        existing && !existing->installPath.isEmpty() && QDir(existing->installPath).exists()
-            ? existing->installPath
-            : m_services.settings.gameDirFor(libId, entry.id);
+    ctx.targetPath = installPath.isEmpty() ? m_services.settings.gameDirFor(libId, entry.id) : installPath;
     ctx.downloadsPath = m_services.settings.resolvedDownloadsRoot(libId);
-    ctx.downloadPath = job.savePath.isEmpty()
-                           ? (ctx.downloadsPath + QLatin1Char('/')
-                              + (isUpdate   ? QStringLiteral("update/")
-                                 : isVerify ? QStringLiteral("verify/")
-                                            : QStringLiteral("install/"))
-                              + entry.id)
-                           : job.savePath;
+    const QString folder = isUpdate ? QStringLiteral("update/") : isVerify ? QStringLiteral("verify/") : QStringLiteral("install/");
+    ctx.downloadPath = job.savePath.isEmpty() ? ctx.downloadsPath + QLatin1Char('/') + folder + entry.id : job.savePath;
     ctx.magnetUri = entry.steamAppId.isEmpty() ? job.magnetUri : entry.steamAppId;
     if (ctx.magnetUri.startsWith(QStringLiteral("steam://app/")))
         ctx.magnetUri = ctx.magnetUri.mid(QStringLiteral("steam://app/").size());
@@ -209,12 +209,7 @@ bool InstallFacade::restartPluginOwnedDownload(const QString& jobId)
     ctx.installKind = entry.installKind;
     // Empty = resume/continue; "update" forces verify. Never treat retry as brand-new skip.
     ctx.installMode = isUpdate || isVerify ? QStringLiteral("update") : QString();
-    restoreDownloadAddons(job, entry, existing, ctx);
-
-    runOwnedDownload(plugin, ctx,
-                     isVerify ? QCoreApplication::translate("Core", "Could not verify game files")
-                              : QCoreApplication::translate("Core", "Install failed"));
-    return true;
+    return ctx;
 }
 
 void InstallFacade::restoreDownloadAddons(const JobEntry& job, const CatalogEntry& entry,

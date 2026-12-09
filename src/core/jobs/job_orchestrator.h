@@ -13,6 +13,9 @@
 #include <QVector>
 
 #include <functional>
+#include <utility>
+
+class CoreFlowTests;
 
 namespace arachnel::core {
 
@@ -24,6 +27,7 @@ class HydraCatalogClient;
 class JobOrchestrator : public QObject
 {
     Q_OBJECT
+    friend class ::CoreFlowTests;
 
 public:
     JobOrchestrator(SettingsStore* settings, JobStore* jobStore, TorrentSession* torrent,
@@ -101,6 +105,11 @@ private:
     void onHttpProgress(const QString& jobId, int progress, qint64 downloaded, qint64 total);
     void onHttpFinished(const QString& jobId, const QString& filePath);
     void onHttpFailed(const QString& jobId, const QString& error);
+
+    /** Downloaded and total bytes for a plugin tick, filling a missing total from the cached estimate. */
+    std::pair<qint64, qint64> pluginTransferBytes(const QString& jobId, const OwnedDownloadProgress& progress);
+    /** Speed for a plugin tick: the plugin's own rate, else measured from byte growth. */
+    int samplePluginRate(const QString& jobId, qint64 downloaded, int rate);
 
     struct SpeedSample {
         qint64 bytes = 0;

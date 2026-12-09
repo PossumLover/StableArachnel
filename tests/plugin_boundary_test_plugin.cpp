@@ -140,6 +140,10 @@ public:
         progress.detail = QStringLiteral("Downloading depots");
         progress.status = QStringLiteral("downloading");
         onProgress(progress);
+        // Tests read back what a restarted download was given.
+        if (ctx.jobId.startsWith(QStringLiteral("echo-")))
+            return {false, {}, QStringList{ctx.targetPath, ctx.downloadPath, ctx.magnetUri, ctx.installMode,
+                                           ctx.selectedAddonIds.join(QLatin1Char(','))}.join(QLatin1Char('|'))};
         if (ctx.jobId == QStringLiteral("paused-transfer"))
             stopped.tryAcquire(1, 15000);
         return result();

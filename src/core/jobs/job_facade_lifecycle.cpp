@@ -1,45 +1,40 @@
 #include "core_controller_impl.h"
 
 #include <QTimer>
+#include <algorithm>
 #include <QRegularExpression>
 
 namespace arachnel::core {
 
 namespace {
 
+void fillIfEmpty(QString& field, const QString& value)
+{
+    if (field.isEmpty())
+        field = value;
+}
+
 void enrichFromLibraryAndJob(CatalogEntry& entry, const LibraryGame* game, const QString& sourceId,
                              const JobEntry* jobHint)
 {
     if (game) {
-        if (entry.version.isEmpty())
-            entry.version = game->version;
-        if (entry.uploadDate.isEmpty())
-            entry.uploadDate = game->uploadDate;
-        if (entry.steamAppId.isEmpty())
-            entry.steamAppId = game->steamAppId;
-        if (entry.sourceId.isEmpty())
-            entry.sourceId = game->sourceId;
-        if (entry.title.isEmpty())
-            entry.title = game->title;
-        if (entry.coverUrl.isEmpty())
-            entry.coverUrl = game->coverUrl;
+        fillIfEmpty(entry.version, game->version);
+        fillIfEmpty(entry.uploadDate, game->uploadDate);
+        fillIfEmpty(entry.steamAppId, game->steamAppId);
+        fillIfEmpty(entry.sourceId, game->sourceId);
+        fillIfEmpty(entry.title, game->title);
+        fillIfEmpty(entry.coverUrl, game->coverUrl);
         if (entry.magnetUris.isEmpty() && !game->magnetUri.isEmpty())
             entry.magnetUris.append(game->magnetUri);
-        if (entry.sizeLabel.isEmpty())
-            entry.sizeLabel = game->sizeLabel;
+        fillIfEmpty(entry.sizeLabel, game->sizeLabel);
     }
     if (!jobHint)
         return;
-    if (entry.version.isEmpty() && !jobHint->expectedVersion.isEmpty())
-        entry.version = jobHint->expectedVersion;
-    if (entry.uploadDate.isEmpty() && !jobHint->expectedUploadDate.isEmpty())
-        entry.uploadDate = jobHint->expectedUploadDate;
-    if (entry.steamAppId.isEmpty() && !jobHint->expectedSteamAppId.isEmpty())
-        entry.steamAppId = jobHint->expectedSteamAppId;
-    if (entry.coverUrl.isEmpty())
-        entry.coverUrl = jobHint->coverUrl;
-    if (entry.sourceId.isEmpty())
-        entry.sourceId = sourceId.isEmpty() ? jobHint->sourceId : sourceId;
+    fillIfEmpty(entry.version, jobHint->expectedVersion);
+    fillIfEmpty(entry.uploadDate, jobHint->expectedUploadDate);
+    fillIfEmpty(entry.steamAppId, jobHint->expectedSteamAppId);
+    fillIfEmpty(entry.coverUrl, jobHint->coverUrl);
+    fillIfEmpty(entry.sourceId, sourceId.isEmpty() ? jobHint->sourceId : sourceId);
 }
 
 } // namespace
@@ -219,51 +214,45 @@ bool InstallFacade::entryDownloadFilesExist(const QString& entryId) const
 void InstallFacade::reconcileJobInstallState()
 {
     for (const JobEntry& job : m_services.jobStore.jobs()) {
-        if (!job.parentEntryId.isEmpty()) {
-            if (job.status != QStringLiteral("installing"))
-                continue;
-            if (isCatalogAddonInstalled(job.parentEntryId, job.entryId)) {
-                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
-                                               QStringLiteral("Installed"));
-                continue;
-            }
-            if (!resolveAddonArtifactPath(job.parentEntryId, job.entryId).isEmpty()) {
-                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
-                                               QStringLiteral("Download complete"));
-            }
-            continue;
-        }
-        // Stuck "installing" after the game is on disk (addon phase never finished).
-        if (job.status == QStringLiteral("installing") && !gameNeedsInstall(job.entryId)) {
-            bool childActive = false;
-            for (const JobEntry& child : m_services.jobStore.jobs()) {
-                if (child.parentEntryId == job.entryId && !isJobTerminal(child.status)) {
-                    childActive = true;
-                    break;
-                }
-            }
-            if (!childActive) {
-                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
-                                               QStringLiteral("Installed"));
-            }
-            continue;
-        }
-        if (job.status != QStringLiteral("completed"))
-            continue;
-        if (!gameNeedsInstall(job.entryId)) {
-            if (job.detail == QStringLiteral("Installation required")
-                || job.detail == QStringLiteral("Требуется установка")) {
-                m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
-                                               QStringLiteral("Installed"));
-            }
-            continue;
-        }
-        if (job.detail == QStringLiteral("Installed")
-            || job.detail == QStringLiteral("Установлено")) {
-            m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"),
-                                           QStringLiteral("Installation required"));
-        }
+        if (!job.parentEntryId.isEmpty())
+            reconcileAddonJob(job);
+        else
+            reconcileGameJob(job);
     }
+}
+
+void InstallFacade::reconcileAddonJob(const JobEntry& job)
+{
+    if (job.status != QStringLiteral("installing"))
+        return;
+    if (isCatalogAddonInstalled(job.parentEntryId, job.entryId))
+        m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"), QStringLiteral("Installed"));
+    else if (!resolveAddonArtifactPath(job.parentEntryId, job.entryId).isEmpty())
+        m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"), QStringLiteral("Download complete"));
+}
+
+void InstallFacade::reconcileGameJob(const JobEntry& job)
+{
+    const bool onDisk = !gameNeedsInstall(job.entryId);
+    // Stuck "installing" after the game is on disk (addon phase never finished).
+    if (job.status == QStringLiteral("installing") && onDisk) {
+        const QVector<JobEntry>& jobs = m_services.jobStore.jobs();
+        const bool childActive = std::any_of(jobs.cbegin(), jobs.cend(), [&](const JobEntry& child) {
+            return child.parentEntryId == job.entryId && !isJobTerminal(child.status);
+        });
+        if (!childActive)
+            m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"), QStringLiteral("Installed"));
+        return;
+    }
+    if (job.status != QStringLiteral("completed"))
+        return;
+    const bool saysNeedsInstall = job.detail == QStringLiteral("Installation required")
+                                  || job.detail == QStringLiteral("Требуется установка");
+    const bool saysInstalled = job.detail == QStringLiteral("Installed") || job.detail == QStringLiteral("Установлено");
+    if (onDisk && saysNeedsInstall)
+        m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"), QStringLiteral("Installed"));
+    else if (!onDisk && saysInstalled)
+        m_services.jobOrchestrator->setJobPhase(job.id, QStringLiteral("completed"), QStringLiteral("Installation required"));
 }
 
 void InstallFacade::pruneUnselectedAddonJobs(const QString& parentEntryId,

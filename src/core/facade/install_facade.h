@@ -155,6 +155,17 @@ private:
     void pruneCancelledAddonJobs();
     std::optional<CatalogEntry> resolveCatalogEntry(const QString&) const;
     bool hasInstallHandlerForPath(const QString&, const QString&) const;
+    /** Retry for an installed game: installs its next downloaded add-on, or says one is missing.
+     *  Returns true when the base game should be installed again instead. */
+    bool retryInstalledGameAddons(const QString& entryId);
+    bool isAddonReadyToInstall(const QString& gameId, const QString& addonId) const;
+    /** Fails a plugin download that cannot restart, with a notice saying why. Returns false. */
+    bool failOwnedRestart(const QString& jobId, const QString& why);
+    /** What a restarted plugin download is given: its folders, Steam id and install mode. */
+    InstallContext ownedResumeContext(const JobEntry& job, const CatalogEntry& entry,
+                                      const QString& installPath) const;
+    void reconcileAddonJob(const JobEntry& job);
+    void reconcileGameJob(const JobEntry& job);
     /** Second half of updateCatalogEntry() for owns_download sources, once DLC are known. */
     void startOwnedUpdate(const QString& entryId, const QString& libraryId);
     /** DLC the install carries (library row plus the steamidra marker). */

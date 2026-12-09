@@ -110,6 +110,14 @@ private slots:
     void cancelledInstallDoesNotCommit();
     void artifactInstall_data();
     void artifactInstall();
+    void pluginProgress_data();
+    void pluginProgress();
+    void retryInstall_data();
+    void retryInstall();
+    void restartOwnedDownload_data();
+    void restartOwnedDownload();
+    void resolveEntryFillsGaps();
+    void reconcileJobs();
     void ownedCompletionWithoutCatalog_data();
     void ownedCompletionWithoutCatalog();
     void completionUsesJobMarkers_data();
@@ -2166,6 +2174,469 @@ void CoreFlowTests::artifactInstall()
     QCOMPARE(reported, std::optional<bool>(success));
     service.startPluginAddonInstall(entry, addon, "absent", {});
     QCOMPARE(notices.last(), "Plugin not found for absent - install it in Settings → Plugins");
+}
+
+void CoreFlowTests::pluginProgress_data()
+{
+    constexpr qint64 MB = 1024 * 1024;
+    // before: status, progress, bytes, cached estimate (-1 none), speed sample bytes (-1 none), sample rate
+    // tick:   percent, bytes, total, rate, status, detail
+    // after:  status, progress, bytes, total, detail, cached estimate (-1 none), speed sample kept
+    QTest::addColumn<QString>("status");
+    QTest::addColumn<int>("progress");
+    QTest::addColumn<qint64>("bytes");
+    QTest::addColumn<qint64>("estimate");
+    QTest::addColumn<qint64>("sampleBytes");
+    QTest::addColumn<int>("sampleRate");
+    QTest::addColumn<int>("inPercent");
+    QTest::addColumn<qint64>("inBytes");
+    QTest::addColumn<qint64>("inTotal");
+    QTest::addColumn<int>("inRate");
+    QTest::addColumn<QString>("inStatus");
+    QTest::addColumn<QString>("inDetail");
+    QTest::addColumn<QString>("outStatus");
+    QTest::addColumn<int>("outProgress");
+    QTest::addColumn<qint64>("outBytes");
+    QTest::addColumn<qint64>("outTotal");
+    QTest::addColumn<QString>("outDetail");
+    QTest::addColumn<qint64>("outEstimate");
+    QTest::addColumn<bool>("outSample");
+
+    QTest::newRow("finished job ignored") << "completed" << 0 << 0ll << -1ll << -1ll << 0
+        << 50 << MB << 4 * MB << 0 << "" << ""
+        << "completed" << 0 << 0ll << 0ll << "before" << -1ll << false;
+    QTest::newRow("starting becomes downloading") << "starting" << 0 << 0ll << -1ll << -1ll << 0
+        << 10 << 0ll << 0ll << 0 << "" << ""
+        << "downloading" << 10 << 0ll << 0ll << "before" << -1ll << false;
+    QTest::newRow("plugin status and detail") << "downloading" << 0 << 0ll << -1ll << -1ll << 0
+        << 0 << 0ll << 0ll << 0 << "installing" << "Unpacking"
+        << "installing" << 0 << 0ll << 0ll << "Unpacking" << -1ll << false;
+    QTest::newRow("paused ignores late downloading tick") << "paused" << 0 << 0ll << -1ll << MB << 0
+        << 0 << MB << 4 * MB << 100000 << "downloading" << ""
+        << "paused" << 25 << MB << 4 * MB << "1.0 MB / 4.0 MB" << 4 * MB << false;
+    QTest::newRow("paused without bytes") << "paused" << 0 << 0ll << -1ll << -1ll << 0
+        << 0 << 0ll << 0ll << 0 << "" << ""
+        << "paused" << 0 << 0ll << 0ll << "Paused" << -1ll << false;
+    QTest::newRow("explicit total keeps plugin percent") << "downloading" << 0 << 0ll << -1ll << -1ll << 0
+        << 40 << MB << 4 * MB << 0 << "" << ""
+        << "downloading" << 40 << MB << 4 * MB << "1.0 MB / 4.0 MB" << 4 * MB << true;
+    QTest::newRow("plugin rate and eta") << "downloading" << 0 << 0ll << -1ll << -1ll << 0
+        << 50 << 2 * MB << 4 * MB << int(MB) << "" << ""
+        << "downloading" << 50 << 2 * MB << 4 * MB << "2.0 MB / 4.0 MB · 1.0 MB/s · ETA 2 s" << 4 * MB << true;
+    QTest::newRow("cached estimate fills missing total") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
+        << 60 << 0ll << 0ll << 0 << "" << ""
+        << "downloading" << 60 << 6 * MB << 10 * MB << "6.0 MB / 10.0 MB" << 10 * MB << true;
+    // ODD: below 50% an estimated total is always more than twice the bytes it implies, so it is
+    // dropped from the job (the cache keeps it).
+    QTest::newRow("cached estimate below half dropped") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
+        << 30 << 0ll << 0ll << 0 << "" << ""
+        << "downloading" << 30 << 3145728ll << 0ll << "3.0 MB" << 10 * MB << true;
+    QTest::newRow("bytes without total clear estimate") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
+        << 0 << MB << 0ll << 0 << "" << ""
+        << "downloading" << 0 << MB << 0ll << "1.0 MB" << -1ll << true;
+    // ODD: a status-only tick keeps the bar but zeroes the job's byte count.
+    QTest::newRow("status-only tick keeps bar") << "downloading" << 70 << 5 * MB << -1ll << -1ll << 0
+        << 0 << 0ll << 0ll << 0 << "downloading" << ""
+        << "downloading" << 70 << 0ll << 0ll << "before" << -1ll << false;
+    QTest::newRow("lower real percent trusted") << "downloading" << 99 << 5 * MB << -1ll << -1ll << 0
+        << 6 << 6 * MB << 100 * MB << 0 << "" << ""
+        << "downloading" << 6 << 6 * MB << 100 * MB << "6.0 MB / 100.0 MB" << 100 * MB << true;
+    QTest::newRow("byte percent capped at 99") << "downloading" << 0 << 0ll << -1ll << -1ll << 0
+        << 0 << 4 * MB << 4 * MB << 0 << "" << ""
+        << "downloading" << 99 << 4 * MB << 4 * MB << "4.0 MB / 4.0 MB" << 4 * MB << true;
+    QTest::newRow("rate from byte growth") << "downloading" << 0 << 0ll << -1ll << MB << 0
+        << 0 << 3 * MB << 0ll << 0 << "" << ""
+        << "downloading" << 0 << 3 * MB << 0ll << "3.0 MB · 2.0 MB/s" << -1ll << true;
+    QTest::newRow("rate held while bytes stall") << "downloading" << 0 << 0ll << -1ll << 3 * MB << int(2 * MB)
+        << 0 << 3 * MB << 0ll << 0 << "" << ""
+        << "downloading" << 0 << 3 * MB << 0ll << "3.0 MB · 2.0 MB/s" << -1ll << true;
+    QTest::newRow("trickle rate hidden") << "downloading" << 0 << 0ll << -1ll << MB << 0
+        << 0 << MB + 1000 << 0ll << 4000 << "" << ""
+        << "downloading" << 0 << MB + 1000 << 0ll << "1.0 MB" << -1ll << true;
+}
+
+void CoreFlowTests::pluginProgress()
+{
+    QFETCH(QString, status);
+    QFETCH(int, progress);
+    QFETCH(qint64, bytes);
+    QFETCH(qint64, estimate);
+    QFETCH(qint64, sampleBytes);
+    QFETCH(int, sampleRate);
+    QFETCH(int, inPercent);
+    QFETCH(qint64, inBytes);
+    QFETCH(qint64, inTotal);
+    QFETCH(int, inRate);
+    QFETCH(QString, inStatus);
+    QFETCH(QString, inDetail);
+    CoreController core;
+    JobOrchestrator* orchestrator = core.m_jobOrchestrator;
+    JobEntry job;
+    job.id = "progress-job";
+    job.entryId = "game";
+    job.status = status;
+    job.progress = progress;
+    job.bytesDownloaded = bytes;
+    job.detail = "before";
+    core.m_jobStore.upsertJob(job);
+    core.m_jobs.setJobs({job});
+    if (estimate >= 0)
+        orchestrator->m_pluginEstimatedTotal.insert(job.id, estimate);
+    if (sampleBytes >= 0) {
+        JobOrchestrator::SpeedSample sample;
+        sample.bytes = sampleBytes;
+        sample.ms = QDateTime::currentMSecsSinceEpoch() - 1000;
+        sample.rate = sampleRate;
+        orchestrator->m_pluginSpeed.insert(job.id, sample);
+    }
+    OwnedDownloadProgress tick;
+    tick.percent = inPercent;
+    tick.bytesDownloaded = inBytes;
+    tick.totalBytes = inTotal;
+    tick.downloadRateBps = inRate;
+    tick.status = inStatus;
+    tick.detail = inDetail;
+    orchestrator->reportPluginProgress("missing-job", tick);
+    orchestrator->reportPluginProgress(job.id, tick);
+
+    const JobEntry* after = core.m_jobStore.jobById(job.id);
+    QVERIFY(after);
+    QTEST(after->status, "outStatus");
+    QTEST(after->progress, "outProgress");
+    QTEST(after->bytesDownloaded, "outBytes");
+    QTEST(after->totalBytes, "outTotal");
+    QTEST(after->detail, "outDetail");
+    QTEST(orchestrator->m_pluginEstimatedTotal.value(job.id, -1), "outEstimate");
+    QTEST(orchestrator->m_pluginSpeed.contains(job.id), "outSample");
+    // The speed remembered for the next tick: a trickle counts as no speed at all.
+    if (QByteArray(QTest::currentDataTag()) == "trickle rate hidden")
+        QCOMPARE(orchestrator->m_pluginSpeed.value(job.id).rate, 0);
+    QCOMPARE(core.m_jobStore.jobById("missing-job"), nullptr);
+}
+
+void CoreFlowTests::retryInstall_data()
+{
+    QTest::addColumn<QString>("scenario");
+    QTest::addColumn<QString>("notice");
+    QTest::newRow("unknown job") << "unknown" << "Download not found";
+    QTest::newRow("download still running") << "running" << "Installation is only available for completed downloads";
+    QTest::newRow("failed download refused") << "failed-download" << "Installation is only available for completed downloads";
+    QTest::newRow("add-on job") << "addon-job" << "Add-on not found";
+    QTest::newRow("installed game, downloaded add-on") << "installed-addon-ready" << "Add-on not found";
+    QTest::newRow("installed game, add-on file missing") << "installed-addon-missing" << "Add-on file not found";
+    QTest::newRow("installed and playable") << "installed-playable" << "";
+    QTest::newRow("installed but not playable") << "installed-broken" << "Download files not found";
+    QTest::newRow("update skips add-on checks") << "update" << "Download files not found";
+    QTest::newRow("failed install retried") << "failed-install" << "Download files not found";
+}
+
+void CoreFlowTests::retryInstall()
+{
+    QFETCH(QString, scenario);
+    QFETCH(QString, notice);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    CoreController core;
+    CatalogEntry entry;
+    entry.id = "retry-game";
+    entry.title = "Retry Game";
+    entry.sourceId = "no-such-source";
+    entry.addons = {{.id = "dlc", .title = "Expansion"}};
+    core.m_catalogCache = {entry};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+
+    const bool installed = scenario.startsWith("installed") || scenario == "update";
+    if (installed) {
+        LibraryGame game;
+        game.id = entry.id;
+        game.title = entry.title;
+        game.sourceId = entry.sourceId;
+        game.installPath = files.filePath("game");
+        QVERIFY(QDir().mkpath(game.installPath));
+        if (scenario == "installed-playable" || scenario == "installed-broken")
+            game.components = {{.id = "dlc", .installed = true}};
+        if (scenario == "installed-playable") {
+            QFile exe(QDir(game.installPath).filePath("RetryGame.exe"));
+            QVERIFY(exe.open(QIODevice::WriteOnly));
+            exe.write("MZ");
+            exe.close();
+            game.executableOverride = exe.fileName();
+        }
+        core.m_libraryStore.setGames({game});
+    }
+
+    JobEntry job;
+    job.id = "retry-job";
+    job.entryId = entry.id;
+    job.sourceId = entry.sourceId;
+    job.status = "completed";
+    job.kind = scenario == "update" ? JobKind::Update : JobKind::Download;
+    if (scenario == "running")
+        job.status = "downloading";
+    if (scenario == "failed-download" || scenario == "failed-install") {
+        job.status = "failed";
+        job.detail = scenario == "failed-install" ? "Install failed: bad archive" : "Network error";
+    }
+    if (scenario == "addon-job") {
+        job.parentEntryId = entry.id;
+        job.entryId = "ghost-dlc";
+    }
+    QList<JobEntry> jobs{job};
+    if (scenario == "installed-addon-ready") {
+        JobEntry addonJob;
+        addonJob.id = "ghost-dlc-job";
+        addonJob.entryId = "ghost-dlc";
+        addonJob.parentEntryId = entry.id;
+        addonJob.status = "completed";
+        addonJob.savePath = files.filePath("ghost-dlc.zip");
+        QFile artifact(addonJob.savePath);
+        QVERIFY(artifact.open(QIODevice::WriteOnly));
+        artifact.close();
+        jobs << addonJob;
+    }
+    if (scenario != "unknown") {
+        for (const JobEntry& each : jobs)
+            core.m_jobStore.upsertJob(each);
+        core.m_jobs.setJobs(jobs);
+    }
+
+    QStringList notices;
+    connect(core.installFacade(), &InstallFacade::noticeRequested, this,
+            [&](const QString& text) { notices << text; });
+    core.installFacade()->retryInstall({});
+    QVERIFY(notices.isEmpty());
+    core.installFacade()->retryInstall(job.id);
+    QCOMPARE(notices.isEmpty() ? QString() : notices.last(), notice);
+    QVERIFY(notices.size() <= 1);
+}
+
+void CoreFlowTests::restartOwnedDownload_data()
+{
+    // Expected uses {game} {lib} {downloads} {install} placeholders; empty = the restart refuses.
+    QTest::addColumn<QString>("scenario");
+    QTest::addColumn<bool>("started");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("not a plugin job") << "torrent" << false << "";
+    QTest::newRow("plugin not loaded") << "no-plugin" << false << "Plugin not loaded: missing-plugin";
+    QTest::newRow("verify without install") << "verify-missing" << false << "Install the game first";
+    QTest::newRow("fresh download") << "download" << true << "{lib}|{downloads}/install/{game}|480||dlc";
+    QTest::newRow("update into install") << "update" << true << "{install}|{downloads}/update/{game}|480|update|dlc";
+    QTest::newRow("verify keeps installed DLC") << "verify" << true << "{install}|{downloads}/verify/{game}|480|update|owned";
+    QTest::newRow("saved path and job magnet") << "saved" << true << "{lib}|{downloads}/kept|123||dlc";
+}
+
+void CoreFlowTests::restartOwnedDownload()
+{
+    QFETCH(QString, scenario);
+    QFETCH(bool, started);
+    QFETCH(QString, expected);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("restart-test-XXXXXX"));
+    CoreController core;
+    loadInstallPlugin(core.m_pluginHost, pluginDir);
+    CatalogEntry entry;
+    entry.id = "restart-game";
+    entry.title = "Restart Game";
+    entry.sourceId = "boundary-test";
+    entry.steamAppId = scenario == "saved" ? QString() : QString("480");
+    entry.addons = {{.id = "dlc", .title = "Expansion"}};
+    core.m_catalogCache = {entry};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+    const QString installPath = files.filePath("installed");
+    if (scenario == "update" || scenario == "verify") {
+        LibraryGame game;
+        game.id = entry.id;
+        game.title = entry.title;
+        game.sourceId = entry.sourceId;
+        game.installPath = installPath;
+        game.components = {{.id = "owned", .installed = true}};
+        QVERIFY(QDir().mkpath(installPath));
+        core.m_libraryStore.setGames({game});
+    }
+    JobEntry job;
+    job.id = "echo-" + scenario;
+    job.entryId = entry.id;
+    job.title = entry.title;
+    job.sourceId = scenario == "no-plugin" ? QString("missing-plugin") : entry.sourceId;
+    job.status = "downloading";
+    job.pluginDownload = scenario != "torrent";
+    job.kind = scenario == "update" ? JobKind::Update
+               : scenario.startsWith("verify") ? JobKind::Verify : JobKind::Download;
+    job.addonIdsRecorded = true;
+    job.addonIds = {"dlc"};
+    const QString downloads = core.m_settings.resolvedDownloadsRoot(core.m_settings.defaultLibraryId());
+    if (scenario == "saved") {
+        job.savePath = downloads + "/kept";
+        job.magnetUri = "steam://app/123";
+    }
+    core.m_jobStore.upsertJob(job);
+    core.m_jobs.setJobs({job});
+    QStringList notices;
+    connect(core.installFacade(), &InstallFacade::noticeRequested, this,
+            [&](const QString& text) { notices << text; });
+
+    QCOMPARE(core.installFacade()->restartPluginOwnedDownload(job.id), started);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+    QCoreApplication::processEvents();
+
+    const JobEntry* after = core.m_jobStore.jobById(job.id);
+    QVERIFY(after);
+    if (expected.isEmpty()) {
+        QCOMPARE(after->status, QString("downloading"));
+        QVERIFY(notices.isEmpty());
+        return;
+    }
+    expected.replace("{game}", entry.id)
+        .replace("{lib}", core.m_settings.gameDirFor(core.m_settings.defaultLibraryId(), entry.id))
+        .replace("{downloads}", downloads)
+        .replace("{install}", installPath);
+    QCOMPARE(after->status, QString("failed"));
+    QCOMPARE(after->detail, expected);
+    QStringList expectedNotices{"Download error: " + expected};
+    if (scenario == "no-plugin")
+        expectedNotices.prepend(expected);
+    QCOMPARE(notices, expectedNotices);
+}
+
+void CoreFlowTests::resolveEntryFillsGaps()
+{
+    CoreController core;
+    InstallFacade* install = core.installFacade();
+    JobEntry job;
+    job.title = "Updating Foo";
+    job.magnetUri = "m1";
+    job.coverUrl = "c1";
+    job.expectedSteamAppId = "7";
+    job.sourceId = "js";
+    auto entry = install->resolveCatalogEntry("synthetic", {}, &job);
+    QVERIFY(entry);
+    QCOMPARE(entry->title, QString("Foo"));
+    QCOMPARE(entry->version, QString());
+    QCOMPARE(entry->steamAppId, QString("7"));
+    QCOMPARE(entry->coverUrl, QString("c1"));
+    QCOMPARE(entry->sourceId, QString("js"));
+    QCOMPARE(entry->magnetUris, QStringList{"m1"});
+    QVERIFY(!install->resolveCatalogEntry("synthetic", {}, nullptr));
+
+    LibraryGame game;
+    game.id = "from-library";
+    game.version = "g1";
+    game.uploadDate = "gu";
+    game.steamAppId = "g7";
+    game.sourceId = "gs";
+    game.title = "GT";
+    game.coverUrl = "gc";
+    game.magnetUri = "gm";
+    game.sizeLabel = "9 GB";
+    LibraryGame cachedGame = game;
+    cachedGame.id = "cached";
+    core.m_libraryStore.setGames({game, cachedGame});
+    JobEntry bare;
+    bare.sourceId = "js";
+    entry = install->resolveCatalogEntry(game.id, {}, &bare);
+    QVERIFY(entry);
+    QCOMPARE(entry->version, QString("g1"));
+    QCOMPARE(entry->uploadDate, QString("gu"));
+    QCOMPARE(entry->steamAppId, QString("g7"));
+    QCOMPARE(entry->sourceId, QString("gs"));
+    QCOMPARE(entry->title, QString("GT"));
+    QCOMPARE(entry->coverUrl, QString("gc"));
+    QCOMPARE(entry->magnetUris, QStringList{"gm"});
+    QCOMPARE(entry->sizeLabel, QString("9 GB"));
+
+    CatalogEntry cached;
+    cached.id = "cached";
+    cached.title = "CT";
+    CatalogEntry bareCached;
+    bareCached.id = "bare-cached";
+    core.m_catalogCache = {cached, bareCached};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+    JobEntry hint;
+    hint.expectedVersion = "jv";
+    hint.coverUrl = "jc";
+    hint.sourceId = "js";
+    entry = install->resolveCatalogEntry("cached", "ps", &hint);
+    QVERIFY(entry);
+    QCOMPARE(entry->title, QString("CT"));
+    QCOMPARE(entry->version, QString("jv"));
+    QCOMPARE(entry->coverUrl, QString("gc"));
+    QCOMPARE(entry->sourceId, QString("gs"));
+    entry = install->resolveCatalogEntry("bare-cached", "ps", &hint);
+    QVERIFY(entry);
+    QCOMPARE(entry->coverUrl, QString("jc"));
+    QCOMPARE(entry->sourceId, QString("ps"));
+    entry = install->resolveCatalogEntry("bare-cached", {}, &hint);
+    QCOMPARE(entry->sourceId, QString("js"));
+}
+
+void CoreFlowTests::reconcileJobs()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    CoreController core;
+    const QString installPath = files.filePath("game");
+    QVERIFY(QDir().mkpath(installPath));
+    const QString artifact = files.filePath("addon.zip");
+    QFile file(artifact);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    // id -> {entry, parent, status, detail, expected status, expected detail}
+    struct Row { QString id, entry, parent, status, detail, outStatus, outDetail; };
+    const QVector<Row> rows{
+        {"addon-installed", "dlc-a", "game", "installing", "", "completed", "Installed"},
+        {"addon-artifact", "dlc-b", "game", "installing", "", "completed", "Download complete"},
+        {"addon-waiting", "dlc-c", "game", "installing", "", "installing", ""},
+        {"addon-not-installing", "dlc-a", "game", "downloading", "", "downloading", ""},
+        {"artifact-source", "dlc-b", "game", "completed", "", "completed", ""},
+        {"game-stuck", "calm", "", "installing", "", "completed", "Installed"},
+        {"game-with-addon-work", "game", "", "installing", "", "installing", ""},
+        {"busy-stuck", "busy", "", "installing", "", "installing", ""},
+        {"busy-child", "dlc-x", "busy", "downloading", "", "downloading", ""},
+        {"missing-installing", "missing", "", "installing", "", "installing", ""},
+        {"needs-install-cleared", "game", "", "completed", "Installation required", "completed", "Installed"},
+        {"needs-install-cleared-ru", "game", "", "completed", "Требуется установка", "completed", "Installed"},
+        {"installed-other", "game", "", "completed", "Done", "completed", "Done"},
+        {"gone-installed", "missing", "", "completed", "Installed", "completed", "Installation required"},
+        {"gone-installed-ru", "missing", "", "completed", "Установлено", "completed", "Installation required"},
+        {"gone-other", "missing", "", "completed", "Done", "completed", "Done"},
+        {"gone-needs-install", "missing", "", "completed", "Installation required", "completed", "Installation required"},
+        {"failed", "missing", "", "failed", "Installed", "failed", "Installed"},
+    };
+    QList<JobEntry> jobs;
+    for (const Row& row : rows) {
+        JobEntry job;
+        job.id = row.id;
+        job.entryId = row.entry;
+        job.parentEntryId = row.parent;
+        job.status = row.status;
+        job.detail = row.detail;
+        if (row.id == "artifact-source")
+            job.savePath = artifact;
+        jobs << job;
+        core.m_jobStore.upsertJob(job);
+    }
+    core.m_jobs.setJobs(jobs);
+    LibraryGame game;
+    game.id = "game";
+    game.installPath = installPath;
+    game.components = {{.id = "dlc-a", .installed = true}};
+    LibraryGame busy = game;
+    busy.id = "busy";
+    LibraryGame calm = game;
+    calm.id = "calm";
+    core.m_libraryStore.setGames({game, busy, calm});
+
+    core.installFacade()->reconcileJobInstallState();
+    for (const Row& row : rows) {
+        const JobEntry* job = core.m_jobStore.jobById(row.id);
+        QVERIFY2(job, qPrintable(row.id));
+        QVERIFY2(job->status == row.outStatus, qPrintable(row.id + ": " + job->status));
+        QVERIFY2(job->detail == row.outDetail, qPrintable(row.id + ": " + job->detail));
+    }
 }
 
 void CoreFlowTests::cancelledInstallDoesNotCommit()

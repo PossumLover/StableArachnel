@@ -14,7 +14,6 @@
  "src/core/jobs/http_download_session.cpp::arachnel::core::HttpDownloadSession::addJob( const QString & jobId , const QString & url , const QString & referer , const QString & saveDirectory)": 29,
  "src/core/jobs/job_model.cpp::arachnel::core::JobModel::data( const QModelIndex & index , int role) const": 27,
  "src/core/jobs/job_orchestrator.cpp::arachnel::core::JobOrchestrator::restoreJobs()": 27,
- "src/core/jobs/job_orchestrator_progress.cpp::arachnel::core::JobOrchestrator::reportPluginProgress( const QString & jobId , const OwnedDownloadProgress & progress)": 48,
  "src/core/jobs/torbox_download_session.cpp::arachnel::core::TorBoxDownloadSession::downloadFile( const TransferPtr & t , const QUrl & url)": 29,
  "src/core/library/achievement_files.cpp::arachnel::core::readAchievementUnlocks( const QString & filePath , bool * valid)": 31,
  "src/core/library/achievement_service.cpp::arachnel::core::AchievementService::refresh( const QString & gameId , const QString & appId , const QString & language , const AchievementLocations & locations , bool force , bool notifyUnlocks)": 28,

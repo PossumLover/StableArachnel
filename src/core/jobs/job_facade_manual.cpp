@@ -43,47 +43,9 @@ void InstallFacade::retryInstall(const QString& jobId)
 
     // A downloaded update is for a game that is already installed and playable: the
     // checks below would find nothing to do and return without applying it.
-    if (!gameNeedsInstall(job->entryId) && job->kind != JobKind::Update) {
-        for (const JobEntry& addonJob : m_services.jobStore.jobs()) {
-            if (addonJob.parentEntryId != job->entryId)
-                continue;
-            if (isCatalogAddonInstalled(job->entryId, addonJob.entryId))
-                continue;
-            if (resolveAddonArtifactPath(job->entryId, addonJob.entryId).isEmpty())
-                continue;
-            installDownloadedCatalogAddon(job->entryId, addonJob.entryId);
-            return;
-        }
-
-        const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(job->entryId);
-        if (parent) {
-            for (const auto& addon : parent->addons) {
-                if (isCatalogAddonInstalled(job->entryId, addon.id))
-                    continue;
-                if (!resolveAddonArtifactPath(job->entryId, addon.id).isEmpty()) {
-                    installDownloadedCatalogAddon(job->entryId, addon.id);
-                    return;
-                }
-            }
-
-            bool pendingAddon = false;
-            for (const auto& addon : parent->addons) {
-                if (!isCatalogAddonInstalled(job->entryId, addon.id)) {
-                    pendingAddon = true;
-                    break;
-                }
-            }
-            if (pendingAddon) {
-                emit noticeRequested(QCoreApplication::translate("Core", "Add-on file not found"));
-                return;
-            }
-        }
-
-        if (m_services.libraryFacade->isEntryPlayable(job->entryId))
-            return;
-
-        // Install folder exists but launch is not ready — allow base game reinstall.
-    }
+    if (!gameNeedsInstall(job->entryId) && job->kind != JobKind::Update
+        && !retryInstalledGameAddons(job->entryId))
+        return;
 
     if (job->savePath.isEmpty() || !QDir(job->savePath).exists()) {
         emit noticeRequested(QCoreApplication::translate("Core", "Download files not found"));
@@ -104,18 +66,39 @@ void InstallFacade::retryInstall(const QString& jobId)
     m_services.installSessionService->startPluginInstall(*entry, job->sourceId, job->savePath, job->kind, job->libraryId, job->id);
 }
 
+bool InstallFacade::retryInstalledGameAddons(const QString& entryId)
+{
+    // Every downloaded add-on has a completed job, so the job list finds them all.
+    for (const JobEntry& addonJob : m_services.jobStore.jobs()) {
+        if (addonJob.parentEntryId == entryId && isAddonReadyToInstall(entryId, addonJob.entryId)) {
+            installDownloadedCatalogAddon(entryId, addonJob.entryId);
+            return false;
+        }
+    }
+    const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(entryId);
+    if (parent && std::any_of(parent->addons.cbegin(), parent->addons.cend(), [&](const CatalogComponent& addon) {
+            return !isCatalogAddonInstalled(entryId, addon.id);
+        })) {
+        emit noticeRequested(QCoreApplication::translate("Core", "Add-on file not found"));
+        return false;
+    }
+    // Install folder exists but launch is not ready — allow base game reinstall.
+    return !m_services.libraryFacade->isEntryPlayable(entryId);
+}
+
+bool InstallFacade::isAddonReadyToInstall(const QString& gameId, const QString& addonId) const
+{
+    return !isCatalogAddonInstalled(gameId, addonId) && !resolveAddonArtifactPath(gameId, addonId).isEmpty();
+}
+
 bool InstallFacade::canRetryJobInstall(const QString& jobId) const
 {
     const JobEntry* job = m_services.jobStore.jobById(jobId);
     if (!job || !jobHasInstallableFiles(*job))
         return false;
 
-    const auto addonReady = [this](const QString& gameId, const QString& addonId) {
-        return !isCatalogAddonInstalled(gameId, addonId)
-               && !resolveAddonArtifactPath(gameId, addonId).isEmpty();
-    };
     if (!job->parentEntryId.isEmpty())
-        return addonReady(job->parentEntryId, job->entryId);
+        return isAddonReadyToInstall(job->parentEntryId, job->entryId);
     if (gameNeedsInstall(job->entryId) || job->kind == JobKind::Update)
         return !job->savePath.isEmpty() && QDir(job->savePath).exists();
 
@@ -124,14 +107,14 @@ bool InstallFacade::canRetryJobInstall(const QString& jobId) const
         const QVector<JobEntry>& jobs = m_services.jobStore.jobs();
         return std::any_of(jobs.cbegin(), jobs.cend(), [&](const JobEntry& addonJob) {
             return addonJob.parentEntryId == job->entryId
-                   && addonReady(job->entryId, addonJob.entryId);
+                   && isAddonReadyToInstall(job->entryId, addonJob.entryId);
         });
     }
     const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(job->entryId);
     return parent
            && std::any_of(parent->addons.cbegin(), parent->addons.cend(),
                           [&](const CatalogComponent& addon) {
-                              return addonReady(job->entryId, addon.id);
+                              return isAddonReadyToInstall(job->entryId, addon.id);
                           });
 }
 
