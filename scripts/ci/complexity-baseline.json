@@ -23,6 +23,5 @@
  "src/core/runtime/installscript_vdf.cpp::arachnel::core::tokenizeVdf( const QString & text)": 26,
  "src/core/runtime/runtime_dependency_service_install.cpp::arachnel::core::RuntimeDependencyService::installDepotIntoContainer( const RuntimeDepotRef & depot , const RuntimeEnsureRequest & request , const std :: function<void(const QString&)> & onStatus , QString * errorOut) const": 34,
  "src/core/settings/settings_store_persistence.cpp::arachnel::core::SettingsStore::load()": 29,
- "src/core/torrent/torrent_session_poll.cpp::TorrentSession::pollAlerts()": 36,
- "src/core/util/file_utils.cpp::arachnel::core::movePathRecursive( const QString & src , const QString & dst , QString * errorOut , const FileProgressCallback & onProgress , QString * cleanupWarning)": 39
+ "src/core/torrent/torrent_session_poll.cpp::TorrentSession::pollAlerts()": 36
 }

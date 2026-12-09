@@ -15,6 +15,7 @@
 #include <QThread>
 #include <QTemporaryDir>
 #include <filesystem>
+#include <optional>
 #include <unordered_map>
 
 #include <algorithm>
@@ -177,26 +178,96 @@ bool copyPathRecursive(const QString& src, const QString& dst, QString* errorOut
     return true;
 }
 
+namespace {
+namespace fs = std::filesystem;
+using CopiedTimes = std::unordered_map<fs::path, fs::file_time_type>;
+
+// Copies the source tree into the stage. Returns why it stopped, or empty once every entry is copied.
+QString copyIntoStage(const fs::path& from, const fs::path& to, const QString& src,
+                      const FileProgressCallback& onProgress, CopiedTimes& copiedAt, size_t& copiedEntries)
+{
+    fs::create_directory(to);
+    const qint64 total = pathByteSize(src);
+    qint64 copied = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(from)) {
+        const auto output = to / entry.path().lexically_relative(from);
+#ifdef Q_OS_WIN
+        if (QFileInfo(entry.path()).isJunction())
+            return QCoreApplication::translate("Core", "Cannot move a directory junction: %1")
+                .arg(QFileInfo(entry.path()).absoluteFilePath());
+#endif
+        const auto type = entry.symlink_status();
+        if (fs::is_symlink(type)) {
+            fs::copy_symlink(entry.path(), output);
+        } else if (fs::is_directory(type)) {
+            fs::create_directory(output);
+        } else if (fs::is_regular_file(type)) {
+            const auto timestamp = entry.last_write_time();
+            fs::copy_file(entry.path(), output);
+            const auto size = entry.file_size();
+            if (fs::file_size(output) != size || timestamp != entry.last_write_time())
+                return QCoreApplication::translate("Core", "Incomplete copy: %1").arg(src);
+            fs::last_write_time(output, timestamp);
+            copiedAt.emplace(entry.path(), timestamp);
+            copied += static_cast<qint64>(size);
+            if (onProgress) onProgress(copied, total);
+        } else {
+            return QCoreApplication::translate("Core", "Unsupported file in %1").arg(src);
+        }
+        ++copiedEntries;
+    }
+    return {};
+}
+
+// Rewalk the source before committing: a save or update during a long
+// copy must not disappear when we remove the original installation.
+bool stageMatchesSource(const fs::path& from, const fs::path& to, const CopiedTimes& copiedAt,
+                        size_t copiedEntries)
+{
+    size_t verified = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(from)) {
+        const auto output = to / entry.path().lexically_relative(from);
+        const auto type = entry.symlink_status();
+        const auto stamp = copiedAt.find(entry.path());
+        if (type.type() != fs::symlink_status(output).type()
+            || (fs::is_regular_file(type) && (entry.file_size() != fs::file_size(output)
+                || stamp == copiedAt.end() || stamp->second != entry.last_write_time()))
+            || (fs::is_symlink(type) && fs::read_symlink(entry.path()) != fs::read_symlink(output)))
+            return false;
+        ++verified;
+    }
+    return verified == copiedEntries;
+}
+
+// Why src cannot move to dst, or empty. On success parentOut is dst's (now existing) parent.
+QString moveRefusal(const QString& src, const QString& dst, QString* parentOut)
+{
+    const QFileInfo source(src), target(dst);
+    if (src.isEmpty() || dst.isEmpty() || !source.isDir() || source.isSymLink() || source.isJunction()
+        || target.exists() || target.isSymLink())
+        return QCoreApplication::translate("Core", "Missing source or destination already exists: %1").arg(dst);
+    const QString root = source.canonicalFilePath();
+    if (!QDir().mkpath(target.absolutePath()))
+        return QCoreApplication::translate("Core", "Cannot create destination folder: %1").arg(dst);
+    *parentOut = QFileInfo(target.absolutePath()).canonicalFilePath();
+    const QString rel = QDir(root).relativeFilePath(*parentOut);
+    if (root.isEmpty() || parentOut->isEmpty() || (!QDir::isAbsolutePath(rel)
+        && rel != QStringLiteral("..") && !rel.startsWith(QStringLiteral("../"))))
+        return QCoreApplication::translate("Core", "Destination is inside the source folder");
+    return {};
+}
+} // namespace
+
 bool movePathRecursive(const QString& src, const QString& dst, QString* errorOut,
                        const FileProgressCallback& onProgress, QString* cleanupWarning)
 {
-    namespace fs = std::filesystem;
     auto fail = [&](const QString& error) {
         if (errorOut) *errorOut = error;
         return false;
     };
-    const QFileInfo source(src), target(dst);
-    if (src.isEmpty() || dst.isEmpty() || !source.isDir() || source.isSymLink() || source.isJunction()
-        || target.exists() || target.isSymLink())
-        return fail(QCoreApplication::translate("Core", "Missing source or destination already exists: %1").arg(dst));
-    const QString root = source.canonicalFilePath();
-    if (!QDir().mkpath(target.absolutePath()))
-        return fail(QCoreApplication::translate("Core", "Cannot create destination folder: %1").arg(dst));
-    const QString parent = QFileInfo(target.absolutePath()).canonicalFilePath();
-    const QString rel = QDir(root).relativeFilePath(parent);
-    if (root.isEmpty() || parent.isEmpty() || (!QDir::isAbsolutePath(rel)
-        && rel != QStringLiteral("..") && !rel.startsWith(QStringLiteral("../"))))
-        return fail(QCoreApplication::translate("Core", "Destination is inside the source folder"));
+    QString parent;
+    if (const QString why = moveRefusal(src, dst, &parent); !why.isEmpty())
+        return fail(why);
     if (QDir().rename(src, dst))
         return true;
 
@@ -205,55 +276,14 @@ bool movePathRecursive(const QString& src, const QString& dst, QString* errorOut
     QTemporaryDir stage(QDir(parent).filePath(QStringLiteral(".sprout-move-XXXXXX")));
     if (!stage.isValid()) return fail(stage.errorString());
     const QString staged = stage.filePath(QStringLiteral("install"));
-    const auto from = source.filesystemAbsoluteFilePath();
+    const auto from = QFileInfo(src).filesystemAbsoluteFilePath();
     const auto to = QFileInfo(staged).filesystemAbsoluteFilePath();
     try {
-        fs::create_directory(to);
-        qint64 total = pathByteSize(src), copied = 0;
+        CopiedTimes copiedAt;
         size_t copiedEntries = 0;
-        std::unordered_map<fs::path, fs::file_time_type> copiedAt;
-        for (const auto& entry : fs::recursive_directory_iterator(from)) {
-            const auto output = to / entry.path().lexically_relative(from);
-#ifdef Q_OS_WIN
-            if (QFileInfo(entry.path()).isJunction())
-                return fail(QCoreApplication::translate("Core", "Cannot move a directory junction: %1")
-                                .arg(QFileInfo(entry.path()).absoluteFilePath()));
-#endif
-            const auto type = entry.symlink_status();
-            if (fs::is_symlink(type)) {
-                fs::copy_symlink(entry.path(), output);
-            } else if (fs::is_directory(type)) {
-                fs::create_directory(output);
-            } else if (fs::is_regular_file(type)) {
-                const auto timestamp = entry.last_write_time();
-                fs::copy_file(entry.path(), output);
-                const auto size = entry.file_size();
-                if (fs::file_size(output) != size || timestamp != entry.last_write_time())
-                    return fail(QCoreApplication::translate("Core", "Incomplete copy: %1").arg(src));
-                fs::last_write_time(output, timestamp);
-                copiedAt.emplace(entry.path(), timestamp);
-                copied += static_cast<qint64>(size);
-                if (onProgress) onProgress(copied, total);
-            } else {
-                return fail(QCoreApplication::translate("Core", "Unsupported file in %1").arg(src));
-            }
-            ++copiedEntries;
-        }
-        // Rewalk the source before committing: a save or update during a long
-        // copy must not disappear when we remove the original installation.
-        size_t verified = 0;
-        for (const auto& entry : fs::recursive_directory_iterator(from)) {
-            const auto output = to / entry.path().lexically_relative(from);
-            const auto type = entry.symlink_status();
-            const auto stamp = copiedAt.find(entry.path());
-            if (type.type() != fs::symlink_status(output).type()
-                || (fs::is_regular_file(type) && (entry.file_size() != fs::file_size(output)
-                    || stamp == copiedAt.end() || stamp->second != entry.last_write_time()))
-                || (fs::is_symlink(type) && fs::read_symlink(entry.path()) != fs::read_symlink(output)))
-                return fail(QCoreApplication::translate("Core", "Game files changed while moving: %1").arg(src));
-            ++verified;
-        }
-        if (verified != copiedEntries)
+        if (const QString error = copyIntoStage(from, to, src, onProgress, copiedAt, copiedEntries); !error.isEmpty())
+            return fail(error);
+        if (!stageMatchesSource(from, to, copiedAt, copiedEntries))
             return fail(QCoreApplication::translate("Core", "Game files changed while moving: %1").arg(src));
     } catch (const fs::filesystem_error& e) {
         return fail(QString::fromLocal8Bit(e.what()));
@@ -381,6 +411,39 @@ QByteArray firstJsonObject(const QByteArray& data)
     return {};
 }
 
+namespace {
+// The object Unity wrote, or the first object in the file when bytes were left after it.
+std::optional<QJsonObject> readAssembliesJson(const QByteArray& raw, bool* trailing)
+{
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
+    *trailing = parseError.error != QJsonParseError::NoError || !doc.isObject();
+    if (*trailing)
+        doc = QJsonDocument::fromJson(firstJsonObject(raw), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return std::nullopt;
+    return doc.object();
+}
+
+// Points a Posix Facepunch.Steamworks entry at the Win64 DLL shipped beside it.
+bool swapPosixSteamworks(QJsonObject& root, const QDir& managed)
+{
+    if (!QFileInfo::exists(managed.filePath(QStringLiteral("Facepunch.Steamworks.Win64.dll"))))
+        return false;
+    QJsonArray names = root.value(QStringLiteral("names")).toArray();
+    bool swapped = false;
+    for (int i = 0; i < names.size(); ++i) {
+        if (names.at(i).toString() == QLatin1String("Facepunch.Steamworks.Posix.dll")) {
+            names[i] = QStringLiteral("Facepunch.Steamworks.Win64.dll");
+            swapped = true;
+        }
+    }
+    if (swapped)
+        root.insert(QStringLiteral("names"), names);
+    return swapped;
+}
+} // namespace
+
 bool healUnityScriptingAssembliesFile(const QString& jsonPath)
 {
     QFile file(jsonPath);
@@ -391,45 +454,20 @@ bool healUnityScriptingAssembliesFile(const QString& jsonPath)
     if (raw.trimmed().isEmpty())
         return false;
 
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
-    const bool leftoverBytes = parseError.error != QJsonParseError::NoError || !doc.isObject();
-    if (leftoverBytes) {
-        const QByteArray first = firstJsonObject(raw);
-        if (first.isEmpty())
-            return false;
-        doc = QJsonDocument::fromJson(first, &parseError);
-        if (parseError.error != QJsonParseError::NoError || !doc.isObject())
-            return false;
-    }
-
-    QJsonObject root = doc.object();
-    QJsonArray names = root.value(QStringLiteral("names")).toArray();
-    const QJsonArray types = root.value(QStringLiteral("types")).toArray();
-    if (names.isEmpty() || names.size() != types.size())
+    bool trailing = false;
+    std::optional<QJsonObject> root = readAssembliesJson(raw, &trailing);
+    if (!root)
         return false;
-
-    const QDir managed(QFileInfo(jsonPath).absolutePath());
-    const bool hasWin64 =
-        QFileInfo::exists(managed.filePath(QStringLiteral("Facepunch.Steamworks.Win64.dll")));
-    bool swappedSteamworks = false;
-    if (hasWin64) {
-        for (int i = 0; i < names.size(); ++i) {
-            if (names.at(i).toString() == QLatin1String("Facepunch.Steamworks.Posix.dll")) {
-                names[i] = QStringLiteral("Facepunch.Steamworks.Win64.dll");
-                swappedSteamworks = true;
-            }
-        }
-        if (swappedSteamworks)
-            root.insert(QStringLiteral("names"), names);
-    }
-
-    if (!leftoverBytes && !swappedSteamworks)
+    const qsizetype names = root->value(QStringLiteral("names")).toArray().size();
+    if (names == 0 || names != root->value(QStringLiteral("types")).toArray().size())
+        return false;
+    const bool swapped = swapPosixSteamworks(*root, QDir(QFileInfo(jsonPath).absolutePath()));
+    if (!trailing && !swapped)
         return false;
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    file.write(QJsonDocument(*root).toJson(QJsonDocument::Compact));
     return true;
 }
 
@@ -479,6 +517,57 @@ bool mergeLayoutEntry(const QString& src, const QString& dst)
     std::filesystem::rename(from.filesystemFilePath(), to.filesystemFilePath(), ec);
     return !ec;
 }
+
+// "a\\b\\c" left by a Windows depot manifest becomes a/b/c beside it.
+bool splitBackslashEntry(const QString& src)
+{
+    const QFileInfo info(src);
+    if (!info.exists())
+        return false;
+    QStringList parts = info.fileName().split(QLatin1Char('\\'));
+    if (parts.contains(QString()) || parts.contains(QStringLiteral(".."))
+        || parts.contains(QStringLiteral(".")))
+        return false;
+    const QString leaf = parts.takeLast();
+    QDir parent = info.dir();
+    for (const QString& part : parts) {
+        if (QFileInfo(parent.filePath(part)).isSymLink()
+            || (!parent.exists(part) && !parent.mkdir(part)) || !parent.cd(part))
+            return false;
+    }
+    return mergeLayoutEntry(src, parent.filePath(leaf));
+}
+
+// The steamidra marker records the launch path with the same backslashes.
+void normalizeSteamidraMarker(const QString& installPath)
+{
+    QFile file(QDir(installPath).filePath(QStringLiteral(".arachnel-steamidra")));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray data = file.readAll();
+    file.close();
+    QByteArray rewritten = data;
+    const QJsonDocument doc = QJsonDocument::fromJson(data);
+    if (doc.isObject()) {
+        QJsonObject root = doc.object();
+        QJsonObject launch = root.value(QStringLiteral("launch")).toObject();
+        QString path = launch.value(QStringLiteral("path")).toString();
+        if (!path.contains(QLatin1Char('\\')))
+            return;
+        launch.insert(QStringLiteral("path"), path.replace(QLatin1Char('\\'), QLatin1Char('/')));
+        root.insert(QStringLiteral("launch"), launch);
+        rewritten = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    } else {
+        rewritten.replace(QByteArray("\\\\"), QByteArray("/"));
+        rewritten.replace('\\', '/');
+        if (rewritten == data)
+            return;
+    }
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(rewritten);
+        file.close();
+    }
+}
 }
 #endif
 
@@ -504,60 +593,8 @@ int healWindowsInstallLayout(const QString& installPath)
         return a.size() > b.size();
     });
 
-    int moved = 0;
-    for (const QString& src : broken) {
-        const QFileInfo info(src);
-        if (!info.exists())
-            continue;
-        QStringList parts = info.fileName().split(QLatin1Char('\\'));
-        if (parts.contains(QString()) || parts.contains(QStringLiteral(".."))
-            || parts.contains(QStringLiteral(".")))
-            continue;
-        const QString leaf = parts.takeLast();
-        QDir parent = info.dir();
-        bool valid = true;
-        for (const QString& part : parts) {
-            if (QFileInfo(parent.filePath(part)).isSymLink()
-                || (!parent.exists(part) && !parent.mkdir(part)) || !parent.cd(part)) {
-                valid = false;
-                break;
-            }
-        }
-        if (valid && mergeLayoutEntry(src, parent.filePath(leaf)))
-            ++moved;
-    }
-
-    const QString marker = QDir(installPath).filePath(QStringLiteral(".arachnel-steamidra"));
-    if (QFileInfo::exists(marker)) {
-        QFile file(marker);
-        if (file.open(QIODevice::ReadOnly)) {
-            const QByteArray data = file.readAll();
-            file.close();
-            const QJsonDocument doc = QJsonDocument::fromJson(data);
-            if (doc.isObject()) {
-                QJsonObject root = doc.object();
-                QJsonObject launch = root.value(QStringLiteral("launch")).toObject();
-                QString path = launch.value(QStringLiteral("path")).toString();
-                if (path.contains(QLatin1Char('\\'))) {
-                    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
-                    launch.insert(QStringLiteral("path"), path);
-                    root.insert(QStringLiteral("launch"), launch);
-                    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-                        file.close();
-                    }
-                }
-            } else {
-                QByteArray raw = data;
-                raw.replace(QByteArray("\\\\"), QByteArray("/"));
-                raw.replace('\\', '/');
-                if (raw != data && file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    file.write(raw);
-                    file.close();
-                }
-            }
-        }
-    }
+    const int moved = static_cast<int>(std::count_if(broken.cbegin(), broken.cend(), splitBackslashEntry));
+    normalizeSteamidraMarker(installPath);
     return moved;
 #endif
 }

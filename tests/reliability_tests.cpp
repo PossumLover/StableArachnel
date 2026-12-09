@@ -154,7 +154,9 @@ private slots:
         QVERIFY(QDir().mkpath(src) && QDir().mkpath(dst));
         QVERIFY(writeFile(src + "/.marker", "new"));
         QVERIFY(writeFile(dst + "/.marker", "old"));
-        QVERIFY(!movePathRecursive(src, dst));
+        QString error;
+        QVERIFY(!movePathRecursive(src, dst, &error));
+        QCOMPARE(error, "Missing source or destination already exists: " + dst);
         QCOMPARE(contents(src + "/.marker"), "new");
         QCOMPARE(contents(dst + "/.marker"), "old");
     }
@@ -336,6 +338,25 @@ private slots:
         QVERIFY(!QFileInfo::exists(dst));
         QCOMPARE(contents(src + "/a"), "first");
         QCOMPARE(QDir(dest.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList{});
+    }
+
+    void moveAbortsWhenSourceLosesFile()
+    {
+        QTemporaryDir source, dest(QStringLiteral("/dev/shm/sprout-test-XXXXXX"));
+        if (!dest.isValid()) QSKIP("No writable /dev/shm");
+        QVERIFY(source.isValid());
+        const auto src = source.filePath("game"), dst = dest.filePath("game");
+        QVERIFY(QDir().mkpath(src));
+        QVERIFY(writeFile(src + "/a", "first"));
+        QVERIFY(writeFile(src + "/b", "second"));
+        QString error;
+        QVERIFY(!movePathRecursive(src, dst, &error, [&](qint64 copied, qint64 total) {
+            if (copied == total)
+                QFile::remove(src + "/a");
+        }));
+        QCOMPARE(error, "Game files changed while moving: " + src);
+        QVERIFY(!QFileInfo::exists(dst));
+        QCOMPARE(contents(src + "/b"), "second");
     }
 
     void moveRefusesUnsupportedFiles()
