@@ -41,7 +41,8 @@ class GameMetadataService : public QObject
     Q_OBJECT
 
 public:
-    explicit GameMetadataService(QObject* parent = nullptr);
+    // network: injected by tests; the service makes its own when null.
+    explicit GameMetadataService(QObject* parent = nullptr, QNetworkAccessManager* network = nullptr);
 
     void loadCache();
     void saveCache();
@@ -102,6 +103,8 @@ private:
                             MetadataFetchMode mode, const QString& languageCode,
                             const GameMetadata& cached);
     void tryDeferredFull(const QString& entryId);
+    bool serveCachedDetails(const QString& entryId, const QString& title, const GameMetadata& cached,
+                            const QString& catalogAppId, const QString& uiLanguage);
     int indexOfPending(const QString& entryId) const;
 
     struct DeferredFullRequest {

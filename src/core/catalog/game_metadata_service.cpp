@@ -24,9 +24,9 @@ namespace arachnel::core {
 
 #include "game_metadata_service_helpers.h"
 
-GameMetadataService::GameMetadataService(QObject* parent)
+GameMetadataService::GameMetadataService(QObject* parent, QNetworkAccessManager* network)
     : QObject(parent)
-    , m_network(new QNetworkAccessManager(this))
+    , m_network(network ? network : new QNetworkAccessManager(this))
     , m_saveTimer(new QTimer(this))
 {
     m_saveTimer->setSingleShot(true);
@@ -253,6 +253,38 @@ void GameMetadataService::startKnownAppFetch(const QString& entryId, const QStri
         requestStoreAssets(entryId, title, appId, mode, {}, languageCode);
 }
 
+// Full details for a cached entry whose cover and description are current. Returns false when
+// there is too little cached media to show anything yet, so the caller fetches normally.
+bool GameMetadataService::serveCachedDetails(const QString& entryId, const QString& title,
+                                             const GameMetadata& cached, const QString& catalogAppId,
+                                             const QString& uiLanguage)
+{
+    const QString sizeAppId = !catalogAppId.isEmpty() ? catalogAppId : cached.steamAppId.trimmed();
+    if (hasCachedMedia(cached)) {
+        emit metadataReady(entryId, cached);
+        if (cached.sizeLabel.isEmpty() && !sizeAppId.isEmpty()) {
+            m_inFlight.insert(entryId);
+            requestDepotSize(entryId, title, sizeAppId);
+        }
+        return true;
+    }
+    // Screenshots or a trailer are missing, so the media is due a refresh when the app is known.
+    // Screenshots alone are enough for peek - show them without waiting for the trailer.
+    if (!cached.screenshotUrls.isEmpty())
+        emit metadataReady(entryId, cached);
+    if (!sizeAppId.isEmpty()) {
+        startKnownAppFetch(entryId, title, sizeAppId, MetadataFetchMode::Full, uiLanguage, cached);
+        return true;
+    }
+    if (!cached.screenshotUrls.isEmpty())
+        return true;
+    if (!cached.trailerUrl.isEmpty()) {
+        emit metadataReady(entryId, cached);
+        return true;
+    }
+    return false;
+}
+
 void GameMetadataService::queueFetch(const QString& entryId, const QString& title,
                                      MetadataFetchMode mode, const QString& languageCode,
                                      const QString& knownSteamAppId)
@@ -282,41 +314,9 @@ void GameMetadataService::queueFetch(const QString& entryId, const QString& titl
     }
     if (mode == MetadataFetchMode::Full && isVerticalLibraryCover(cached.coverUrl)
         && !cached.description.isEmpty()
-        && cached.descriptionLanguage.compare(uiLanguage, Qt::CaseInsensitive) == 0) {
-        const QString sizeAppId = !appId.isEmpty() ? appId : cached.steamAppId.trimmed();
-        if (hasCachedMedia(cached)) {
-            emit metadataReady(entryId, cached);
-            if (cached.sizeLabel.isEmpty() && !sizeAppId.isEmpty()) {
-                m_inFlight.insert(entryId);
-                requestDepotSize(entryId, title, sizeAppId);
-            }
-            return;
-        }
-        // Screenshots alone are enough for peek - don't block on trailer refresh.
-        if (!cached.screenshotUrls.isEmpty()) {
-            emit metadataReady(entryId, cached);
-            if (!sizeAppId.isEmpty() && needsMediaRefresh(cached)) {
-                startKnownAppFetch(entryId, title, sizeAppId, mode, uiLanguage, cached);
-                return;
-            }
-            if (cached.sizeLabel.isEmpty() && !sizeAppId.isEmpty()) {
-                m_inFlight.insert(entryId);
-                requestDepotSize(entryId, title, sizeAppId);
-            }
-            return;
-        }
-        if (!sizeAppId.isEmpty() && needsMediaRefresh(cached)) {
-            startKnownAppFetch(entryId, title, sizeAppId, mode, uiLanguage, cached);
-            return;
-        }
-        if (!cached.trailerUrl.isEmpty()) {
-            emit metadataReady(entryId, cached);
-            if (cached.sizeLabel.isEmpty() && !sizeAppId.isEmpty()) {
-                m_inFlight.insert(entryId);
-                requestDepotSize(entryId, title, sizeAppId);
-            }
-            return;
-        }
+        && cached.descriptionLanguage.compare(uiLanguage, Qt::CaseInsensitive) == 0
+        && serveCachedDetails(entryId, title, cached, appId, uiLanguage)) {
+        return;
     }
 
     if (m_inFlight.contains(entryId)) {

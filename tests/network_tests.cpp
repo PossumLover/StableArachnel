@@ -12,6 +12,7 @@
 #include "library_store.h"
 #include "library_snapshot.h"
 #include "achievement_service.h"
+#include "game_metadata_service.h"
 #include "library_view_model.h"
 #include "torbox_cache_service.h"
 #include "hydra_catalog_client.h"
@@ -828,6 +829,95 @@ private slots:
             .value(QStringLiteral("unlockedAt")).toLongLong(), 1700000000000LL);
         QCOMPARE(notifications.count(), 0);
         QVERIFY(network.requests.isEmpty());
+    }
+    void metadataQueueFetch_data()
+    {
+        // cache: comma-separated fields of the cached entry for "Game":
+        //   cover, desc=<lang>, shots, trailer, thumb, size, app
+        QTest::addColumn<QString>("cache");
+        QTest::addColumn<bool>("full");
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("knownApp");
+        QTest::addColumn<QString>("expected"); // signals emitted at once | first request
+        const QString all = QStringLiteral("cover,desc=en,shots,trailer,thumb,size,app");
+        const QString items = QStringLiteral("api.steampowered.com/IStoreBrowseService/GetItems/v1/");
+        QTest::newRow("cover only, cover cached") << "cover" << false << "en" << "" << "cover|";
+        QTest::newRow("full, everything cached") << all << true << "en" << "" << "metadata|";
+        QTest::newRow("full, size missing") << "cover,desc=en,shots,trailer,thumb,app" << true << "en" << ""
+                                            << "metadata|api.steamcmd.net/v1/info/42";
+        QTest::newRow("full, no trailer yet") << "cover,desc=en,shots,size,app" << true << "en" << ""
+                                              << "metadata|store.steampowered.com/api/appdetails";
+        QTest::newRow("full, no trailer, no app id") << "cover,desc=en,shots,size" << true << "en" << ""
+                                                     << "metadata|";
+        QTest::newRow("full, shots only, size missing") << "cover,desc=en,shots,trailer,app" << true << "en" << ""
+                                                        << "metadata|api.steamcmd.net/v1/info/42";
+        QTest::newRow("full, trailer without shots") << "cover,desc=en,trailer,thumb,app" << true << "en" << ""
+                                                     << "|store.steampowered.com/api/appdetails";
+        QTest::newRow("full, trailer without shots, no app") << "cover,desc=en,trailer,thumb" << true << "en" << ""
+                                                             << "metadata|";
+        QTest::newRow("full, trailer only, size missing, no app") << "cover,desc=en,trailer,thumb" << true << "en"
+                                                                  << "" << "metadata|";
+        QTest::newRow("full, description in another language") << all << true << "ru" << "" << "|store.steampowered.com/api/storesearch/";
+        QTest::newRow("full, nothing cached") << "" << true << "en" << "" << "|store.steampowered.com/api/storesearch/";
+        QTest::newRow("full, empty language means English") << all << true << "  " << "" << "metadata|";
+        QTest::newRow("full, catalog knows the app") << "" << true << "en" << "77" << "|" + items;
+        QTest::newRow("cover only, catalog knows the app") << "" << false << "en" << "77" << "|" + items;
+        QTest::newRow("cover only, cached app id") << "app" << false << "en" << "" << "|" + items;
+        QTest::newRow("cover only, nothing cached") << "" << false << "en" << "" << "|store.steampowered.com/api/storesearch/";
+        QTest::newRow("cover only, catalog app id with cover cached") << "cover" << false << "en" << "77" << "cover|";
+    }
+    void metadataQueueFetch()
+    {
+        QFETCH(QString, cache);
+        QFETCH(bool, full);
+        QFETCH(QString, language);
+        QFETCH(QString, knownApp);
+        QFETCH(QString, expected);
+        QJsonObject entry;
+        const QStringList fields = cache.split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString& field : fields) {
+            if (field == QStringLiteral("cover"))
+                entry.insert(QStringLiteral("coverUrl"), QStringLiteral("https://cdn.example/42/library_600x900.jpg"));
+            else if (field.startsWith(QStringLiteral("desc="))) {
+                entry.insert(QStringLiteral("description"), QStringLiteral("About"));
+                entry.insert(QStringLiteral("descriptionLanguage"), field.mid(5));
+            } else if (field == QStringLiteral("shots"))
+                entry.insert(QStringLiteral("screenshotUrls"), QJsonArray{QStringLiteral("https://cdn.example/s.jpg")});
+            else if (field == QStringLiteral("trailer"))
+                entry.insert(QStringLiteral("trailerUrl"), QStringLiteral("https://video.example/movie_max.mp4"));
+            else if (field == QStringLiteral("thumb"))
+                entry.insert(QStringLiteral("trailerThumbnailUrl"), QStringLiteral("https://cdn.example/t.jpg"));
+            else if (field == QStringLiteral("size"))
+                entry.insert(QStringLiteral("sizeLabel"), QStringLiteral("12 GB"));
+            else if (field == QStringLiteral("app"))
+                entry.insert(QStringLiteral("steamAppId"), QStringLiteral("42"));
+        }
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QVERIFY(QDir().mkpath(dir));
+        {
+            QFile file(dir + QStringLiteral("/metadata-cache.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(QJsonObject{{QStringLiteral("_version"), 2}, {QStringLiteral("Game"), entry}}).toJson());
+        }
+        FakeNetwork network;
+        network.handler = [](const auto&, const auto&) { return Response{"", 404}; };
+        GameMetadataService service(nullptr, &network);
+        service.loadCache();
+        QStringList emitted;
+        connect(&service, &GameMetadataService::coverReady, this, [&](auto&&...) { emitted << QStringLiteral("cover"); });
+        connect(&service, &GameMetadataService::metadataReady, this, [&](auto&&...) { emitted << QStringLiteral("metadata"); });
+        service.queueFetch(QStringLiteral("e1"), QStringLiteral("Game"),
+                           full ? MetadataFetchMode::Full : MetadataFetchMode::CoverOnly, language, knownApp);
+        const QString atOnce = emitted.join(QLatin1Char(','));
+        QTest::qWait(30);
+        const QString first = network.requests.isEmpty()
+            ? QString()
+            : network.requests.first().url().host() + network.requests.first().url().path();
+        const QString actual = atOnce + QLatin1Char('|') + first;
+        QCOMPARE(actual, expected);
+        if (!knownApp.isEmpty())
+            QCOMPARE(service.metadataForTitle(QStringLiteral("Game")).steamAppId, knownApp);
+        QFile::remove(dir + QStringLiteral("/metadata-cache.json"));
     }
     void achievementRefreshRules()
     {

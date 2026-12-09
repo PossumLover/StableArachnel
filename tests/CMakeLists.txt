@@ -10,6 +10,8 @@ set(transport_test_sources
     ${core}/torrent/torrent_session.h
     ${core}/jobs/http_download_session.h
     ${core}/catalog/hydra_catalog_client.cpp
+    ${core}/catalog/game_metadata_service.cpp
+    ${core}/catalog/game_metadata_service_network.cpp
     ${core}/catalog/catalog_parser.cpp
     ${core}/catalog/catalog_identity.cpp
     ${core}/catalog/catalog_merge.cpp
