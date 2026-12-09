@@ -21,7 +21,7 @@ Item {
     property var healthIssues: []
 
     function refreshHealth() {
-        healthIssues = Core.libraryHealth(gameId)
+        healthIssues = LibraryFacade.libraryHealth(gameId)
     }
 
     readonly property bool hasAddons: componentCount > 0
@@ -65,7 +65,7 @@ Item {
 
     readonly property bool hasInstallFolder: root.installPath.length > 0
     readonly property bool showJobStatus: !root.hasInstallFolder
-        && !Core.isEntryPlayable(root.gameId)
+        && !LibraryFacade.isEntryPlayable(root.gameId)
         && !!(activeJob.jobId)
         && (activeJob.inProgress
             || activeJob.status === "installing"
@@ -101,7 +101,7 @@ Item {
         return MD.Token.icon.pause
     }
 
-    readonly property bool isRunning: Core.gameRunning && Core.runningGameId === root.gameId
+    readonly property bool isRunning: LibraryFacade.gameRunning && LibraryFacade.runningGameId === root.gameId
 
     signal openDetails(string gameId)
     signal requestUpdate(string gameId)
@@ -118,7 +118,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: LibraryFacade
         function onLibraryHealthChanged(gameId) {
             if (gameId === root.gameId)
                 root.refreshHealth()

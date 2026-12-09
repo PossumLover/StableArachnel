@@ -46,16 +46,16 @@ MD.Pane {
             mouseClick(organization)
             tryCompare(menu, "opened", true)
             mouseClick(menu.itemAt(1))
-            compare(Core.savedGameId, "game")
-            compare(Core.savedGameStatus, "backlog")
+            compare(LibraryFacade.savedGameId, "game")
+            compare(LibraryFacade.savedGameStatus, "backlog")
             tryCompare(menu, "visible", false)
-            organization.playStatus = Core.savedGameStatus
+            organization.playStatus = LibraryFacade.savedGameStatus
             compare(organization.text, "List: Backlog")
             mouseClick(organization)
             tryCompare(menu, "opened", true)
             compare(menu.itemAt(1).selected, true)
             mouseClick(menu.itemAt(0))
-            compare(Core.savedGameStatus, "")
+            compare(LibraryFacade.savedGameStatus, "")
         }
         function test_narrow_search_data() {
             return [{ tag: "ltr", mirrored: false }, { tag: "rtl", mirrored: true }]

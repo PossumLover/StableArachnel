@@ -173,7 +173,7 @@ void CoreController::wireCatalogCovers()
                 game.coverUrl = coverUrl;
                 m_libraryStore.upsertGame(game);
                 if (!m_library.replaceGame(game))
-                    syncLibraryFromStore();
+                    m_libraryFacade->syncLibraryFromStore();
             });
     connect(m_catalogCovers, &CatalogCoverCoordinator::heroCoverApplied, this,
             [this](const QString& entryId, const QString&) {
@@ -195,9 +195,6 @@ void CoreController::wireJobServices()
     m_jobOrchestrator->restoreJobs();
     resumePluginOwnedDownloads();
     connect(&m_jobs, &JobModel::jobsChanged, this, &CoreController::syncInstallKindProbeSuspension);
-    // Queued: some paths update the model before the store, and the check reads the store.
-    connect(&m_jobs, &JobModel::jobsChanged, this, &CoreController::resumeDeferredLibraryHealth,
-            Qt::QueuedConnection);
     connect(&m_settings, &SettingsStore::debridChanged, this, &CoreController::syncInstallKindProbeSuspension);
     syncInstallKindProbeSuspension();
 }
@@ -205,7 +202,6 @@ void CoreController::wireJobServices()
 void CoreController::wireInstallServices()
 {
     m_protonManager = new ProtonManager(this);
-    m_runtimeDependencyService = new RuntimeDependencyService(this);
     InstallSessionService::Hooks installHooks;
     installHooks.showNotice = [this](const QString& message, bool addToHistory) {
         showNotice(message, addToHistory);
@@ -217,7 +213,7 @@ void CoreController::wireInstallServices()
         return findCatalogAddon(entry, addonId);
     };
     installHooks.isEntryPlayable = [this](const QString& entryId) {
-        return isEntryPlayable(entryId);
+        return m_libraryFacade->isEntryPlayable(entryId);
     };
     installHooks.isAddonInstalled = [this](const QString& entryId, const QString& addonId) {
         return isCatalogAddonInstalled(entryId, addonId);
@@ -234,7 +230,7 @@ void CoreController::wireInstallServices()
     };
     installHooks.offerManualInstall = [this](const JobEntry& job) { offerManualInstallForJob(job); };
     installHooks.reconcileJobInstallState = [this]() { reconcileJobInstallState(); };
-    installHooks.syncLibrary = [this]() { syncLibraryFromStore(); };
+    installHooks.syncLibrary = [this]() { m_libraryFacade->syncLibraryFromStore(); };
     installHooks.recalculateLibraryUpdates = [this]() {
         if (!m_catalogCache.isEmpty())
             recalculateLibraryUpdates(false);
@@ -254,7 +250,7 @@ void CoreController::wireInstallServices()
         fillProtonInstallFields(entryId, protonId, executable, compatData, compatClient);
     };
     installHooks.gameCommitted = [this](const LibraryGame& game) {
-        queueLibraryHealthRefresh(game.id);
+        m_libraryFacade->queueLibraryHealthRefresh(game.id);
     };
     m_steamlessService = new SteamlessService(
         [this](const QString& message) { showNotice(message); }, this);
@@ -277,7 +273,7 @@ void CoreController::wireInstallServices()
 void CoreController::wireLibraryServices()
 {
     LibraryController::Hooks libraryHooks;
-    libraryHooks.syncLibrary = [this]() { syncLibraryFromStore(); };
+    libraryHooks.syncLibrary = [this]() { m_libraryFacade->syncLibraryFromStore(); };
     libraryHooks.removeJobs = [this](const QString& entryId) { removeJobsForEntry(entryId); };
     libraryHooks.notice = [this](const QString& message) { showNotice(message); };
     libraryHooks.deleteGameFilesAsync = [this](const QStringList& paths, const QString& title) {
@@ -305,7 +301,7 @@ void CoreController::wireLibraryServices()
         m_metadataService, std::move(libraryHooks));
 
     LibraryMaintenanceService::Hooks maintenanceHooks;
-    maintenanceHooks.syncLibrary = [this]() { syncLibraryFromStore(); };
+    maintenanceHooks.syncLibrary = [this]() { m_libraryFacade->syncLibraryFromStore(); };
     maintenanceHooks.restorePlaceholders = [this]() { restoreLibraryPlaceholders(); };
     maintenanceHooks.reconcileInstallState = [this]() { reconcileJobInstallState(); };
     maintenanceHooks.retryPendingInstalls = [this]() { retryPendingInstalls(); };
@@ -313,7 +309,7 @@ void CoreController::wireLibraryServices()
         new LibraryMaintenanceService(&m_libraryStore, &m_jobStore, std::move(maintenanceHooks));
 
     GameUpdateService::Hooks updateHooks;
-    updateHooks.syncLibrary = [this]() { syncLibraryFromStore(); };
+    updateHooks.syncLibrary = [this]() { m_libraryFacade->syncLibraryFromStore(); };
     updateHooks.notice = [this](const QString& message) { showNotice(message); };
     updateHooks.refreshCatalog = [this]() {
         const QString sourceId = m_sources.firstEnabledId();
@@ -322,7 +318,7 @@ void CoreController::wireLibraryServices()
         else
             refreshCatalog(sourceId);
     };
-    updateHooks.entryPlayable = [this](const QString& entryId) { return isEntryPlayable(entryId); };
+    updateHooks.entryPlayable = [this](const QString& entryId) { return m_libraryFacade->isEntryPlayable(entryId); };
     updateHooks.entryHasActiveJob = [this](const QString& entryId) {
         return entryHasActiveJob(entryId);
     };
@@ -467,17 +463,33 @@ void CoreController::startGameMove(const GameMoveWork& work)
     }));
 }
 
+void CoreController::createLibraryFacade()
+{
+    LibraryFacade::Hooks hooks;
+    hooks.findLatestJob = [this](const QString& id) { return findLatestJobForEntry(id); };
+    hooks.findCatalogEntry = [this](const QString& id) { return findCatalogEntry(id); };
+    hooks.entryHasActiveJob = [this](const QString& id) { return entryHasActiveJob(id); };
+    hooks.sourceUpdating = [this](const QString& sourceId) {
+        return m_autoUpdatingOfficialPlugins && m_pluginInstallBusy && m_pluginCatalog
+            && sourceId == m_pluginCatalog->installingPluginId();
+    };
+    m_libraryFacade = new LibraryFacade({m_library, m_libraryStore, m_settings, m_sources,
+        m_jobStore, m_libraryController, m_launchController, m_pluginHost, m_protonManager,
+        m_coverCache, m_metadataService, m_gameUpdates, m_quitRequested}, std::move(hooks), this);
+    connect(m_libraryFacade, &LibraryFacade::noticeRequested, this,
+            [this](const QString& message) { showNotice(message); });
+}
+
 void CoreController::wireLaunchServices()
 {
     LaunchController::Hooks launchHooks;
-    wireAchievements();
     launchHooks.notice = [this](const QString& message) { showNotice(message); };
     launchHooks.ensureRuntime = [this](const LibraryGame& game, std::function<void(bool)> done) {
-        ensureRuntimeDependenciesForGame(game, std::move(done));
+        m_libraryFacade->ensureRuntimeDependenciesForGame(game, std::move(done));
     };
     launchHooks.touchLastPlayed = [this](const QString& gameId) {
-        touchLastPlayed(gameId);
-        refreshGameAchievements(gameId);
+        m_libraryFacade->touchLastPlayed(gameId);
+        m_libraryFacade->refreshGameAchievements(gameId);
     };
     launchHooks.playtimeProgress = [this](const QString& gameId, qint64 deltaMs,
                                          qint64 sessionMs, bool ended) {
@@ -485,7 +497,7 @@ void CoreController::wireLaunchServices()
         if (const auto* game = m_libraryStore.gameById(gameId))
             m_library.replaceGame(*game);
         if (ended)
-            queueLibraryHealthRefresh(gameId);
+            m_libraryFacade->queueLibraryHealthRefresh(gameId);
     };
     launchHooks.setOnlineFixEnabled = [this](const QString& gameId, bool enabled) {
         if (m_libraryController)
@@ -499,34 +511,16 @@ void CoreController::wireLaunchServices()
             m_libraryStore.upsertGame(updated);
             m_libraryStore.save();
             m_library.replaceGame(updated);
-            queueLibraryHealthRefresh(gameId);
+            m_libraryFacade->queueLibraryHealthRefresh(gameId);
         }
     };
     m_launchController =
         new LaunchController(&m_library, &m_settings, m_pluginHost, m_protonManager,
                              m_steamlessService, std::move(launchHooks), this);
-    connect(m_launchController, &LaunchController::runningGameChanged, this,
-            &CoreController::runningGameChanged);
-    connect(m_launchController, &LaunchController::launchSessionEnded, this,
-            &CoreController::launchSessionEnded);
-    connect(m_launchController, &LaunchController::launchSessionEnded, this,
-            [this](const QString& gameId, qint64, bool) { refreshGameAchievementsForSession(gameId, false, true); });
-    connect(m_launchController, &LaunchController::launchOptionSelectionRequested, this,
-            [this](const QString& gameId, const QVector<GameLaunchOption>& options) {
-                QVariantList list;
-                for (const auto& opt : options) {
-                    list.append(QVariantMap{
-                        {QStringLiteral("id"), opt.id},
-                        {QStringLiteral("title"), opt.title},
-                        {QStringLiteral("executable"), opt.executable},
-                        {QStringLiteral("workingDirectory"), opt.workingDirectory},
-                        {QStringLiteral("arguments"), opt.arguments},
-                        {QStringLiteral("type"), opt.type},
-                        {QStringLiteral("isDefault"), opt.isDefault},
-                    });
-                }
-                emit launchOptionSelectionRequested(gameId, list);
-            });
+    createLibraryFacade();
+    // Queued: some paths update the model before the store, and the check reads the store.
+    connect(&m_jobs, &JobModel::jobsChanged, m_libraryFacade, &LibraryFacade::resumeDeferredLibraryHealth,
+            Qt::QueuedConnection);
     m_socialController = new SocialController(this);
     connect(m_socialController, &SocialController::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
@@ -555,32 +549,6 @@ void CoreController::wireLaunchServices()
                                              m_launchController->runningGameId(),
                                              m_launchController->runningGameTitle(),
                                              m_launchController->runningGameCoverUrl());
-    });
-}
-
-void CoreController::wireAchievements()
-{
-    m_achievements = new AchievementService(this);
-    connect(m_achievements, &AchievementService::changed, this, &CoreController::gameAchievementsChanged);
-    connect(m_achievements, &AchievementService::unlocked, this,
-        [this](const QString& gameId, const QString&, const QString& title) {
-            if (!m_settings.achievementNotifications())
-                return;
-            const auto* game = m_libraryStore.gameById(gameId);
-            if (game)
-                showNotice(QCoreApplication::translate("Core", "Achievement unlocked: %1 - %2").arg(game->title, title));
-        });
-    auto* achievementTimer = new QTimer(this);
-    achievementTimer->setInterval(15000);
-    connect(achievementTimer, &QTimer::timeout, this, [this]() {
-        if (gameRunning())
-            refreshGameAchievements(runningGameId());
-    });
-    connect(this, &CoreController::runningGameChanged, achievementTimer, [this, achievementTimer]() {
-        if (gameRunning())
-            achievementTimer->start();
-        else
-            achievementTimer->stop();
     });
 }
 
@@ -899,7 +867,7 @@ void CoreController::onDownloadFailed(const QString& jobId, const QString& error
     if (retryAddonWithSiblingVersion(jobId, error))
         return;
     if (const JobEntry* job = m_jobStore.jobById(jobId); job && job->pluginDownload)
-        queueLibraryHealthRefresh(job->entryId);
+        m_libraryFacade->queueLibraryHealthRefresh(job->entryId);
     showNotice(QCoreApplication::translate("Core", "Download error: %1").arg(error));
 }
 

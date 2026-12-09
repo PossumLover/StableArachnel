@@ -1,2 +1,3 @@
 module Arachnel.Core
+singleton LibraryFacade 1.0 LibraryFacade.qml
 singleton Core 1.0 Core.qml

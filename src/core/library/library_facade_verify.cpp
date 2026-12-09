@@ -72,8 +72,8 @@ void CoreController::verifyGameFiles(const QString& entryId)
     }
     const LibraryGame game = *existing;
 
-    if (runningGameId() == entryId
-        || (m_runtimeSetupInProgress && m_runtimeSetupGameId == entryId)) {
+    if (m_libraryFacade->runningGameId() == entryId
+        || (m_libraryFacade->runtimeSetupInProgress() && m_libraryFacade->runtimeSetupGameId() == entryId)) {
         showNotice(QCoreApplication::translate("Core", "Close %1 before verifying its files")
                        .arg(game.title));
         return;
@@ -221,7 +221,7 @@ void CoreController::restoreOnlineFixAfterVerify(const QString& jobId, const QSt
     // is how the user had it.
     const LibraryGame* game = m_libraryStore.gameById(entryId);
     if (game && detectOnlineFixOverlay(game->installPath).enabled)
-        setGameOnlineFixEnabled(entryId, false);
+        m_libraryFacade->setGameOnlineFixEnabled(entryId, false);
 }
 
 void CoreController::finishGameFilesVerify(const QString& jobId, const QString& entryId)
@@ -230,7 +230,7 @@ void CoreController::finishGameFilesVerify(const QString& jobId, const QString& 
     // the catalog has no row for the game, so close it here.
     m_installSessionService->cancelEntry(entryId);
     restoreOnlineFixAfterVerify(jobId, entryId);
-    queueLibraryHealthRefresh(entryId);
+    m_libraryFacade->queueLibraryHealthRefresh(entryId);
     const LibraryGame* game = m_libraryStore.gameById(entryId);
     if (!game)
         return;

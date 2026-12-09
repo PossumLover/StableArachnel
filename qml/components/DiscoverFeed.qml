@@ -555,7 +555,7 @@ FocusScope {
                             filled: card.favorited
                             accent: card.favorited
                             label: card.favorited ? qsTr("Saved") : qsTr("Save")
-                            onTriggered: Core.toggleBookmark(card.entryId)
+                            onTriggered: LibraryFacade.toggleBookmark(card.entryId)
                         }
                         FeedAction {
                             iconName: MD.Token.icon.open_in_full
@@ -577,7 +577,7 @@ FocusScope {
 
                     TapHandler {
                         onTapped: root.forceActiveFocus()
-                        onDoubleTapped: Core.toggleBookmark(card.entryId)
+                        onDoubleTapped: LibraryFacade.toggleBookmark(card.entryId)
                     }
                 }
             }

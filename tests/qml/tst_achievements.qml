@@ -16,21 +16,21 @@ MD.Pane {
         function test_missing_save_keeps_progress_unknown() {
             const rows = Array.from({length: 6}, (_, i) =>
                 ({name: "A" + i, title: "A", description: "", icon: "", unlocked: false}))
-            Core.achievementInfo = {rows: rows, total: 6, unlocked: 0, localFileFound: false,
+            LibraryFacade.achievementInfo = {rows: rows, total: 6, unlocked: 0, localFileFound: false,
                                     checkedPaths: ["game/achievements.json"]}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.gameAchievementsChanged("game")
             tryCompare(findChild(panel, "achievementProgress"), "text", "6 achievements")
             verify(findChild(panel, "achievementSearch").visible)
             verify(!findChild(panel, "achievementFilter").visible)
             const secret = {name: "secret", title: "Hidden achievement", description: "", icon: "", hidden: true}
-            Core.achievementInfo = {rows: [secret], total: 1, localFileFound: false}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.achievementInfo = {rows: [secret], total: 1, localFileFound: false}
+            LibraryFacade.gameAchievementsChanged("game")
             tryCompare(findChild(panel, "achievementProgress"), "text", "1 achievement")
             verify(findChild(panel, "hiddenAchievements").visible)
             verify(findChild(panel, "achievement-secret") === null)
             panel.showLocations = true
-            Core.achievementInfo = {rows: rows.slice(0, 5), total: 5, unlocked: 0, localFileFound: true}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.achievementInfo = {rows: rows.slice(0, 5), total: 5, unlocked: 0, localFileFound: true}
+            LibraryFacade.gameAchievementsChanged("game")
             tryCompare(findChild(panel, "achievementProgress"), "text", "0/5 unlocked")
             verify(!findChild(panel, "hiddenAchievements").visible)
             verify(!findChild(panel, "achievementSearch").visible)
@@ -40,12 +40,12 @@ MD.Pane {
             const status = findChild(panel, "achievementStatus")
             const cached = "Couldn't refresh achievement details. Showing the saved list."
             const empty = "Could not load achievement details."
-            Core.achievementInfo = {rows: [{name: "A", title: "A", description: "", icon: ""}], error: cached}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.achievementInfo = {rows: [{name: "A", title: "A", description: "", icon: ""}], error: cached}
+            LibraryFacade.gameAchievementsChanged("game")
             tryCompare(status, "text", cached)
             verify(status.visible && findChild(panel, "achievement-A").visible)
-            Core.achievementInfo = {rows: [], error: empty}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.achievementInfo = {rows: [], error: empty}
+            LibraryFacade.gameAchievementsChanged("game")
             tryCompare(status, "text", empty)
             verify(status.visible && findChild(panel, "refreshAchievements").enabled)
         }
@@ -58,8 +58,8 @@ MD.Pane {
             for (let i = 0; i < 8; i++)
                 rows.push({name: "A" + i, title: "Achievement " + i, description: "Example", icon: "", unlocked: i < 2})
             rows.unshift({name: "secret", title: "Hidden achievement", description: "", icon: "", unlocked: false, hidden: true})
-            Core.achievementInfo = {rows: rows, total: 9, unlocked: 2, localFileFound: true}
-            Core.gameAchievementsChanged("game")
+            LibraryFacade.achievementInfo = {rows: rows, total: 9, unlocked: 2, localFileFound: true}
+            LibraryFacade.gameAchievementsChanged("game")
             wait(20)
             const bar = findChild(panel, "achievementProgressBar")
             verify(bar.visible && !bar.indeterminate)
@@ -92,9 +92,9 @@ MD.Pane {
             compare(panel.filteredRows.length, 1)
             verify(findChild(panel, "achievement-A0") === null)
             verify(findChild(panel, "achievement-A1") !== null)
-            const before = Core.achievementRefreshCount
+            const before = LibraryFacade.achievementRefreshCount
             mouseClick(findChild(panel, "refreshAchievements"))
-            compare(Core.achievementRefreshCount, before + 1)
+            compare(LibraryFacade.achievementRefreshCount, before + 1)
         }
     }
 }

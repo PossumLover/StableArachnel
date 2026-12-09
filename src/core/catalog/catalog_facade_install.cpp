@@ -69,8 +69,8 @@ bool CoreController::clearApplicationData()
     if (m_applicationDataCleared)
         return true;
 
-    if (m_runtimeSetupInProgress) {
-        cancelRuntimeSetup();
+    if (m_libraryFacade->runtimeSetupInProgress()) {
+        m_libraryFacade->cancelRuntimeSetup();
         showNotice(tr("Runtime setup is stopping. Clear application data once it has stopped."));
         return false;
     }
@@ -99,8 +99,8 @@ bool CoreController::finishClearApplicationData()
         QTimer::singleShot(50, this, [this]() { finishClearApplicationData(); });
         return true;
     }
-    if (m_runtimeSetupInProgress) {
-        cancelRuntimeSetup();
+    if (m_libraryFacade->runtimeSetupInProgress()) {
+        m_libraryFacade->cancelRuntimeSetup();
         m_pluginCallsBlocked = false;
         showNotice(tr("Runtime setup is stopping. Clear application data once it has stopped."));
         return false;
@@ -592,13 +592,13 @@ void CoreController::requestQuit()
     if (m_quitRequested) return;
     m_quitRequested = true;
     m_pluginCallsBlocked = true;
-    cancelRuntimeSetup();
+    m_libraryFacade->cancelRuntimeSetup();
     if (m_jobOrchestrator) m_jobOrchestrator->flushPersistence();
     if (m_pluginHost) m_pluginHost->requestOwnedDownloadStop();
     auto* timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this, timer, deadline = QDeadlineTimer(5000)] {
         if (!deadline.hasExpired()
-            && ((m_pluginHost && m_pluginHost->hasInFlightPluginWorkers()) || m_runtimeSetupInProgress))
+            && ((m_pluginHost && m_pluginHost->hasInFlightPluginWorkers()) || m_libraryFacade->runtimeSetupInProgress()))
             return;
         timer->stop();
         timer->deleteLater();
@@ -619,7 +619,7 @@ void CoreController::prepareShutdown()
         return;
     m_prepareShutdownDone = true;
     m_pluginCallsBlocked = true;
-    cancelRuntimeSetup();
+    m_libraryFacade->cancelRuntimeSetup();
     if (m_pluginHost) m_pluginHost->requestOwnedDownloadStop();
 
     if (m_socialController)

@@ -300,8 +300,8 @@ Rectangle {
             Layout.fillWidth: true
             visible: root.showRunningGame
             compact: !root.expanded
-            title: Core.runningGameTitle
-            coverUrl: Core.runningGameCoverUrl
+            title: LibraryFacade.runningGameTitle
+            coverUrl: LibraryFacade.runningGameCoverUrl
         }
 
         // ---------- Settings ----------

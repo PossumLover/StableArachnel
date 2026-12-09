@@ -127,6 +127,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/social/social_facade.cpp
     src/core/social/social_store.cpp
     src/core/settings/app_updater.cpp
+    src/core/facade/library_facade.cpp
     src/core/facade/core_controller.cpp
     src/core/catalog/catalog_facade_presentation.cpp
     src/core/catalog/catalog_facade_query.cpp

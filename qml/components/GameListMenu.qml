@@ -21,7 +21,7 @@ MD.Menu {
         required property string status
         selected: root.playStatus === status
         icon.name: selected ? MD.Token.icon.check : ""
-        onTriggered: Core.setGamePlayStatus(root.gameId, status)
+        onTriggered: LibraryFacade.setGamePlayStatus(root.gameId, status)
     }
 
     ListChoice { id: unorganized; status: ""; text: qsTr("Unorganized") }

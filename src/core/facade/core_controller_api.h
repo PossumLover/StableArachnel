@@ -16,25 +16,8 @@
     Q_INVOKABLE void installOfficialPlugin(const QString& pluginId);
     Q_INVOKABLE void openPluginsFolder();
     Q_INVOKABLE void rescanPlugins();
-    Q_INVOKABLE void launchGame(const QString& gameId, const QString& optionId = {});
-    Q_INVOKABLE void launchGameWithOption(const QString& gameId, const QString& optionId, bool rememberChoice = false);
-    Q_INVOKABLE QVariantList gameLaunchOptions(const QString& gameId) const;
-    Q_INVOKABLE void setGameSelectedLaunchOption(const QString& gameId, const QString& optionId);
-    Q_INVOKABLE void stopRunningGame();
-    Q_INVOKABLE void setGamePlayStatus(const QString& gameId, const QString& status);
     Q_INVOKABLE void checkTorboxCache(const QString& entryId);
     Q_INVOKABLE QString torboxCacheStatus(const QString& hash) const;
-    Q_INVOKABLE void refreshGameAchievements(const QString& gameId, bool force = false);
-    Q_INVOKABLE QVariantMap gameAchievements(const QString& gameId) const;
-    Q_INVOKABLE QString gameLaunchLog() const;
-    Q_INVOKABLE QString gameLaunchLog(const QString& gameId) const;
-    Q_INVOKABLE QString gameLaunchLogHeadline(const QString& gameId) const;
-    Q_INVOKABLE bool hasGameLaunchLog(const QString& gameId) const;
-    Q_INVOKABLE void copyGameLaunchLog();
-    Q_INVOKABLE void copyGameLaunchLog(const QString& gameId);
-    Q_INVOKABLE void copyGameLaunchLogForIssue(const QString& gameId);
-    Q_INVOKABLE void saveGameLaunchLog();
-    Q_INVOKABLE void saveGameLaunchLog(const QString& gameId);
     Q_INVOKABLE void searchCatalog(const QString& sourceId, const QString& query);
     Q_INVOKABLE void installCatalogEntry(const QString& entryId, const QString& libraryId = {},
                                          const QVariantList& addonIdsVariant = {}, const QString& installMode = {});
@@ -54,24 +37,7 @@
     Q_INVOKABLE bool ensureCatalogAddons(const QString& entryId);
     /** True when updating may break installed DLC (local check only - never blocks). */
     Q_INVOKABLE bool catalogUpdateHasDlcRisk(const QString& entryId) const;
-    Q_INVOKABLE void setGameAutoUpdate(const QString& entryId, bool enabled);
-    Q_INVOKABLE void setGameLaunchArgs(const QString& entryId, const QString& args);
-    Q_INVOKABLE void setGameExecutableOverride(const QString& entryId, const QString& path);
-    Q_INVOKABLE void setGameProtonId(const QString& entryId, const QString& protonId);
-    Q_INVOKABLE void setGameOnlineFixEnabled(const QString& entryId, bool enabled);
-    Q_INVOKABLE void importGameOnlineFixPackage(const QString& entryId, const QUrl& folder);
-    Q_INVOKABLE void restoreGameOnlineFixPackage(const QString& entryId);
-    /** Force Valve's shift+tab overlay on for an Online Fix game (SOFL-style). */
-    Q_INVOKABLE void setGameSteamOverlayForced(const QString& entryId, bool forced);
-    Q_INVOKABLE void switchGameToSteamFix(const QString& entryId);
-    /** Unsteam: second Steam compatibility layer; installs its payload on first use. */
-    Q_INVOKABLE void setGameUnsteamEnabled(const QString& entryId, bool enabled);
-    Q_INVOKABLE void setGameAddonEnabled(const QString& entryId, const QString& addonId, bool enabled);
     Q_INVOKABLE void healInstalledAddons(const QString& entryId);
-    Q_INVOKABLE void openGameFolder(const QString& gameId);
-    Q_INVOKABLE void createGameDesktopShortcut(const QString& gameId);
-    Q_INVOKABLE void createGameStartMenuShortcut(const QString& gameId);
-    Q_INVOKABLE void addGameToSteam(const QString& gameId);
     Q_INVOKABLE void refreshAvailableProtons();
     Q_INVOKABLE void moveProtonInPriority(const QString& protonId, int delta);
     Q_INVOKABLE QString protonNameForId(const QString& protonId) const;
@@ -80,22 +46,14 @@
     Q_INVOKABLE bool needsProtonOnPlatform() const;
     Q_INVOKABLE bool ensureProtonReady();
     Q_INVOKABLE bool needsInstallLocationChoice() const;
-    Q_INVOKABLE QString browseGameExecutable(const QString& currentPath = {},
-                                             const QString& preferredDir = {});
     Q_INVOKABLE QString browseStorageFolder();
-    Q_INVOKABLE QVariantMap gameRuntimeContainerInfo(const QString& gameId) const;
-    Q_INVOKABLE void openGameRuntimeContainer(const QString& gameId);
-    Q_INVOKABLE void removeGame(const QString& gameId, bool deleteFiles = true);
     Q_INVOKABLE void removeEntry(const QString& entryId, bool deleteFiles = true);
     Q_INVOKABLE void moveGame(const QString& gameId, const QString& targetLibraryId);
     Q_INVOKABLE QVariantList gamesOnLibrary(const QString& libraryId) const;
     Q_INVOKABLE bool removeStorageLibrary(const QString& libraryId, bool force = false);
-    Q_INVOKABLE int scanInstalledGames();
-    Q_INVOKABLE bool isEntryPlayable(const QString& entryId) const;
     Q_INVOKABLE bool isEntryDownloadComplete(const QString& entryId) const;
     Q_INVOKABLE bool entryDownloadFilesExist(const QString& entryId) const;
     Q_INVOKABLE QVariantMap entryDetails(const QString& entryId) const;
-    Q_INVOKABLE QVariantList libraryHealth(const QString& entryId) const;
     Q_INVOKABLE QString suggestionCoverUrl(const QString& gameId, const QString& gameTitle) const;
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void cancelJob(const QString& jobId);
@@ -152,7 +110,6 @@
     Q_INVOKABLE QVariantMap compareLibrarySnapshot(const QUrl& fileUrl) const;
     Q_INVOKABLE void suggestGameToFriend(const QString& friendId, const QString& entryId);
     Q_INVOKABLE void suggestGameToFriends(const QStringList& friendIds, const QString& entryId);
-    Q_INVOKABLE void toggleBookmark(const QString& entryId);
     Q_INVOKABLE void requestDeepLink(const QString& rawOrUrl);
     /** Dev: save the whole first window to a PNG (used by AppWindow's --screenshot). */
     Q_INVOKABLE bool saveWindowScreenshot(const QString& path) const;
@@ -175,4 +132,3 @@
     Q_INVOKABLE void enrichCatalogEntry(const QString& entryId);
     void prepareShutdown();
     Q_INVOKABLE void requestQuit();
-    Q_INVOKABLE void cancelRuntimeSetup();

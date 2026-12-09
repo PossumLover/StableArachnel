@@ -1,4 +1,6 @@
-#include "core_controller_impl.h"
+#include "library_facade.h"
+
+#include "library_store.h"
 
 #include <QFutureWatcher>
 #include <QTimer>
@@ -19,17 +21,17 @@ LibraryHealthInput healthInput(const LibraryGame& game)
 
 } // namespace
 
-QVariantList CoreController::libraryHealth(const QString& entryId) const
+QVariantList LibraryFacade::libraryHealth(const QString& entryId) const
 {
     const auto it = m_libraryHealth.constFind(entryId);
     return it != m_libraryHealth.cend() ? it->issues : QVariantList{};
 }
 
-void CoreController::syncLibraryHealth()
+void LibraryFacade::syncLibraryHealth()
 {
     QStringList cleared;
     for (auto it = m_libraryHealth.begin(); it != m_libraryHealth.end();) {
-        const auto* game = m_libraryStore.gameById(it.key());
+        const auto* game = m_services.libraryStore.gameById(it.key());
         if (!game || healthInput(*game) != it->input) {
             if (!it->issues.isEmpty())
                 cleared.append(it.key());
@@ -40,18 +42,18 @@ void CoreController::syncLibraryHealth()
     }
     for (const QString& id : cleared)
         emit libraryHealthChanged(id);
-    queueLibraryHealthSync(m_libraryStore.games(), m_pendingLibraryHealth);
+    queueLibraryHealthSync(m_services.libraryStore.games(), m_pendingLibraryHealth);
     startLibraryHealthCheck();
 }
 
-void CoreController::queueLibraryHealthRefresh(const QString& gameId)
+void LibraryFacade::queueLibraryHealthRefresh(const QString& gameId)
 {
     // A write below the install root can leave its mtime unchanged.
     m_pendingLibraryHealth.insert(gameId, LibraryHealthCheckMode::Refresh);
     startLibraryHealthCheck();
 }
 
-void CoreController::startLibraryHealthCheck()
+void LibraryFacade::startLibraryHealthCheck()
 {
     if (m_libraryHealthScheduled || m_libraryHealthRunning || m_pendingLibraryHealth.isEmpty())
         return;
@@ -64,12 +66,12 @@ void CoreController::startLibraryHealthCheck()
             const QString id = next.key();
             const auto mode = next.value();
             m_pendingLibraryHealth.erase(next);
-            const auto* game = m_libraryStore.gameById(id);
+            const auto* game = m_services.libraryStore.gameById(id);
             if (!game || game->installPath.isEmpty())
                 continue;
             // An update or verify is rewriting these files: checking now reports the
             // half-written state as broken. Hold the check until the job ends.
-            if (entryHasActiveJob(id)) {
+            if (m_hooks.entryHasActiveJob(id)) {
                 m_deferredLibraryHealth.insert(id, mode);
                 continue;
             }
@@ -82,8 +84,8 @@ void CoreController::startLibraryHealthCheck()
                     [this, watcher, id]() {
                         const LibraryHealthResult result = watcher->result();
                         watcher->deleteLater();
-                        const auto* current = m_libraryStore.gameById(id);
-                        if (current && entryHasActiveJob(id)) {
+                        const auto* current = m_services.libraryStore.gameById(id);
+                        if (current && m_hooks.entryHasActiveJob(id)) {
                             // A job started while the check ran: its answer is stale.
                             m_deferredLibraryHealth.insert(id, LibraryHealthCheckMode::Refresh);
                         } else if (current && healthInput(*current) == result.input
@@ -104,13 +106,13 @@ void CoreController::startLibraryHealthCheck()
     });
 }
 
-void CoreController::resumeDeferredLibraryHealth()
+void LibraryFacade::resumeDeferredLibraryHealth()
 {
     if (m_deferredLibraryHealth.isEmpty())
         return;
     bool queued = false;
     for (auto it = m_deferredLibraryHealth.begin(); it != m_deferredLibraryHealth.end();) {
-        if (entryHasActiveJob(it.key())) {
+        if (m_hooks.entryHasActiveJob(it.key())) {
             ++it;
             continue;
         }

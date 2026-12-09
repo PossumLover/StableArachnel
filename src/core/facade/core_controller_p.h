@@ -9,7 +9,6 @@
     void wireInstallServices();
     void wireLibraryServices();
     void wireLaunchServices();
-    void wireAchievements();
     void wireAppAndPluginUpdates();
     void wireProtonServices();
     void wireSourceLoaders();
@@ -30,7 +29,6 @@
                                   const QString& artifactPath, JobKind kind,
                                   const QString& libraryId);
     void onDownloadFailed(const QString& jobId, const QString& error);
-    void refreshGameAchievementsForSession(const QString& gameId, bool force, bool notifyUnlocks);
 
     QString sourceWebsiteFor(const QString&) const;
     void applyMetadataToEntry(CatalogEntry&, const GameMetadata&) const;
@@ -39,13 +37,6 @@
     void applyPluginCatalog(const QString&, QVector<CatalogEntry>);
     void onCatalogReady();
     void runAutoInstallUpdates();
-    void syncLibraryFromStore();
-    void changeGameOnlineFixPackage(const QString& entryId, const QString& folder, bool restore);
-    void syncLibraryHealth();
-    void queueLibraryHealthRefresh(const QString& gameId);
-    void startLibraryHealthCheck();
-    /** Run the health checks held back while their game had a job in progress. */
-    void resumeDeferredLibraryHealth();
     void repairLibraryTitles();
     void syncProtonCatalog();
     void applyCatalogFilter(const QString&);
@@ -81,11 +72,9 @@
     void wipeGameFilesWhenStopped(const QStringList& paths, const QString& title, int attempt);
     void pruneUnselectedAddonJobs(const QString&, const QStringList&);
     void pruneCancelledAddonJobs();
-    void touchLastPlayed(const QString&);
     const JobEntry* findLatestJobForEntry(const QString&) const;
     bool entryHasActiveJob(const QString&) const;
     void showNotice(const QString&, bool = true);
-    GameLaunchTarget resolveShortcutTarget(const LibraryGame& game) const;
     bool isRemoteUploadDateNewer(const QString&, const QString&) const;
     bool gameHasUpdate(const LibraryGame&, const CatalogEntry&) const;
     int recalculateLibraryUpdates(bool);
@@ -130,10 +119,6 @@
     void launchOwnedCatalogDownload(ISourcePlugin* plugin, const CatalogEntry& entry, const QString& libId,
                                     const QString& jobId, const QStringList& addonIds,
                                     const QString& installMode, bool isUpdate);
-    void enrichLibraryGameCover(LibraryGame&) const;
-    void ensureRuntimeDependenciesForGame(const LibraryGame&, std::function<void(bool)>);
-    void setRuntimeSetupActive(const LibraryGame&, const QString&);
-    void clearRuntimeSetup();
     void scheduleOfficialPluginAutoUpdate();
     void runOfficialPluginAutoUpdate();
     void finishOfficialPluginAutoUpdate();
@@ -142,13 +127,9 @@
     void finishPluginRescan();
     bool finishClearApplicationData();
 
+    void createLibraryFacade();
+    LibraryFacade* m_libraryFacade = nullptr;
     LibraryModel m_library;
-    QHash<QString, LibraryHealthResult> m_libraryHealth;
-    QHash<QString, LibraryHealthCheckMode> m_pendingLibraryHealth;
-    /** Checks for games with a job in progress: their files are mid-write until it ends. */
-    QHash<QString, LibraryHealthCheckMode> m_deferredLibraryHealth;
-    bool m_libraryHealthScheduled = false;
-    bool m_libraryHealthRunning = false;
     LibraryViewModel m_libraryView{&m_library, nullptr, true};
     TorBoxCacheService* m_torboxCache = nullptr;
     SourcePluginModel m_sources;
@@ -176,8 +157,6 @@
     LibraryMaintenanceService* m_libraryMaintenance = nullptr;
     GameUpdateService* m_gameUpdates = nullptr;
     LaunchController* m_launchController = nullptr;
-    AchievementService* m_achievements = nullptr;
-    RuntimeDependencyService* m_runtimeDependencyService = nullptr;
     ProtonManager* m_protonManager = nullptr;
     SteamlessService* m_steamlessService = nullptr;
     SocialController* m_socialController = nullptr;
@@ -197,12 +176,6 @@
     int m_userNoticeSerial = 0;
     QString m_pendingDeepLinkGameId;
     QString m_lastPluginError;
-    bool m_runtimeSetupInProgress = false;
-    std::shared_ptr<std::atomic_bool> m_runtimeCancel;
-    QString m_runtimeSetupGameId;
-    QString m_runtimeSetupTitle;
-    QString m_runtimeSetupCoverUrl;
-    QString m_runtimeSetupStatus;
     bool m_applicationDataCleared = false;
     bool m_prepareShutdownDone = false;
     bool m_quitRequested = false;

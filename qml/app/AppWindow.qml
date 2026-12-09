@@ -268,13 +268,17 @@ MD.ApplicationWindow {
         function onActivationRequested() {
             root.raiseMainWindow()
         }
+    }
+
+    Connections {
+        target: LibraryFacade
         function onRunningGameChanged() {
             // In Steam Gaming Mode the launcher is a fullscreen surface that
             // otherwise keeps focus over a freshly booted game. Step aside so
             // the game window takes focus; restore when the game exits.
-            if (Core.gameRunning && Core.gamingMode)
+            if (LibraryFacade.gameRunning && Core.gamingMode)
                 root.hide()
-            else if (!Core.gameRunning)
+            else if (!LibraryFacade.gameRunning)
                 root.raiseMainWindow()
         }
         function onLaunchOptionSelectionRequested(gameId, options) {
@@ -402,7 +406,7 @@ MD.ApplicationWindow {
                 currentIndex: appNavigation.pageIndex
                 downloadBadge: root.downloadBadge
                 narrowWindow: root.width < 1100
-                showRunningGame: Core.gameRunning && !(appNavigation.pageIndex === 0 && !root.detailsOpen)
+                showRunningGame: LibraryFacade.gameRunning && !(appNavigation.pageIndex === 0 && !root.detailsOpen)
                 onActivated: function (index) { appNavigation.goToPage(index) }
                 onSettingsRequested: settingsSheet.openSettings()
                 onSearchRequested: appNavigation.openCatalogSearch()

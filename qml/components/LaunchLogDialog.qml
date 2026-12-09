@@ -37,11 +37,11 @@ MD.Dialog {
 
     function openForGame(id) {
         gameId = id || ""
-        logText = Core.gameLaunchLog(gameId)
+        logText = LibraryFacade.gameLaunchLog(gameId)
         open()
     }
 
-    onAboutToShow: logText = Core.gameLaunchLog(gameId)
+    onAboutToShow: logText = LibraryFacade.gameLaunchLog(gameId)
 
     contentItem: ColumnLayout {
         spacing: MD.Token.spacing.medium
@@ -154,14 +154,14 @@ MD.Dialog {
                 mdState.type: MD.Enum.BtOutlined
                 text: qsTr("Copy")
                 DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-                onClicked: Core.copyGameLaunchLog(root.gameId)
+                onClicked: LibraryFacade.copyGameLaunchLog(root.gameId)
             }
 
             MD.Button {
                 mdState.type: MD.Enum.BtFilled
                 text: qsTr("Save")
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-                onClicked: Core.saveGameLaunchLog(root.gameId)
+                onClicked: LibraryFacade.saveGameLaunchLog(root.gameId)
             }
         }
     }

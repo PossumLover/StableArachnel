@@ -31,6 +31,7 @@
 #endif
 
 #include "core/facade/core_controller.h"
+#include "core/facade/library_facade.h"
 #include "core/install/cli_install.h"
 #include "core/launch/cli_launch.h"
 #include "core/util/process_memory.h"
@@ -110,7 +111,7 @@ void launchFromCli(const QString& gameId)
     if (gameId.isEmpty())
         return;
     arachnel::logDiagnostic(QStringLiteral("[cli] launch requested: %1").arg(gameId));
-    arachnel::core::CoreController::instance().launchGame(gameId);
+    arachnel::core::CoreController::instance().libraryFacade()->launchGame(gameId);
 }
 
 /** One JSON line for whoever ran `--install`/`--launch`; a Windows GUI build first finds its console. */
@@ -318,7 +319,7 @@ int main(int argc, char* argv[])
         singleInstance->setRequestHandler([](const QString& payload) {
             auto& core = arachnel::core::CoreController::instance();
             if (arachnel::core::cli_launch::isPayload(payload))
-                return core.answerCliLaunch(payload);
+                return core.libraryFacade()->answerCliLaunch(payload);
             return core.answerCliInstall(payload);
         });
 
@@ -339,7 +340,7 @@ int main(int argc, char* argv[])
             printCliAnswer(cli_launch::startingAnswer(cliLaunch->query));
             // Same decisions as a running copy; nobody reads this answer, so it goes to the log.
             QTimer::singleShot(8000, &app, [payload = cli_launch::encodePayload(*cliLaunch)]() {
-                arachnel::core::CoreController::instance().answerCliLaunch(payload);
+                arachnel::core::CoreController::instance().libraryFacade()->answerCliLaunch(payload);
             });
         }
 

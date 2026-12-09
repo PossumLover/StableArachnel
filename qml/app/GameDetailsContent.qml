@@ -36,23 +36,23 @@ Item {
     Connections {
         target: page
         function onGameIdChanged() {
-            detailsRoot.healthIssues = Core.libraryHealth(page.gameId)
+            detailsRoot.healthIssues = LibraryFacade.libraryHealth(page.gameId)
         }
     }
 
     Connections {
-        target: Core
+        target: LibraryFacade
         function onLibraryHealthChanged(gameId) {
             if (gameId === page.gameId)
-                detailsRoot.healthIssues = Core.libraryHealth(gameId)
+                detailsRoot.healthIssues = LibraryFacade.libraryHealth(gameId)
         }
     }
 
-    Component.onCompleted: healthIssues = Core.libraryHealth(page.gameId)
+    Component.onCompleted: healthIssues = LibraryFacade.libraryHealth(page.gameId)
 
     readonly property bool hasLaunchLog: {
         const _rev = page.detailsRevision
-        return Core.hasGameLaunchLog(page.gameId)
+        return LibraryFacade.hasGameLaunchLog(page.gameId)
     }
 
     // ---------- The page takes its accent from the poster ----------
@@ -146,7 +146,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: LibraryFacade
         function onLaunchSessionEnded(gameId, elapsedMs, suppressQuickExitLog) {
             if (gameId !== page.gameId)
                 return
@@ -468,8 +468,8 @@ Item {
                                     if (sourceUpdating)
                                         return qsTr("Updating source…")
                                     if (page.runtimeSetupActive)
-                                        return Core.runtimeSetupStatus.length > 0
-                                               ? Core.runtimeSetupStatus
+                                        return LibraryFacade.runtimeSetupStatus.length > 0
+                                               ? LibraryFacade.runtimeSetupStatus
                                                : qsTr("Preparing…")
                                     return qsTr("Play")
                                 }
@@ -481,14 +481,14 @@ Item {
                                 mdState.size: MD.Enum.M
                                 mdState.backgroundColor: page.isRunning ? MD.Token.color.error : MD.Token.color.primary
                                 mdState.textColor: page.isRunning ? MD.Token.color.on_error : MD.Token.color.on_primary
-                                onClicked: page.isRunning ? Core.stopRunningGame() : Core.launchGame(page.gameId)
+                                onClicked: page.isRunning ? LibraryFacade.stopRunningGame() : LibraryFacade.launchGame(page.gameId)
                             }
 
                             MD.Button {
                                 mdState.size: MD.Enum.M
                                 visible: page.runtimeSetupActive
                                 text: qsTr("Cancel")
-                                onClicked: Core.cancelRuntimeSetup()
+                                onClicked: LibraryFacade.cancelRuntimeSetup()
                             }
 
                             MD.Button {
@@ -559,7 +559,7 @@ Item {
                                 checked: favorited
                                 icon.name: MD.Token.icon.favorite
                                 Accessible.name: favorited ? qsTr("Remove from favorites") : qsTr("Add to favorites")
-                                onClicked: Core.toggleBookmark(page.gameId)
+                                onClicked: LibraryFacade.toggleBookmark(page.gameId)
                             }
 
                             GameOrganizationControl {
@@ -594,7 +594,7 @@ Item {
                                         height: visible ? implicitHeight : 0
                                         text: qsTr("Open game folder")
                                         icon.name: MD.Token.icon.folder_open
-                                        onTriggered: Core.openGameFolder(page.gameId)
+                                        onTriggered: LibraryFacade.openGameFolder(page.gameId)
                                     }
                                     MD.MenuItem {
                                         visible: hasLaunchLog

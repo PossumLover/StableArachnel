@@ -22,7 +22,7 @@ MD.BottomSheet {
         const details = Core.entryDetails(gameId)
         return details || ({})
     }
-    readonly property bool playable: Core.isEntryPlayable(gameId)
+    readonly property bool playable: LibraryFacade.isEntryPlayable(gameId)
     readonly property bool installed: {
         if (root.playable)
             return true
@@ -42,7 +42,7 @@ MD.BottomSheet {
     readonly property var availableLaunchOptions: {
         if (!root.gameId.length)
             return []
-        const raw = Core.gameLaunchOptions(root.gameId)
+        const raw = LibraryFacade.gameLaunchOptions(root.gameId)
         if (!raw || raw.length === undefined)
             return []
         const out = []
@@ -122,8 +122,8 @@ MD.BottomSheet {
     readonly property bool gameBusy: {
         const _rev = root.detailsRevision
         return !!(Core.jobs.jobForEntry(root.gameId).inProgress)
-            || (Core.gameRunning && Core.runningGameId === root.gameId)
-            || (Core.runtimeSetupInProgress && Core.runtimeSetupGameId === root.gameId)
+            || (LibraryFacade.gameRunning && LibraryFacade.runningGameId === root.gameId)
+            || (LibraryFacade.runtimeSetupInProgress && LibraryFacade.runtimeSetupGameId === root.gameId)
     }
 
     function openForGame(id) {
@@ -237,7 +237,7 @@ MD.BottomSheet {
                 MD.ButtonGroup.group: modeGroup
                 text: qsTr("Ask each time")
                 checked: root.currentSelectedLaunchOption === ""
-                onClicked: Core.setGameSelectedLaunchOption(root.gameId, "")
+                onClicked: LibraryFacade.setGameSelectedLaunchOption(root.gameId, "")
             }
             Repeater {
                 model: root.availableLaunchOptions.length > 1 ? root.availableLaunchOptions : []
@@ -251,7 +251,7 @@ MD.BottomSheet {
                         MD.ButtonGroup.group: modeGroup
                         text: launchOption.modelData.title || qsTr("Option %1").arg(launchOption.modelData.id)
                         checked: root.currentSelectedLaunchOption === launchOption.modelData.id
-                        onClicked: Core.setGameSelectedLaunchOption(root.gameId, launchOption.modelData.id)
+                        onClicked: LibraryFacade.setGameSelectedLaunchOption(root.gameId, launchOption.modelData.id)
                     }
                     MD.Label {
                         Layout.fillWidth: true
@@ -269,7 +269,7 @@ MD.BottomSheet {
                 id: launchArgsField
                 Layout.fillWidth: true
                 Accessible.name: qsTr("Launch arguments")
-                onEditingFinished: Core.setGameLaunchArgs(root.gameId, text)
+                onEditingFinished: LibraryFacade.setGameLaunchArgs(root.gameId, text)
             }
 
             FieldLabel { text: qsTr("Executable") }
@@ -284,7 +284,7 @@ MD.BottomSheet {
                     placeholderText: (root.info.defaultExecutableName ?? "").length > 0
                                      ? qsTr("Default: %1").arg(root.info.defaultExecutableName)
                                      : qsTr("Custom executable (optional)")
-                    onEditingFinished: Core.setGameExecutableOverride(root.gameId, text)
+                    onEditingFinished: LibraryFacade.setGameExecutableOverride(root.gameId, text)
                 }
 
                 MD.IconButton {
@@ -293,11 +293,11 @@ MD.BottomSheet {
                     icon.name: MD.Token.icon.folder_open
                     Accessible.name: qsTr("Browse")
                     onClicked: {
-                        const path = Core.browseGameExecutable(
+                        const path = LibraryFacade.browseGameExecutable(
                             exeField.text, root.info.installPath || "")
                         if (path.length) {
                             exeField.text = path
-                            Core.setGameExecutableOverride(root.gameId, path)
+                            LibraryFacade.setGameExecutableOverride(root.gameId, path)
                         }
                     }
                 }
@@ -351,7 +351,7 @@ MD.BottomSheet {
                     Accessible.name: qsTr("Online Fix for this game")
                     checked: !!(root.info.onlineFixEnabled)
                     onToggled: {
-                        Core.setGameOnlineFixEnabled(root.gameId, checked)
+                        LibraryFacade.setGameOnlineFixEnabled(root.gameId, checked)
                         root.detailsRevision++
                     }
                 }
@@ -374,7 +374,7 @@ MD.BottomSheet {
                     mdState.type: MD.Enum.BtFilledTonal
                     text: qsTr("Use SteamFix")
                     onClicked: {
-                        Core.switchGameToSteamFix(root.gameId)
+                        LibraryFacade.switchGameToSteamFix(root.gameId)
                         root.detailsRevision++
                     }
                 }
@@ -425,7 +425,7 @@ MD.BottomSheet {
                     Accessible.name: qsTr("Steam overlay (shift+tab)")
                     checked: !!(root.info.steamOverlayForced)
                     onToggled: {
-                        Core.setGameSteamOverlayForced(root.gameId, checked)
+                        LibraryFacade.setGameSteamOverlayForced(root.gameId, checked)
                         root.detailsRevision++
                     }
                 }
@@ -455,7 +455,7 @@ MD.BottomSheet {
                     MD.FilterChip {
                         text: qsTr("Default")
                         checked: !(root.info.protonId ?? "").length
-                        onClicked: Core.setGameProtonId(root.gameId, "")
+                        onClicked: LibraryFacade.setGameProtonId(root.gameId, "")
                     }
 
                     Repeater {
@@ -466,7 +466,7 @@ MD.BottomSheet {
 
                             text: modelData.name
                             checked: (root.info.protonId ?? "") === modelData.id
-                            onClicked: Core.setGameProtonId(root.gameId, modelData.id)
+                            onClicked: LibraryFacade.setGameProtonId(root.gameId, modelData.id)
                         }
                     }
                 }
@@ -504,7 +504,7 @@ MD.BottomSheet {
                 MD.Switch {
                     Accessible.name: qsTr("Automatic updates")
                     checked: root.info.autoUpdate !== false
-                    onToggled: Core.setGameAutoUpdate(root.gameId, checked)
+                    onToggled: LibraryFacade.setGameAutoUpdate(root.gameId, checked)
                 }
             }
             MD.Label {
@@ -513,8 +513,8 @@ MD.BottomSheet {
                 visible: root.installed
                 text: {
                     if (root.verifyingFiles) return qsTr("Verifying files")
-                    if (Core.gameRunning && Core.runningGameId === root.gameId) return qsTr("Stop the game to verify its files.")
-                    if (Core.runtimeSetupInProgress && Core.runtimeSetupGameId === root.gameId) return qsTr("Wait for setup to finish.")
+                    if (LibraryFacade.gameRunning && LibraryFacade.runningGameId === root.gameId) return qsTr("Stop the game to verify its files.")
+                    if (LibraryFacade.runtimeSetupInProgress && LibraryFacade.runtimeSetupGameId === root.gameId) return qsTr("Wait for setup to finish.")
                     if (root.gameBusy) return qsTr("Wait for the current task to finish.")
                     if (root.info.installUnavailable) return qsTr("Game folder unavailable.")
                     if (!root.canVerifyFiles) return qsTr("Verification is unavailable for this installation.")
@@ -539,7 +539,7 @@ MD.BottomSheet {
                     mdState.type: MD.Enum.BtText
                     text: qsTr("Open game folder")
                     icon.name: MD.Token.icon.folder_open
-                    onClicked: Core.openGameFolder(root.gameId)
+                    onClicked: LibraryFacade.openGameFolder(root.gameId)
                 }
             }
             MD.Button {
@@ -646,11 +646,11 @@ MD.BottomSheet {
                         autoClose: true
                         MD.MenuItem {
                             text: qsTr("Desktop shortcut")
-                            onTriggered: Core.createGameDesktopShortcut(root.gameId)
+                            onTriggered: LibraryFacade.createGameDesktopShortcut(root.gameId)
                         }
                         MD.MenuItem {
                             text: qsTr("Start menu shortcut")
-                            onTriggered: Core.createGameStartMenuShortcut(root.gameId)
+                            onTriggered: LibraryFacade.createGameStartMenuShortcut(root.gameId)
                         }
                     }
                 }
@@ -658,7 +658,7 @@ MD.BottomSheet {
                     text: qsTr("Add to Steam")
                     mdState.type: MD.Enum.BtText
                     icon.name: MD.Token.icon.sports_esports
-                    onClicked: Core.addGameToSteam(root.gameId)
+                    onClicked: LibraryFacade.addGameToSteam(root.gameId)
                 }
             }
         }
@@ -704,9 +704,9 @@ MD.BottomSheet {
                 onClicked: {
                     packageDialog.close()
                     if (packageDialog.restore)
-                        Core.restoreGameOnlineFixPackage(packageDialog.entryId)
+                        LibraryFacade.restoreGameOnlineFixPackage(packageDialog.entryId)
                     else
-                        Core.importGameOnlineFixPackage(packageDialog.entryId, packageDialog.folder)
+                        LibraryFacade.importGameOnlineFixPackage(packageDialog.entryId, packageDialog.folder)
                     root.detailsRevision++
                 }
             }

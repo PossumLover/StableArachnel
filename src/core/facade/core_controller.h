@@ -4,7 +4,6 @@
 #include "job_model.h"
 #include "job_store.h"
 #include "library_store.h"
-#include "library_health.h"
 #include "library_model.h"
 #include "library_view_model.h"
 #include "notification_model.h"
@@ -24,7 +23,6 @@
 #include <QVariant>
 #include <QVector>
 #include <functional>
-#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -37,13 +35,11 @@ class CoreFlowTests;
 namespace arachnel::core {
 
 struct GameMetadata;
-struct GameLaunchTarget;
 struct InstallContext;
 struct GameMoveWork;
 class ISourcePlugin;
 
 class CatalogFilterService;
-class AchievementService;
 class CatalogDiscoveryService;
 class ContentRatingStore;
 class CatalogController;
@@ -60,12 +56,12 @@ class InstallKindProbeService;
 class InstallAnalyzer;
 class InstallSessionService;
 class LibraryController;
+class LibraryFacade;
 class LibraryMaintenanceService;
 class GameUpdateService;
 class LaunchController;
 class PluginHost;
 class ProtonManager;
-class RuntimeDependencyService;
 class SteamlessService;
 class TorrentSession;
 class TorBoxCacheService;
@@ -95,16 +91,7 @@ class CoreController : public QObject
     Q_PROPERTY(bool pluginInstallBusy READ pluginInstallBusy NOTIFY pluginInstallBusyChanged)
     Q_PROPERTY(bool pluginRemoveBusy READ pluginRemoveBusy NOTIFY pluginRemoveBusyChanged)
     Q_PROPERTY(bool pluginAutoUpdating READ pluginAutoUpdating NOTIFY pluginAutoUpdatingChanged)
-    Q_PROPERTY(bool gameRunning READ gameRunning NOTIFY runningGameChanged)
-    Q_PROPERTY(QString runningGameId READ runningGameId NOTIFY runningGameChanged)
-    Q_PROPERTY(QString runningGameTitle READ runningGameTitle NOTIFY runningGameChanged)
-    Q_PROPERTY(QString runningGameCoverUrl READ runningGameCoverUrl NOTIFY runningGameChanged)
     Q_PROPERTY(bool gamingMode READ gamingMode CONSTANT)
-    Q_PROPERTY(bool runtimeSetupInProgress READ runtimeSetupInProgress NOTIFY runtimeSetupChanged)
-    Q_PROPERTY(QString runtimeSetupGameId READ runtimeSetupGameId NOTIFY runtimeSetupChanged)
-    Q_PROPERTY(QString runtimeSetupTitle READ runtimeSetupTitle NOTIFY runtimeSetupChanged)
-    Q_PROPERTY(QString runtimeSetupCoverUrl READ runtimeSetupCoverUrl NOTIFY runtimeSetupChanged)
-    Q_PROPERTY(QString runtimeSetupStatus READ runtimeSetupStatus NOTIFY runtimeSetupChanged)
     Q_PROPERTY(bool protonDownloadInProgress READ protonDownloadInProgress NOTIFY protonDownloadChanged)
     Q_PROPERTY(int protonDownloadProgress READ protonDownloadProgress NOTIFY protonDownloadChanged)
     Q_PROPERTY(QString protonDownloadStatus READ protonDownloadStatus NOTIFY protonDownloadChanged)
@@ -133,6 +120,7 @@ public:
     static CoreController& instance();
     static void setCrashReporterMode(bool);
 
+    LibraryFacade* libraryFacade() const { return m_libraryFacade; }
     LibraryModel* library() { return &m_library; }
     LibraryViewModel* libraryView() { return &m_libraryView; }
     SourcePluginModel* sources() { return &m_sources; }
@@ -166,16 +154,7 @@ public:
     bool pluginAutoUpdating() const { return m_autoUpdatingOfficialPlugins; }
     /** True once the window was closed and the process is on its way out. */
     bool quitRequested() const { return m_quitRequested; }
-    bool gameRunning() const;
-    QString runningGameId() const;
-    QString runningGameTitle() const;
-    QString runningGameCoverUrl() const;
     bool gamingMode() const;
-    bool runtimeSetupInProgress() const { return m_runtimeSetupInProgress; }
-    QString runtimeSetupGameId() const { return m_runtimeSetupGameId; }
-    QString runtimeSetupTitle() const { return m_runtimeSetupTitle; }
-    QString runtimeSetupCoverUrl() const { return m_runtimeSetupCoverUrl; }
-    QString runtimeSetupStatus() const { return m_runtimeSetupStatus; }
     bool protonDownloadInProgress() const;
     int protonDownloadProgress() const;
     QString protonDownloadStatus() const;
@@ -184,8 +163,6 @@ public:
     QString protonVersion() const;
     /** Answer an `arachnel-cli:install/` payload (`--install`); empty for any other payload. */
     QString answerCliInstall(const QString& payload);
-    /** Answer an `arachnel-cli:launch-request/` payload (`--launch`); empty for any other. */
-    QString answerCliLaunch(const QString& payload);
     QVariantList availableProtons() const;
 
     int catalogTypeFilter() const;
@@ -209,7 +186,6 @@ public:
 #include "core_controller_api.h"
 
 signals:
-    void libraryHealthChanged(const QString& gameId);
     void userNoticeChanged();
     void pendingDeepLinkChanged();
     void deepLinkRequested(const QString& gameId);
@@ -228,12 +204,7 @@ signals:
     void pluginInstallBusyChanged();
     void pluginRemoveBusyChanged();
     void pluginAutoUpdatingChanged();
-    void runningGameChanged();
-    void launchSessionEnded(const QString& gameId, qint64 elapsedMs, bool suppressQuickExitLog);
     void torboxCacheChanged();
-    void gameAchievementsChanged(const QString& gameId);
-    void launchOptionSelectionRequested(const QString& gameId, const QVariantList& options);
-    void runtimeSetupChanged();
     void protonDownloadChanged();
     void protonLatestReleaseChanged();
     void protonStateChanged();

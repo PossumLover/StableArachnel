@@ -74,7 +74,7 @@ Item {
 
     readonly property bool playable: {
         const _rev = root.detailsRevision
-        return Core.isEntryPlayable(gameId)
+        return LibraryFacade.isEntryPlayable(gameId)
     }
     readonly property bool installed: {
         const _rev = root.detailsRevision
@@ -92,9 +92,9 @@ Item {
         const lib = Core.library.gameInfo(gameId)
         return (lib.gameId ?? "").length > 0
     }
-    readonly property bool isRunning: Core.gameRunning && Core.runningGameId === root.gameId
-    readonly property bool runtimeSetupActive: Core.runtimeSetupInProgress
-        && Core.runtimeSetupGameId === root.gameId
+    readonly property bool isRunning: LibraryFacade.gameRunning && LibraryFacade.runningGameId === root.gameId
+    readonly property bool runtimeSetupActive: LibraryFacade.runtimeSetupInProgress
+        && LibraryFacade.runtimeSetupGameId === root.gameId
     readonly property bool onLinux: Qt.platform.os === "linux"
     readonly property bool downloadFilesExist: {
         const _rev = root.detailsRevision

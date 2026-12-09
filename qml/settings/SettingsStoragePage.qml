@@ -136,7 +136,7 @@ Flickable {
                 clickable: true
                 showChevron: true
                 onClicked: {
-                    Core.scanInstalledGames()
+                    LibraryFacade.scanInstalledGames()
                     root.reloadGames()
                 }
             }
@@ -193,7 +193,7 @@ Flickable {
                     icon.name: MD.Token.icon.delete
                     onClicked: {
                         for (let i = 0; i < root.selectedGameIds.length; ++i)
-                            Core.removeGame(root.selectedGameIds[i], true)
+                            LibraryFacade.removeGame(root.selectedGameIds[i], true)
                         root.reloadGames()
                     }
                 }

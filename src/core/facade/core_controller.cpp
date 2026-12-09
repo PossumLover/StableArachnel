@@ -172,26 +172,6 @@ QStringList CoreController::activeCatalogSourceIds() const
     return m_catalogController ? m_catalogController->activeCatalogSourceIds() : QStringList();
 }
 
-bool CoreController::gameRunning() const
-{
-    return m_launchController && m_launchController->gameRunning();
-}
-
-QString CoreController::runningGameId() const
-{
-    return m_launchController ? m_launchController->runningGameId() : QString();
-}
-
-QString CoreController::runningGameTitle() const
-{
-    return m_launchController ? m_launchController->runningGameTitle() : QString();
-}
-
-QString CoreController::runningGameCoverUrl() const
-{
-    return m_launchController ? m_launchController->runningGameCoverUrl() : QString();
-}
-
 bool CoreController::gamingMode() const
 {
     static const bool value = detectSteamGamingMode();
@@ -206,8 +186,10 @@ void CoreController::setCrashReporterMode(bool enabled)
 CoreController::CoreController(QObject* parent)
     : QObject(parent)
 {
-    if (g_crashReporterMode)
+    if (g_crashReporterMode) {
+        createLibraryFacade();
         return;
+    }
 
     const auto reportSaveError = [this](const QString& detail) {
         showNotice(tr("Could not save changes. Sprout will retry: %1").arg(detail));
@@ -259,7 +241,7 @@ CoreController::CoreController(QObject* parent)
     m_libraryMaintenance->runStartupMaintenance();
     connect(&m_sources, &SourcePluginModel::sourcesChanged, this,
             &CoreController::persistSourcesToSettings);
-    syncLibraryFromStore();
+    m_libraryFacade->syncLibraryFromStore();
 
     m_catalog.bindSource(&m_catalogCache);
     if (!m_contentRatings)
@@ -340,6 +322,5 @@ CoreController::CoreController(QObject* parent)
         });
     }
 }
-
 
 } // namespace arachnel::core

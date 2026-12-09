@@ -1,9 +1,31 @@
-#include "core_controller_impl.h"
+#include "library_facade.h"
 
 #include "desktop_shortcut_service.h"
 #include "game_launch_target.h"
+#include "game_update_service.h"
+#include "launch_controller.h"
+#include "launch_resolver.h"
+#include "library_controller.h"
+#include "library_store.h"
+#include "online_fix_package.h"
+#include "plugin_host.h"
+#include "runtime_dependency_service.h"
+#include "settings_store.h"
+#include "source_plugin_model.h"
 #include "steam_shortcut_service.h"
 #include "vr_service.h"
+
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+#if defined(Q_OS_WIN)
+#include <objbase.h>
+#include <shobjidl.h>
+#else
+#include <QFileDialog>
+#endif
 
 namespace arachnel::core {
 
@@ -51,14 +73,14 @@ void setDialogStartFolder(IFileDialog* dialog, const QString& folderPath)
 
 } // namespace
 
-void CoreController::setGamePlayStatus(const QString& gameId, const QString& status)
+void LibraryFacade::setGamePlayStatus(const QString& gameId, const QString& status)
 {
-    m_libraryStore.setPlayStatus(gameId, status);
-    if (const auto* game = m_libraryStore.gameById(gameId))
-        m_library.replaceGame(*game);
+    m_services.libraryStore.setPlayStatus(gameId, status);
+    if (const auto* game = m_services.libraryStore.gameById(gameId))
+        m_services.library.replaceGame(*game);
 }
 
-QString CoreController::browseGameExecutable(const QString& currentPath,
+QString LibraryFacade::browseGameExecutable(const QString& currentPath,
                                              const QString& preferredDir)
 {
     const QString startDir = resolveBrowseStartDir(currentPath, preferredDir);
@@ -110,148 +132,72 @@ QString CoreController::browseGameExecutable(const QString& currentPath,
 #endif
 }
 
-QString CoreController::browseStorageFolder()
+void LibraryFacade::openGameFolder(const QString& gameId)
 {
-#if defined(Q_OS_WIN)
-    QString path;
-    HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const bool comOwned = SUCCEEDED(hr);
-
-    IFileOpenDialog* dialog = nullptr;
-    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL,
-                                   IID_PPV_ARGS(&dialog)))) {
-        DWORD options = 0;
-        if (SUCCEEDED(dialog->GetOptions(&options)))
-            dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-        {
-            const QString title =
-                QCoreApplication::translate("Core", "Choose library folder");
-            dialog->SetTitle(reinterpret_cast<LPCWSTR>(title.utf16()));
-        }
-
-        if (SUCCEEDED(dialog->Show(nullptr))) {
-            IShellItem* item = nullptr;
-            if (SUCCEEDED(dialog->GetResult(&item))) {
-                PWSTR widePath = nullptr;
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &widePath))) {
-                    path = QString::fromWCharArray(widePath);
-                    CoTaskMemFree(widePath);
-                }
-                item->Release();
-            }
-        }
-        dialog->Release();
-    }
-
-    if (comOwned)
-        CoUninitialize();
-    return path;
-#else
-    return QFileDialog::getExistingDirectory(
-        nullptr,
-        QCoreApplication::translate("Core", "Choose library folder"),
-        QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
-#endif
-}
-
-void CoreController::openGameFolder(const QString& gameId)
-{
-    const LibraryGame* game = m_libraryStore.gameById(gameId);
+    const LibraryGame* game = m_services.libraryStore.gameById(gameId);
     if (!game) {
-        showNotice(QCoreApplication::translate("Core", "Game not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found"));
         return;
     }
     const QFileInfo folder(game->installPath);
     if (game->installPath.isEmpty() || !folder.isDir()) {
-        showNotice(QCoreApplication::translate("Core", "Game folder not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game folder not found"));
         return;
     }
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder.absoluteFilePath())))
-        showNotice(QCoreApplication::translate("Core", "Could not open game folder"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Could not open game folder"));
 }
 
-void CoreController::removeGame(const QString& gameId, bool deleteFiles)
+void LibraryFacade::removeGame(const QString& gameId, bool deleteFiles)
 {
-    if (m_libraryController)
-        m_libraryController->removeGame(gameId, deleteFiles);
+    if (m_services.libraryController)
+        m_services.libraryController->removeGame(gameId, deleteFiles);
 }
 
-void CoreController::removeEntry(const QString& entryId, bool deleteFiles)
+int LibraryFacade::scanInstalledGames()
 {
-    if (m_libraryController)
-        m_libraryController->removeEntry(entryId, deleteFiles);
-}
-
-void CoreController::moveGame(const QString& gameId, const QString& targetLibraryId)
-{
-    if (runningGameId() == gameId || (m_runtimeSetupInProgress && m_runtimeSetupGameId == gameId)) {
-        showNotice(tr("Stop the game before moving its files."));
-        return;
-    }
-    if (m_libraryController)
-        m_libraryController->moveGame(gameId, targetLibraryId);
-}
-
-QVariantList CoreController::gamesOnLibrary(const QString& libraryId) const
-{
-    return m_libraryController ? m_libraryController->gamesOnLibrary(libraryId) : QVariantList();
-}
-
-bool CoreController::removeStorageLibrary(const QString& libraryId, bool force)
-{
-    return m_libraryController && m_libraryController->removeStorageLibrary(libraryId, force);
-}
-
-int CoreController::scanInstalledGames()
-{
-    if (!m_libraryController)
+    if (!m_services.libraryController)
         return 0;
-    const int added = m_libraryController->scanInstalledGames();
+    const int added = m_services.libraryController->scanInstalledGames();
     if (added > 0) {
-        showNotice(QCoreApplication::translate("Core", "Found %1 game(s) on disk").arg(added));
-        if (m_gameUpdates)
-            m_gameUpdates->recalculateLibraryUpdates(false);
+        emit noticeRequested(QCoreApplication::translate("Core", "Found %1 game(s) on disk").arg(added));
+        if (m_services.gameUpdates)
+            m_services.gameUpdates->recalculateLibraryUpdates(false);
     } else {
-        showNotice(QCoreApplication::translate("Core", "No new games found on disk"));
+        emit noticeRequested(QCoreApplication::translate("Core", "No new games found on disk"));
     }
     return added;
 }
 
-void CoreController::checkUpdates()
-{
-    if (m_gameUpdates)
-        m_gameUpdates->checkUpdates(!m_catalogCache.isEmpty());
-}
-
-GameLaunchTarget CoreController::resolveShortcutTarget(const LibraryGame& game) const
+GameLaunchTarget LibraryFacade::resolveShortcutTarget(const LibraryGame& game) const
 {
     LaunchInfo info;
-    if (m_pluginHost) {
-        if (ISourcePlugin* plugin = m_pluginHost->plugin(game.sourceId))
+    if (m_services.pluginHost) {
+        if (ISourcePlugin* plugin = m_services.pluginHost->plugin(game.sourceId))
             info = plugin->launchInfo(game);
     }
-    return resolveGameLaunchTarget(game, info, m_settings);
+    return resolveGameLaunchTarget(game, info, m_services.settings);
 }
 
-void CoreController::createGameDesktopShortcut(const QString& gameId)
+void LibraryFacade::createGameDesktopShortcut(const QString& gameId)
 {
 #if !defined(Q_OS_WIN) && !defined(Q_OS_LINUX)
-    showNotice(QCoreApplication::translate("Core", "Shortcuts are not supported on this platform"));
+    emit noticeRequested(QCoreApplication::translate("Core", "Shortcuts are not supported on this platform"));
     return;
 #else
-    const LibraryGame* game = m_libraryStore.gameById(gameId);
+    const LibraryGame* game = m_services.libraryStore.gameById(gameId);
     if (!game) {
-        showNotice(QCoreApplication::translate("Core", "Game not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found"));
         return;
     }
     const GameLaunchTarget target = resolveShortcutTarget(*game);
     if (target.executable.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
+        emit noticeRequested(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
         return;
     }
     const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
     if (desktop.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Desktop folder not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Desktop folder not found"));
         return;
     }
 #if defined(Q_OS_WIN)
@@ -263,29 +209,29 @@ void CoreController::createGameDesktopShortcut(const QString& gameId)
         desktop + QLatin1Char('/') + sanitizeShortcutFileName(target.title) + ext;
     QString error;
     if (!createOsShortcut(linkPath, target, &error)) {
-        showNotice(error.isEmpty()
+        emit noticeRequested(error.isEmpty()
                        ? QCoreApplication::translate("Core", "Failed to create desktop shortcut")
                        : error);
         return;
     }
-    showNotice(QCoreApplication::translate("Core", "Desktop shortcut created"));
+    emit noticeRequested(QCoreApplication::translate("Core", "Desktop shortcut created"));
 #endif
 }
 
-void CoreController::createGameStartMenuShortcut(const QString& gameId)
+void LibraryFacade::createGameStartMenuShortcut(const QString& gameId)
 {
 #if !defined(Q_OS_WIN) && !defined(Q_OS_LINUX)
-    showNotice(QCoreApplication::translate("Core", "Shortcuts are not supported on this platform"));
+    emit noticeRequested(QCoreApplication::translate("Core", "Shortcuts are not supported on this platform"));
     return;
 #else
-    const LibraryGame* game = m_libraryStore.gameById(gameId);
+    const LibraryGame* game = m_services.libraryStore.gameById(gameId);
     if (!game) {
-        showNotice(QCoreApplication::translate("Core", "Game not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found"));
         return;
     }
     const GameLaunchTarget target = resolveShortcutTarget(*game);
     if (target.executable.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
+        emit noticeRequested(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
         return;
     }
     const QString startMenu =
@@ -300,36 +246,36 @@ void CoreController::createGameStartMenuShortcut(const QString& gameId)
         startMenu + QLatin1Char('/') + sanitizeShortcutFileName(target.title) + ext;
     QString error;
     if (!createOsShortcut(linkPath, target, &error)) {
-        showNotice(error.isEmpty()
+        emit noticeRequested(error.isEmpty()
                        ? QCoreApplication::translate("Core", "Failed to create Start menu shortcut")
                        : error);
         return;
     }
-    showNotice(QCoreApplication::translate("Core", "Start menu shortcut created"));
+    emit noticeRequested(QCoreApplication::translate("Core", "Start menu shortcut created"));
 #endif
 }
 
-void CoreController::addGameToSteam(const QString& gameId)
+void LibraryFacade::addGameToSteam(const QString& gameId)
 {
 #if !defined(Q_OS_WIN) && !defined(Q_OS_LINUX)
-    showNotice(QCoreApplication::translate("Core", "Adding to Steam is not supported on this platform"));
+    emit noticeRequested(QCoreApplication::translate("Core", "Adding to Steam is not supported on this platform"));
     return;
 #else
-    const LibraryGame* game = m_libraryStore.gameById(gameId);
+    const LibraryGame* game = m_services.libraryStore.gameById(gameId);
     if (!game) {
-        showNotice(QCoreApplication::translate("Core", "Game not found"));
+        emit noticeRequested(QCoreApplication::translate("Core", "Game not found"));
         return;
     }
     const GameLaunchTarget target = resolveShortcutTarget(*game);
     if (target.executable.isEmpty()) {
-        showNotice(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
+        emit noticeRequested(QCoreApplication::translate("Core", "Executable not found for %1").arg(game->title));
         return;
     }
 
     SteamShortcutRequest req;
     req.target = target;
     req.steamAppId = game->steamAppId;
-    const auto options = m_launchController ? m_launchController->availableLaunchOptions(game->id) : QVector<GameLaunchOption>{};
+    const auto options = m_services.launchController ? m_services.launchController->availableLaunchOptions(game->id) : QVector<GameLaunchOption>{};
     const auto vrDetection = detectVrGame(game->installPath, target.executable, game->genres, game->title, options, game->selectedLaunchOptionId, target.arguments);
     req.openVr = vrDetection.isCurrentLaunchVr || (vrDetection.vrMode == VrMode::VrOnly);
     if (game->coverUrl.startsWith(QStringLiteral("file:")))
@@ -348,12 +294,209 @@ void CoreController::addGameToSteam(const QString& gameId)
             message = QCoreApplication::translate("Core", "Could not read Steam shortcuts.vdf");
         else if (message == QLatin1String("Could not write shortcuts.vdf"))
             message = QCoreApplication::translate("Core", "Could not write Steam shortcuts.vdf");
-        showNotice(message);
+        emit noticeRequested(message);
         return;
     }
-    showNotice(QCoreApplication::translate(
+    emit noticeRequested(QCoreApplication::translate(
         "Core", "Added to Steam. Restart Steam to see the game and artwork."));
 #endif
+}
+
+QVariantMap LibraryFacade::gameRuntimeContainerInfo(const QString& gameId) const
+{
+#if !defined(Q_OS_LINUX)
+    (void)gameId;
+    return {};
+#else
+    if (gameId.trimmed().isEmpty() || !m_runtimeDependencyService)
+        return {};
+
+    RuntimeEnsureRequest request;
+    request.gameId = gameId;
+    if (const LibraryGame* game = m_services.library.gameById(gameId)) {
+        request.steamAppId = game->steamAppId;
+        request.title = game->title;
+        request.installPath = game->installPath;
+        request.protonId = game->protonId;
+    }
+    if (request.steamAppId.isEmpty()) {
+        if (const CatalogEntry* entry = m_hooks.findCatalogEntry(gameId))
+            request.steamAppId = entry->steamAppId;
+    }
+    return m_runtimeDependencyService->containerInfoForGame(request);
+#endif
+}
+
+void LibraryFacade::openGameRuntimeContainer(const QString& gameId)
+{
+#if !defined(Q_OS_LINUX)
+    (void)gameId;
+#else
+    if (gameId.trimmed().isEmpty() || !m_runtimeDependencyService)
+        return;
+    RuntimeEnsureRequest request;
+    request.gameId = gameId;
+    if (const LibraryGame* game = m_services.library.gameById(gameId)) {
+        request.steamAppId = game->steamAppId;
+        request.title = game->title;
+        request.installPath = game->installPath;
+        request.protonId = game->protonId;
+    }
+    const QVariantMap info = m_runtimeDependencyService->containerInfoForGame(request);
+    const QString path = info.value(QStringLiteral("containerPath")).toString();
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(path);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
+}
+
+void LibraryFacade::toggleBookmark(const QString& entryId)
+{
+    const QString id = entryId.trimmed();
+    if (id.isEmpty())
+        return;
+    const QVariantMap info = m_services.libraryController ? m_services.libraryController->entryDetails(id) : QVariantMap{};
+    const QString title = info.value(QStringLiteral("title")).toString();
+    const QString coverUrl = info.value(QStringLiteral("coverUrl")).toString();
+    QString sourceName = info.value(QStringLiteral("sourceName")).toString();
+    if (sourceName.isEmpty())
+        sourceName = info.value(QStringLiteral("sourceId")).toString();
+    m_services.settings.toggleBookmark(id, title, coverUrl, sourceName);
+}
+
+bool LibraryFacade::isEntryPlayable(const QString& entryId) const
+{
+    return m_services.libraryController && m_services.libraryController->isEntryPlayable(entryId);
+}
+
+void LibraryFacade::setGameAutoUpdate(const QString& entryId, bool enabled)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameAutoUpdate(entryId, enabled);
+}
+
+void LibraryFacade::setGameLaunchArgs(const QString& entryId, const QString& args)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameLaunchArgs(entryId, args);
+}
+
+void LibraryFacade::setGameExecutableOverride(const QString& entryId, const QString& path)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameExecutableOverride(entryId, path);
+}
+
+void LibraryFacade::setGameProtonId(const QString& entryId, const QString& protonId)
+{
+    const QString normalized = protonId.trimmed();
+
+    const LibraryGame* existing = m_services.libraryStore.gameById(entryId);
+    if (existing) {
+        LibraryGame game = *existing;
+        if (game.protonId == normalized)
+            return;
+        game.protonId = normalized;
+        m_services.libraryStore.upsertGame(game);
+        syncLibraryFromStore();
+        return;
+    }
+
+    const CatalogEntry* catalogEntry = m_hooks.findCatalogEntry(entryId);
+    if (!catalogEntry)
+        return;
+
+    LibraryGame game;
+    game.id = catalogEntry->id;
+    game.title = catalogEntry->title;
+    game.coverUrl = catalogEntry->coverUrl;
+    game.sourceId = catalogEntry->sourceId;
+    game.sourceName = m_services.sources.nameForId(catalogEntry->sourceId);
+    game.version = catalogEntry->version;
+    game.description = catalogEntry->description;
+    game.genres = catalogEntry->genres;
+    game.sizeLabel = catalogEntry->sizeLabel;
+    game.installKind = catalogEntry->installKind;
+    game.uploadDate = catalogEntry->uploadDate;
+    game.magnetUri = catalogEntry->magnetUris.value(0);
+    game.libraryId = m_services.settings.defaultLibraryId();
+    game.protonId = normalized;
+    m_services.libraryStore.upsertGame(game);
+    syncLibraryFromStore();
+}
+
+void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
+{
+    if (m_services.libraryController) {
+        m_services.libraryController->setGameUnsteamEnabled(entryId, enabled);
+        queueLibraryHealthRefresh(entryId);
+    }
+}
+
+void LibraryFacade::setGameOnlineFixEnabled(const QString& entryId, bool enabled)
+{
+    if (m_services.libraryController) {
+        m_services.libraryController->setGameOnlineFixEnabled(entryId, enabled);
+        queueLibraryHealthRefresh(entryId);
+    }
+}
+
+void LibraryFacade::importGameOnlineFixPackage(const QString& entryId, const QUrl& folder)
+{
+    if (!folder.isLocalFile()) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "Choose a local folder containing the extracted package."));
+        return;
+    }
+    changeGameOnlineFixPackage(entryId, folder.toLocalFile(), false);
+}
+
+void LibraryFacade::restoreGameOnlineFixPackage(const QString& entryId)
+{
+    changeGameOnlineFixPackage(entryId, {}, true);
+}
+
+void LibraryFacade::changeGameOnlineFixPackage(const QString& entryId, const QString& folder,
+                                               bool restore)
+{
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
+    if (!game || game->installPath.isEmpty() || !QFileInfo(game->installPath).isDir()) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "The game installation is unavailable."));
+        return;
+    }
+    if (runningGameId() == entryId || (m_runtimeSetupInProgress && runtimeSetupGameId() == entryId)
+        || m_hooks.entryHasActiveJob(entryId)) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "Close the game and wait for its current task to finish."));
+        return;
+    }
+    const QString result = restore ? restoreOnlineFixPackage(game->installPath)
+        : importOnlineFixPackage(game->installPath, realSteamAppId(*game), folder);
+    m_services.libraryController->invalidateInstallProbe(entryId);
+    queueLibraryHealthRefresh(entryId);
+    emit noticeRequested(result.isEmpty() ? (restore ? QCoreApplication::translate("arachnel::core::CoreController", "Restored the files from before the import.")
+                                           : QCoreApplication::translate("arachnel::core::CoreController", "Imported the Online Fix package."))
+                                : result);
+}
+
+void LibraryFacade::switchGameToSteamFix(const QString& entryId)
+{
+    if (m_services.libraryController) {
+        m_services.libraryController->switchGameToSteamFix(entryId);
+        queueLibraryHealthRefresh(entryId);
+    }
+}
+
+void LibraryFacade::setGameSteamOverlayForced(const QString& entryId, bool forced)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameSteamOverlayForced(entryId, forced);
+}
+
+void LibraryFacade::setGameAddonEnabled(const QString& entryId, const QString& addonId,
+                                         bool enabled)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameAddonEnabled(entryId, addonId, enabled);
 }
 
 } // namespace arachnel::core

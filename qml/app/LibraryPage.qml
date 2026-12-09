@@ -19,14 +19,14 @@ Item {
 
     readonly property var heroGame: {
         void libraryRevision
-        if (Core.gameRunning && Core.runningGameId.length)
-            return Core.library.gameInfo(Core.runningGameId)
+        if (LibraryFacade.gameRunning && LibraryFacade.runningGameId.length)
+            return Core.library.gameInfo(LibraryFacade.runningGameId)
         return Core.library.mostRecentGame()
     }
 
-    readonly property bool featuredIsRunning: Core.gameRunning
-        && Core.runningGameId === (root.heroGame?.gameId ?? "")
-    readonly property bool showRunningHero: Core.gameRunning
+    readonly property bool featuredIsRunning: LibraryFacade.gameRunning
+        && LibraryFacade.runningGameId === (root.heroGame?.gameId ?? "")
+    readonly property bool showRunningHero: LibraryFacade.gameRunning
     readonly property bool heroHasRecentPlay: root.showRunningHero
         || !!(root.heroGame?.lastPlayedAt?.length)
     readonly property string heroEyebrow: showRunningHero
@@ -50,7 +50,7 @@ Item {
         return Core.jobs.jobForEntry(root.heroGameId)
     }
     readonly property bool featuredShowJobStatus: root.heroGameId.length
-        && !Core.isEntryPlayable(root.heroGameId)
+        && !LibraryFacade.isEntryPlayable(root.heroGameId)
         && !!(featuredJob.jobId)
         && !((root.heroGame?.installPath ?? "").length)
         && (featuredJob.inProgress

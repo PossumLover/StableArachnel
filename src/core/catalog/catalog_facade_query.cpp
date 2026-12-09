@@ -146,6 +146,12 @@ void CoreController::refreshSelectedCatalogs()
 
 void registerCoreTypes()
 {
+    qmlRegisterSingletonType<LibraryFacade>("Arachnel.Core", 1, 0, "LibraryFacade",
+        [](QQmlEngine*, QJSEngine*) -> QObject* {
+            auto* facade = CoreController::instance().libraryFacade();
+            QJSEngine::setObjectOwnership(facade, QJSEngine::CppOwnership);
+            return facade;
+        });
     qmlRegisterSingletonType<CoreController>("Arachnel.Core", 1, 0, "Core", &CoreController::create);
     qmlRegisterUncreatableType<LibraryViewModel>("Arachnel.Core", 1, 0, "LibraryViewModel",
                                                   QStringLiteral("Use Core.libraryView"));

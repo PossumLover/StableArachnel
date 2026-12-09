@@ -6,6 +6,8 @@
 #include "catalog_model.h"
 #include "catalog_snapshot.h"
 #include "core_controller.h"
+#include "library_facade.h"
+#include "cli_launch.h"
 #include "install_heuristics.h"
 #include "install_marker.h"
 #include "install_session_service.h"
@@ -114,6 +116,7 @@ private slots:
     void reusedInstallJob_data();
     void reusedInstallJob();
     void ownedInstallGuards();
+    void cliLaunchUsesLibraryStore();
     void facadeServiceSignals();
     void facadeHooks();
     void moveJobResult_data();
@@ -2616,6 +2619,20 @@ void CoreFlowTests::ownedInstallGuards()
     QVERIFY(!core.m_libraryStore.gameById(entry.id));
 }
 
+void CoreFlowTests::cliLaunchUsesLibraryStore()
+{
+    CoreController core;
+    LibraryGame game;
+    game.id = "cli-launch-fixture";
+    game.title = "CLI Launch Fixture";
+    core.m_libraryStore.setGames({game});
+    const auto payload = cli_launch::encodePayload({game.title, {}});
+    const auto reply = cli_launch::interpretReply(core.libraryFacade()->answerCliLaunch(payload));
+    QCOMPARE(reply.value("status").toString(), QString("not_installed"));
+    QCOMPARE(reply.value("gameId").toString(), game.id);
+    QVERIFY(core.libraryFacade()->answerCliLaunch("unrelated").isEmpty());
+}
+
 void CoreFlowTests::facadeServiceSignals()
 {
     CoreController core;
@@ -2624,7 +2641,7 @@ void CoreFlowTests::facadeServiceSignals()
     game.title = "Wiring fixture";
     game.coverUrl = "file:///old-cover";
     core.m_libraryStore.upsertGame(game);
-    core.syncLibraryFromStore();
+    core.libraryFacade()->syncLibraryFromStore();
     QSignalSpy covers(&core, &CoreController::catalogCoverChanged);
     emit core.m_catalogCovers->coverApplied("test", "https://example.org/cover");
     QCOMPARE(covers.size(), 0);
@@ -2672,9 +2689,9 @@ void CoreFlowTests::facadeServiceSignals()
     QCOMPARE(trailerFailed.size(), 1);
     QCOMPARE(trailerFailed.first().first().toString(), QString("remote"));
 
-    QSignalSpy running(&core, &CoreController::runningGameChanged);
-    QSignalSpy ended(&core, &CoreController::launchSessionEnded);
-    QSignalSpy options(&core, &CoreController::launchOptionSelectionRequested);
+    QSignalSpy running(core.libraryFacade(), &LibraryFacade::runningGameChanged);
+    QSignalSpy ended(core.libraryFacade(), &LibraryFacade::launchSessionEnded);
+    QSignalSpy options(core.libraryFacade(), &LibraryFacade::launchOptionSelectionRequested);
     emit core.m_launchController->runningGameChanged();
     emit core.m_launchController->launchSessionEnded("unknown", 1234, true);
     GameLaunchOption option;
@@ -2696,17 +2713,17 @@ void CoreFlowTests::facadeServiceSignals()
         {"arguments", option.arguments}, {"type", option.type}, {"isDefault", true}};
     QCOMPARE(options.first().last().toList(), QVariantList({expectedOption}));
 
-    QSignalSpy achievements(&core, &CoreController::gameAchievementsChanged);
-    emit core.m_achievements->changed("test");
+    QSignalSpy achievements(core.libraryFacade(), &LibraryFacade::gameAchievementsChanged);
+    emit core.libraryFacade()->m_achievements->changed("test");
     QCOMPARE(achievements.size(), 1);
     QCOMPARE(achievements.first().first().toString(), QString("test"));
     core.m_settings.setAchievementNotifications(false);
-    emit core.m_achievements->unlocked(game.id, "name", "First steps");
+    emit core.libraryFacade()->m_achievements->unlocked(game.id, "name", "First steps");
     QCOMPARE(core.userNotice(), QString("catalog notice"));
     core.m_settings.setAchievementNotifications(true);
-    emit core.m_achievements->unlocked("unknown", "name", "First steps");
+    emit core.libraryFacade()->m_achievements->unlocked("unknown", "name", "First steps");
     QCOMPARE(core.userNotice(), QString("catalog notice"));
-    emit core.m_achievements->unlocked(game.id, "name", "First steps");
+    emit core.libraryFacade()->m_achievements->unlocked(game.id, "name", "First steps");
     QCOMPARE(core.userNotice(), QString("Achievement unlocked: Wiring fixture - First steps"));
 }
 
@@ -2746,7 +2763,7 @@ void CoreFlowTests::facadeHooks()
     game.id = entry.id;
     game.title = entry.title;
     core.m_libraryStore.upsertGame(game);
-    core.syncLibraryFromStore();
+    core.libraryFacade()->syncLibraryFromStore();
     launch.setSelectedLaunchOption(game.id, "desktop");
     QCOMPARE(core.m_libraryStore.gameById(game.id)->selectedLaunchOptionId, QString("desktop"));
     QCOMPARE(core.m_library.gameById(game.id)->selectedLaunchOptionId, QString("desktop"));
@@ -2827,11 +2844,11 @@ void CoreFlowTests::moveJobResult()
 void CoreFlowTests::shutdownIsIdempotent()
 {
     CoreController core;
-    QSignalSpy running(&core, &CoreController::runningGameChanged);
+    QSignalSpy running(core.libraryFacade(), &LibraryFacade::runningGameChanged);
     core.prepareShutdown();
     QVERIFY(core.m_pluginCallsBlocked);
     QVERIFY(core.m_prepareShutdownDone);
-    QVERIFY(!core.gameRunning());
+    QVERIFY(!core.libraryFacade()->gameRunning());
     QCOMPARE(running.size(), 0);
     core.m_pluginCallsBlocked = false;
     core.prepareShutdown();

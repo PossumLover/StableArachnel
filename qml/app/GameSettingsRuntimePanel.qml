@@ -22,7 +22,7 @@ ColumnLayout {
             root.containerInfo = ({})
             return
         }
-        root.containerInfo = Core.gameRuntimeContainerInfo(page.gameId)
+        root.containerInfo = LibraryFacade.gameRuntimeContainerInfo(page.gameId)
     }
 
     Component.onCompleted: refreshContainerInfo()
@@ -35,9 +35,9 @@ ColumnLayout {
     }
 
     Connections {
-        target: Core
+        target: LibraryFacade
         function onRuntimeSetupChanged() {
-            if (!Core.runtimeSetupInProgress)
+            if (!LibraryFacade.runtimeSetupInProgress)
                 root.refreshContainerInfo()
         }
     }
@@ -93,7 +93,7 @@ ColumnLayout {
                 icon.name: MD.Token.icon.folder_open
                 Accessible.name: qsTr("Open container folder")
                 enabled: !!(root.containerInfo.containerPath)
-                onClicked: Core.openGameRuntimeContainer(page.gameId)
+                onClicked: LibraryFacade.openGameRuntimeContainer(page.gameId)
             }
         }
 

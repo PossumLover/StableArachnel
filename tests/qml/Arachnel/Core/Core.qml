@@ -7,9 +7,6 @@ QtObject {
         property string playStatus: ""
         property int sortMode: 0
     }
-    property string savedGameStatus: ""
-    property string savedGameId: ""
-    function setGamePlayStatus(id, status) { savedGameId = id; savedGameStatus = status }
     property string cacheState: "checking"
     signal torboxCacheChanged()
     signal catalogCountsChanged()
@@ -17,13 +14,6 @@ QtObject {
     function checkTorboxCache(id) {}
     property var offerList: []
     function installOffersForEntry(id) { return offerList }
-    property bool gameRunning: false
-    property string runningGameId: ""
-    property int achievementRefreshCount: 0
-    property var achievementInfo: ({})
-    signal gameAchievementsChanged(string gameId)
-    function gameAchievements(gameId) { return achievementInfo }
-    function refreshGameAchievements(gameId, force) { achievementRefreshCount++ }
     property int catalogActiveFilterCount: 0
     property int catalogTypeFilter: -1
     property int catalogSizeFilter: 0

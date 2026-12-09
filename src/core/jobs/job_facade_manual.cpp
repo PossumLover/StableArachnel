@@ -79,7 +79,7 @@ void CoreController::retryInstall(const QString& jobId)
             }
         }
 
-        if (isEntryPlayable(job->entryId))
+        if (m_libraryFacade->isEntryPlayable(job->entryId))
             return;
 
         // Install folder exists but launch is not ready — allow base game reinstall.
@@ -266,7 +266,7 @@ void CoreController::confirmManualInstall(const QString& jobId)
     const InstallKind kind = detectInstallKindForEntry(job->sourceId, job->savePath);
     commitInstalledCatalogGame(*entry, job->sourceId, job->savePath, job->libraryId, installFolder,
                                kind, jobId);
-    setGameExecutableOverride(job->entryId, executable);
+    m_libraryFacade->setGameExecutableOverride(job->entryId, executable);
     m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"),
                                    QCoreApplication::translate("Core", "Installed"));
     showNotice(QCoreApplication::translate("Core", "Manual install complete for %1").arg(entry->title));

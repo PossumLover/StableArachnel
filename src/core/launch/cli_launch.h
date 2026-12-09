@@ -53,7 +53,7 @@ struct Option
     bool isDefault = false;
 };
 
-/** What `run` needs from Sprout; CoreController wires these to the real launch path. */
+/** What `run` needs from Sprout; LibraryFacade wires these to the real launch path. */
 struct Hooks
 {
     std::function<QVector<Game>()> games;   ///< the library

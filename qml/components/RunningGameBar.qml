@@ -70,7 +70,7 @@ MD.Pane {
                 visible: stopButton.hovered || stopButton.visualFocus
                 text: stopButton.Accessible.name
             }
-            onClicked: Core.stopRunningGame()
+            onClicked: LibraryFacade.stopRunningGame()
         }
     }
 }

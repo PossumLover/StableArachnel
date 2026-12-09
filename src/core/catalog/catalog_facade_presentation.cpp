@@ -29,55 +29,6 @@ void CoreController::clearNotifications()
     m_notifications.clear();
 }
 
-QVariantMap CoreController::gameRuntimeContainerInfo(const QString& gameId) const
-{
-#if !defined(Q_OS_LINUX)
-    (void)gameId;
-    return {};
-#else
-    if (gameId.trimmed().isEmpty() || !m_runtimeDependencyService)
-        return {};
-
-    RuntimeEnsureRequest request;
-    request.gameId = gameId;
-    if (const LibraryGame* game = m_library.gameById(gameId)) {
-        request.steamAppId = game->steamAppId;
-        request.title = game->title;
-        request.installPath = game->installPath;
-        request.protonId = game->protonId;
-    }
-    if (request.steamAppId.isEmpty()) {
-        if (const CatalogEntry* entry = findCatalogEntry(gameId))
-            request.steamAppId = entry->steamAppId;
-    }
-    return m_runtimeDependencyService->containerInfoForGame(request);
-#endif
-}
-
-void CoreController::openGameRuntimeContainer(const QString& gameId)
-{
-#if !defined(Q_OS_LINUX)
-    (void)gameId;
-#else
-    if (gameId.trimmed().isEmpty() || !m_runtimeDependencyService)
-        return;
-    RuntimeEnsureRequest request;
-    request.gameId = gameId;
-    if (const LibraryGame* game = m_library.gameById(gameId)) {
-        request.steamAppId = game->steamAppId;
-        request.title = game->title;
-        request.installPath = game->installPath;
-        request.protonId = game->protonId;
-    }
-    const QVariantMap info = m_runtimeDependencyService->containerInfoForGame(request);
-    const QString path = info.value(QStringLiteral("containerPath")).toString();
-    if (path.isEmpty())
-        return;
-    QDir().mkpath(path);
-    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-#endif
-}
-
 const CatalogEntry* CoreController::findCatalogEntry(const QString& entryId) const
 {
     const QString resolved = repairCatalogEntryId(entryId);

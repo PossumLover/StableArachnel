@@ -3,17 +3,11 @@
 
 #include "file_utils.h"
 #include "install_heuristics.h"
-#include "online_fix_package.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
 
 namespace arachnel::core {
-
-bool CoreController::isEntryPlayable(const QString& entryId) const
-{
-    return m_libraryController && m_libraryController->isEntryPlayable(entryId);
-}
 
 void CoreController::migratePollutedEntryIds()
 {
@@ -142,7 +136,7 @@ void CoreController::ensureLibraryPlaceholder(const CatalogEntry& entry, const Q
     game.components = components;
 
     m_libraryStore.upsertGame(game);
-    syncLibraryFromStore();
+    m_libraryFacade->syncLibraryFromStore();
 
     if (!entry.coverUrl.isEmpty())
         m_catalogCovers->ensureDiskCover(entry.id, entry.coverUrl);
@@ -294,55 +288,8 @@ void CoreController::pruneAddonLibraryEntries()
 
     if (changed) {
         m_libraryStore.save();
-        syncLibraryFromStore();
+        m_libraryFacade->syncLibraryFromStore();
     }
-}
-
-void CoreController::syncLibraryFromStore()
-{
-    QVector<LibraryGame> games = m_libraryStore.games();
-    bool storeDirty = false;
-    for (auto& game : games) {
-        // FreeTP promo stub was sometimes saved as the launch exe - drop it.
-        if (!game.executableOverride.isEmpty()
-            && isExcludedGameExecutable(QFileInfo(game.executableOverride).fileName())) {
-            game.executableOverride.clear();
-            m_libraryStore.upsertGame(game);
-            storeDirty = true;
-        }
-        enrichLibraryGameCover(game);
-    }
-    if (storeDirty)
-        m_libraryStore.save();
-    m_library.setGamesIncremental(std::move(games));
-    syncLibraryHealth();
-}
-
-void CoreController::enrichLibraryGameCover(LibraryGame& game) const
-{
-    // Keep only existing local covers; drop remotes and stale file: paths.
-    const QString existing = m_coverCache->localUrlFor(game.coverUrl);
-    if (!existing.isEmpty()) {
-        game.coverUrl = existing;
-        return;
-    }
-    game.coverUrl.clear();
-
-    if (const JobEntry* job = findLatestJobForEntry(game.id)) {
-        const QString jobLocal = m_coverCache->localUrlFor(job->coverUrl);
-        if (!jobLocal.isEmpty()) {
-            game.coverUrl = jobLocal;
-            return;
-        }
-    }
-
-    const GameMetadata metadata = m_metadataService->metadataForTitle(game.title);
-    if (metadata.coverUrl.isEmpty())
-        return;
-
-    const QString local = m_coverCache->localUrlFor(metadata.coverUrl);
-    if (!local.isEmpty())
-        game.coverUrl = local;
 }
 
 bool CoreController::isRemoteUploadDateNewer(const QString& remote, const QString& local) const
@@ -395,7 +342,7 @@ void CoreController::repairLibraryTitles()
         changed = true;
     }
     if (changed)
-        syncLibraryFromStore();
+        m_libraryFacade->syncLibraryFromStore();
 }
 
 void CoreController::onCatalogReady()
@@ -426,139 +373,87 @@ void CoreController::runAutoInstallUpdates()
         m_gameUpdates->runAutoInstallUpdates();
 }
 
-void CoreController::setGameAutoUpdate(const QString& entryId, bool enabled)
-{
-    if (m_libraryController)
-        m_libraryController->setGameAutoUpdate(entryId, enabled);
-}
-
-void CoreController::setGameLaunchArgs(const QString& entryId, const QString& args)
-{
-    if (m_libraryController)
-        m_libraryController->setGameLaunchArgs(entryId, args);
-}
-
-void CoreController::setGameExecutableOverride(const QString& entryId, const QString& path)
-{
-    if (m_libraryController)
-        m_libraryController->setGameExecutableOverride(entryId, path);
-}
-
-void CoreController::setGameProtonId(const QString& entryId, const QString& protonId)
-{
-    const QString normalized = protonId.trimmed();
-
-    const LibraryGame* existing = m_libraryStore.gameById(entryId);
-    if (existing) {
-        LibraryGame game = *existing;
-        if (game.protonId == normalized)
-            return;
-        game.protonId = normalized;
-        m_libraryStore.upsertGame(game);
-        syncLibraryFromStore();
-        return;
-    }
-
-    const CatalogEntry* catalogEntry = findCatalogEntry(entryId);
-    if (!catalogEntry)
-        return;
-
-    LibraryGame game;
-    game.id = catalogEntry->id;
-    game.title = catalogEntry->title;
-    game.coverUrl = catalogEntry->coverUrl;
-    game.sourceId = catalogEntry->sourceId;
-    game.sourceName = m_sources.nameForId(catalogEntry->sourceId);
-    game.version = catalogEntry->version;
-    game.description = catalogEntry->description;
-    game.genres = catalogEntry->genres;
-    game.sizeLabel = catalogEntry->sizeLabel;
-    game.installKind = catalogEntry->installKind;
-    game.uploadDate = catalogEntry->uploadDate;
-    game.magnetUri = catalogEntry->magnetUris.value(0);
-    game.libraryId = m_settings.defaultLibraryId();
-    game.protonId = normalized;
-    m_libraryStore.upsertGame(game);
-    syncLibraryFromStore();
-}
-
-void CoreController::setGameUnsteamEnabled(const QString& entryId, bool enabled)
-{
-    if (m_libraryController) {
-        m_libraryController->setGameUnsteamEnabled(entryId, enabled);
-        queueLibraryHealthRefresh(entryId);
-    }
-}
-
-void CoreController::setGameOnlineFixEnabled(const QString& entryId, bool enabled)
-{
-    if (m_libraryController) {
-        m_libraryController->setGameOnlineFixEnabled(entryId, enabled);
-        queueLibraryHealthRefresh(entryId);
-    }
-}
-
-void CoreController::importGameOnlineFixPackage(const QString& entryId, const QUrl& folder)
-{
-    if (!folder.isLocalFile()) {
-        showNotice(tr("Choose a local folder containing the extracted package."));
-        return;
-    }
-    changeGameOnlineFixPackage(entryId, folder.toLocalFile(), false);
-}
-
-void CoreController::restoreGameOnlineFixPackage(const QString& entryId)
-{
-    changeGameOnlineFixPackage(entryId, {}, true);
-}
-
-void CoreController::changeGameOnlineFixPackage(const QString& entryId, const QString& folder,
-                                               bool restore)
-{
-    const LibraryGame* game = m_libraryStore.gameById(entryId);
-    if (!game || game->installPath.isEmpty() || !QFileInfo(game->installPath).isDir()) {
-        showNotice(tr("The game installation is unavailable."));
-        return;
-    }
-    if (runningGameId() == entryId || (m_runtimeSetupInProgress && runtimeSetupGameId() == entryId)
-        || entryHasActiveJob(entryId)) {
-        showNotice(tr("Close the game and wait for its current task to finish."));
-        return;
-    }
-    const QString result = restore ? restoreOnlineFixPackage(game->installPath)
-        : importOnlineFixPackage(game->installPath, realSteamAppId(*game), folder);
-    m_libraryController->invalidateInstallProbe(entryId);
-    queueLibraryHealthRefresh(entryId);
-    showNotice(result.isEmpty() ? (restore ? tr("Restored the files from before the import.")
-                                           : tr("Imported the Online Fix package."))
-                                : result);
-}
-
-void CoreController::switchGameToSteamFix(const QString& entryId)
-{
-    if (m_libraryController) {
-        m_libraryController->switchGameToSteamFix(entryId);
-        queueLibraryHealthRefresh(entryId);
-    }
-}
-
-void CoreController::setGameSteamOverlayForced(const QString& entryId, bool forced)
-{
-    if (m_libraryController)
-        m_libraryController->setGameSteamOverlayForced(entryId, forced);
-}
-
-void CoreController::setGameAddonEnabled(const QString& entryId, const QString& addonId,
-                                         bool enabled)
-{
-    if (m_libraryController)
-        m_libraryController->setGameAddonEnabled(entryId, addonId, enabled);
-}
-
 void CoreController::healInstalledAddons(const QString& entryId)
 {
     if (m_libraryController)
         m_libraryController->healInstalledAddons(entryId);
+}
+
+QString CoreController::browseStorageFolder()
+{
+#if defined(Q_OS_WIN)
+    QString path;
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const bool comOwned = SUCCEEDED(hr);
+
+    IFileOpenDialog* dialog = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL,
+                                   IID_PPV_ARGS(&dialog)))) {
+        DWORD options = 0;
+        if (SUCCEEDED(dialog->GetOptions(&options)))
+            dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        {
+            const QString title =
+                QCoreApplication::translate("Core", "Choose library folder");
+            dialog->SetTitle(reinterpret_cast<LPCWSTR>(title.utf16()));
+        }
+
+        if (SUCCEEDED(dialog->Show(nullptr))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR widePath = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &widePath))) {
+                    path = QString::fromWCharArray(widePath);
+                    CoTaskMemFree(widePath);
+                }
+                item->Release();
+            }
+        }
+        dialog->Release();
+    }
+
+    if (comOwned)
+        CoUninitialize();
+    return path;
+#else
+    return QFileDialog::getExistingDirectory(
+        nullptr,
+        QCoreApplication::translate("Core", "Choose library folder"),
+        QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
+#endif
+}
+
+void CoreController::removeEntry(const QString& entryId, bool deleteFiles)
+{
+    if (m_libraryController)
+        m_libraryController->removeEntry(entryId, deleteFiles);
+}
+
+void CoreController::moveGame(const QString& gameId, const QString& targetLibraryId)
+{
+    if (m_libraryFacade->runningGameId() == gameId
+        || (m_libraryFacade->runtimeSetupInProgress() && m_libraryFacade->runtimeSetupGameId() == gameId)) {
+        showNotice(tr("Stop the game before moving its files."));
+        return;
+    }
+    if (m_libraryController)
+        m_libraryController->moveGame(gameId, targetLibraryId);
+}
+
+QVariantList CoreController::gamesOnLibrary(const QString& libraryId) const
+{
+    return m_libraryController ? m_libraryController->gamesOnLibrary(libraryId) : QVariantList();
+}
+
+bool CoreController::removeStorageLibrary(const QString& libraryId, bool force)
+{
+    return m_libraryController && m_libraryController->removeStorageLibrary(libraryId, force);
+}
+
+void CoreController::checkUpdates()
+{
+    if (m_gameUpdates)
+        m_gameUpdates->checkUpdates(!m_catalogCache.isEmpty());
 }
 
 } // namespace arachnel::core

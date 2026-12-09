@@ -41,7 +41,7 @@ MD.Dialog {
         const optId = root.selectedOptionId
         const remember = root.rememberChoice
         root.close()
-        Core.launchGameWithOption(id, optId, remember)
+        LibraryFacade.launchGameWithOption(id, optId, remember)
     }
 
     contentItem: ColumnLayout {

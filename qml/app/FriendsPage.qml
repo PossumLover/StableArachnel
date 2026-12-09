@@ -350,7 +350,7 @@ Item {
 
                             readonly property bool playing: online && currentGameId.length > 0
                             readonly property bool gameInstalled:
-                                playing && Core.isEntryPlayable(currentGameId)
+                                playing && LibraryFacade.isEntryPlayable(currentGameId)
 
                             Layout.fillWidth: true
                             spacing: 0
@@ -430,7 +430,7 @@ Item {
                                     text: friendItem.gameInstalled ? qsTr("Play") : qsTr("View")
                                     mdState.type: friendItem.gameInstalled ? MD.Enum.BtFilledTonal : MD.Enum.BtText
                                     onClicked: friendItem.gameInstalled
-                                               ? Core.launchGame(friendItem.currentGameId)
+                                               ? LibraryFacade.launchGame(friendItem.currentGameId)
                                                : root.openGame(friendItem.currentGameId)
                                 }
 

@@ -261,10 +261,10 @@ Item {
                                     enabled: !!(page.heroGameId)
                                              && !(Core.pluginAutoUpdating && Core.pluginInstallBusy
                                                   && Core.pluginCatalog.installingPluginId === page.heroGame?.sourceId)
-                                             && Core.isEntryPlayable(page.heroGameId)
-                                             && !(Core.runtimeSetupInProgress
-                                                  && Core.runtimeSetupGameId === page.heroGameId)
-                                    onClicked: Core.launchGame(page.heroGameId)
+                                             && LibraryFacade.isEntryPlayable(page.heroGameId)
+                                             && !(LibraryFacade.runtimeSetupInProgress
+                                                  && LibraryFacade.runtimeSetupGameId === page.heroGameId)
+                                    onClicked: LibraryFacade.launchGame(page.heroGameId)
                                 }
 
                                 MD.Button {
@@ -273,7 +273,7 @@ Item {
                                     mdState.type: MD.Enum.BtFilled
                                     mdState.backgroundColor: MD.Token.color.error
                                     mdState.textColor: MD.Token.color.on_error
-                                    onClicked: Core.stopRunningGame()
+                                    onClicked: LibraryFacade.stopRunningGame()
                                 }
 
                                 MD.Button {

@@ -22,7 +22,7 @@ MD.Pane {
         && (row.title + " " + row.description).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     readonly property var info: {
         root.revision
-        return Core.gameAchievements(root.gameId)
+        return LibraryFacade.gameAchievements(root.gameId)
     }
     readonly property var rows: root.info.rows ?? []
     padding: MD.Token.spacing.large
@@ -31,7 +31,7 @@ MD.Pane {
 
     function refresh(force) {
         if (root.active && root.gameId.length)
-            Core.refreshGameAchievements(root.gameId, !!force)
+            LibraryFacade.refreshGameAchievements(root.gameId, !!force)
     }
     onGameIdChanged: {
         expanded = false
@@ -43,7 +43,7 @@ MD.Pane {
     onActiveChanged: refresh(false)
     Component.onCompleted: refresh(false)
     Connections {
-        target: Core
+        target: LibraryFacade
         function onGameAchievementsChanged(gameId) {
             if (gameId === root.gameId)
                 root.revision++

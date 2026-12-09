@@ -127,8 +127,8 @@ void CoreController::markCatalogAddonInstalled(const QString& parentEntryId,
     }
 
     m_libraryStore.upsertGame(game);
-    syncLibraryFromStore();
-    queueLibraryHealthRefresh(parentEntryId);
+    m_libraryFacade->syncLibraryFromStore();
+    m_libraryFacade->queueLibraryHealthRefresh(parentEntryId);
     if (!m_catalogCache.isEmpty())
         recalculateLibraryUpdates(false);
 }
