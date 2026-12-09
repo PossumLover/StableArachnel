@@ -135,6 +135,41 @@ bool installRequiresOnlineFix(const QString& installPath)
         || has(QStringLiteral("OnlineFix32.dll"));
 }
 
+bool gameCrashed(int exitCode, const QString& log)
+{
+    return exitCodeLooksLikeCrash(exitCode) || textLooksLikeGameCrash(log);
+}
+
+bool sessionEndedCleanly(int exitCode, const QString& log, bool userStopped, bool sawExecutable)
+{
+    // SteamAPI_Init failure can exit 0 before the game opens.
+    return !gameCrashed(exitCode, log)
+        && (userStopped || (sawExecutable && exitCodeLooksLikeCleanQuit(exitCode)));
+}
+
+bool hasInstallPath(const LibraryGame* game)
+{
+    return game && !game->installPath.isEmpty();
+}
+
+bool installStillAvailable(const LibraryGame* current, const LibraryGame& prepared)
+{
+    return current && current->installPath == prepared.installPath
+        && QFileInfo::exists(current->installPath);
+}
+
+void syncLaunchDlc(ISourcePlugin& plugin, const LibraryGame& game, const LaunchController::Hooks& hooks)
+{
+    QStringList enabled;
+    enabled.reserve(game.components.size());
+    for (const InstalledComponent& component : game.components) {
+        if (component.installed && component.enabled)
+            enabled.append(component.id);
+    }
+    if (!plugin.applySelectedDlc(game, enabled) && hooks.notice)
+        hooks.notice(QCoreApplication::translate("Core", "Couldn't update DLC unlocks."));
+}
+
 constexpr int kPlayerLogMaxBytes = 16384;
 constexpr int kPlayerLogMaxLines = 100;
 
@@ -149,13 +184,14 @@ QString readSteamAppId(const QString& installPath)
     return QString::fromUtf8(file.readAll()).trimmed();
 }
 
-QString findNewestNamedFile(const QString& root, const QStringList& names)
+QString newestPlayerLog(const QString& root)
 {
     if (root.isEmpty() || !QFileInfo::exists(root))
         return {};
     QString bestPath;
     QDateTime bestTime;
-    QDirIterator it(root, names, QDir::Files, QDirIterator::Subdirectories);
+    QDirIterator it(root, {QStringLiteral("Player.log"), QStringLiteral("output_log.txt")},
+                    QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         it.next();
         const QFileInfo info = it.fileInfo();
@@ -213,6 +249,23 @@ QString onlineFixStatusLabel(const OnlineFixOverlayState& state)
     return state.enabled ? QCoreApplication::translate("Core", "enabled")
                          : QCoreApplication::translate("Core", "disabled");
 }
+
+#if defined(Q_OS_LINUX)
+QString protonVersionName(ProtonManager& protons, SettingsStore* settings, const LibraryGame* game)
+{
+    const QString id = game && settings ? settings->resolvedProtonId(game->protonId, protons) : QString();
+    return protons.activeVersionName(id);
+}
+
+QString playerLogHeadline(const QString& path)
+{
+    const QString sample = readFileTailUtf8(path, kPlayerLogMaxBytes);
+    if (sample.contains(QLatin1String("Crash!!!"), Qt::CaseInsensitive)
+        || sample.contains(QLatin1String("Fatal error"), Qt::CaseInsensitive))
+        return QCoreApplication::translate("Core", "Player.log has a crash");
+    return QCoreApplication::translate("Core", "Player.log found");
+}
+#endif
 } // namespace
 
 LaunchController::LaunchController(LibraryModel* library, SettingsStore* settings,
@@ -286,18 +339,11 @@ void LaunchController::clearRunning(bool allowOnlineFixFallback, bool suppressQu
     if (m_gameId.isEmpty())
         return;
 
-    const QString combinedLog = combinedLaunchLog();
-    const bool userStopped = m_userStopped;
-    const bool crashed = exitCodeLooksLikeCrash(exitCode) || textLooksLikeGameCrash(combinedLog);
-    // Exit 0 only counts as a user close after the game exe actually came up.
-    // SteamAPI_Init failure is also 0, with no window - that's a failed start.
-    const bool cleanQuit = !crashed
-        && (userStopped || (exitCodeLooksLikeCleanQuit(exitCode) && m_sawGameExecutable));
+    const bool cleanQuit = sessionEndedCleanly(exitCode, combinedLaunchLog(), m_userStopped,
+                                              m_sawGameExecutable);
 
     logLine(QCoreApplication::translate("Core", "Game process exited (code %1)")
                 .arg(formatProcessExitCode(exitCode)));
-    if (cleanQuit)
-        logLine(QCoreApplication::translate("Core", "Stopped by the user"));
 
     const QString endedId = m_gameId;
     const qint64 elapsedMs = recordSessionEnd(endedId, cleanQuit);
@@ -328,6 +374,8 @@ QString LaunchController::combinedLaunchLog() const
 
 qint64 LaunchController::recordSessionEnd(const QString& endedId, bool cleanQuit)
 {
+    if (cleanQuit)
+        logLine(QCoreApplication::translate("Core", "Stopped by the user"));
     const qint64 elapsedMs = m_sessionClock.isValid() ? m_sessionClock.elapsed() : 0;
     m_lastSessionGameId = endedId;
     m_lastSessionElapsedMs = elapsedMs;
@@ -375,7 +423,7 @@ void LaunchController::handleEarlySessionExit(const QString& endedId, bool retry
     }
 
     const LibraryGame* game = m_library ? m_library->gameById(endedId) : nullptr;
-    if (!game || game->installPath.isEmpty())
+    if (!hasInstallPath(game))
         return;
     const OnlineFixOverlayState overlay = detectOnlineFixOverlay(game->installPath);
     if (overlay.present && !overlay.enabled && m_hooks.notice) {
@@ -391,7 +439,7 @@ void LaunchController::handleOnlineFixSelfProtection(const QString& gameId)
     if (gameId.isEmpty() || !m_library)
         return;
     const LibraryGame* game = m_library->gameById(gameId);
-    if (!game || game->installPath.isEmpty())
+    if (!hasInstallPath(game))
         return;
 
     logLine(QCoreApplication::translate(
@@ -521,7 +569,7 @@ QString LaunchController::launchLogHeadline(const QString& gameId) const
         return {};
 
     QStringList parts;
-    if (!m_gameId.isEmpty() && m_gameId == gameId) {
+    if (m_gameId == gameId) {
         parts.append(QCoreApplication::translate("Core", "Running"));
     } else if (m_lastSessionGameId == gameId && m_lastSessionElapsedMs >= 0) {
         const QString secs = QString::number(m_lastSessionElapsedMs / 1000.0, 'f', 1);
@@ -533,7 +581,7 @@ QString LaunchController::launchLogHeadline(const QString& gameId) const
     }
 
     const LibraryGame* game = m_library ? m_library->gameById(gameId) : nullptr;
-    if (game && !game->installPath.isEmpty()) {
+    if (hasInstallPath(game)) {
         const OnlineFixOverlayState of = detectOnlineFixOverlay(game->installPath);
         parts.append(QCoreApplication::translate("Core", "Online Fix: %1")
                          .arg(onlineFixStatusLabel(of)));
@@ -546,23 +594,12 @@ QString LaunchController::launchLogHeadline(const QString& gameId) const
 
 #if defined(Q_OS_LINUX)
     if (m_protons && m_settings) {
-        const QString protonId =
-            game ? m_settings->resolvedProtonId(game->protonId, *m_protons) : QString();
-        const QString protonName = m_protons->activeVersionName(protonId);
+        const QString protonName = protonVersionName(*m_protons, m_settings, game);
         if (!protonName.isEmpty())
             parts.append(protonName);
-        const QString compat = m_protons->compatDataPathForGame(gameId);
-        const QString playerLog = findNewestNamedFile(
-            compat, {QStringLiteral("Player.log"), QStringLiteral("output_log.txt")});
-        if (!playerLog.isEmpty()) {
-            const QString sample = readFileTailUtf8(playerLog, kPlayerLogMaxBytes);
-            if (sample.contains(QLatin1String("Crash!!!"), Qt::CaseInsensitive)
-                || sample.contains(QLatin1String("Fatal error"), Qt::CaseInsensitive)) {
-                parts.append(QCoreApplication::translate("Core", "Player.log has a crash"));
-            } else {
-                parts.append(QCoreApplication::translate("Core", "Player.log found"));
-            }
-        }
+        const QString playerLog = newestPlayerLog(m_protons->compatDataPathForGame(gameId));
+        if (!playerLog.isEmpty())
+            parts.append(playerLogHeadline(playerLog));
     }
 #endif
 
@@ -648,46 +685,28 @@ void LaunchController::appendPlayerLogDiagnostics(QStringList& extras, const Lib
                                                   const QString& gameId) const
 {
 #if defined(Q_OS_LINUX)
-    if (m_protons) {
-        const QString protonId =
-            (game && m_settings) ? m_settings->resolvedProtonId(game->protonId, *m_protons)
-                                 : QString();
-        const QString protonName = m_protons->activeVersionName(protonId);
-        if (!protonName.isEmpty())
-            extras.append(QCoreApplication::translate("Core", "Proton: %1").arg(protonName));
-        const QString compat = m_protons->compatDataPathForGame(gameId);
-        if (!compat.isEmpty()) {
-            extras.append(QStringLiteral("STEAM_COMPAT_DATA_PATH: %1").arg(compat));
-            const QString playerLog = findNewestNamedFile(
-                compat, {QStringLiteral("Player.log"), QStringLiteral("output_log.txt")});
-            if (!playerLog.isEmpty()) {
-                const QString raw = readFileTailUtf8(playerLog, kPlayerLogMaxBytes);
-                const QString snippet = smartLogTail(raw.trimmed());
-                extras.append(QCoreApplication::translate("Core", "--- Player.log (%1) ---")
-                                  .arg(playerLog));
-                if (!snippet.isEmpty())
-                    extras.append(snippet);
-            } else {
-                extras.append(QCoreApplication::translate(
-                    "Core", "Player.log: not found under Proton prefix yet"));
-            }
-        }
-    }
+    if (!m_protons)
+        return;
+    const QString protonName = protonVersionName(*m_protons, m_settings, game);
+    if (!protonName.isEmpty())
+        extras.append(QCoreApplication::translate("Core", "Proton: %1").arg(protonName));
+    const QString compat = m_protons->compatDataPathForGame(gameId);
+    if (compat.isEmpty())
+        return;
+    extras.append(QStringLiteral("STEAM_COMPAT_DATA_PATH: %1").arg(compat));
+    const QString playerLog = newestPlayerLog(compat);
+    if (playerLog.isEmpty())
+        extras.append(QCoreApplication::translate("Core", "Player.log: not found under Proton prefix yet"));
 #else
     Q_UNUSED(gameId);
-    if (game && !game->installPath.isEmpty()) {
-        const QString playerLog = findNewestNamedFile(
-            game->installPath, {QStringLiteral("Player.log"), QStringLiteral("output_log.txt")});
-        if (!playerLog.isEmpty()) {
-            const QString raw = readFileTailUtf8(playerLog, kPlayerLogMaxBytes);
-            const QString snippet = smartLogTail(raw.trimmed());
-            extras.append(QCoreApplication::translate("Core", "--- Player.log (%1) ---")
-                              .arg(playerLog));
-            if (!snippet.isEmpty())
-                extras.append(snippet);
-        }
-    }
+    const QString playerLog = game ? newestPlayerLog(game->installPath) : QString();
 #endif
+    if (playerLog.isEmpty())
+        return;
+    const QString snippet = smartLogTail(readFileTailUtf8(playerLog, kPlayerLogMaxBytes).trimmed());
+    extras.append(QCoreApplication::translate("Core", "--- Player.log (%1) ---").arg(playerLog));
+    if (!snippet.isEmpty())
+        extras.append(snippet);
 }
 
 bool LaunchController::hasLaunchLog(const QString& gameId) const
@@ -783,8 +802,7 @@ bool LaunchController::pollOnlineFixLaunchFailure()
 
     int exitCode = -1;
     const bool wrapperAlive = ProcessTracker::isProcessRunning(m_processId, &exitCode);
-    const QString combinedLog = combinedLaunchLog();
-    const bool crashed = exitCodeLooksLikeCrash(exitCode) || textLooksLikeGameCrash(combinedLog);
+    const bool crashed = gameCrashed(exitCode, combinedLaunchLog());
     if (!wrapperAlive) {
         queueRunningGameExit(exitCode);
         return true;
@@ -806,51 +824,42 @@ void LaunchController::queueRunningGameExit(int exitCode)
 QVector<GameLaunchOption> LaunchController::availableLaunchOptions(const QString& gameId) const
 {
     const LibraryGame* game = m_library ? m_library->gameById(gameId) : nullptr;
-    if (!game || game->installPath.isEmpty())
+    if (!hasInstallPath(game))
         return {};
 
-    if (m_plugins) {
-        if (ISourcePlugin* plugin = m_plugins->plugin(game->sourceId)) {
-            const auto opts = plugin->launchOptions(*game);
-            if (!opts.isEmpty())
-                return opts;
-        }
+    if (ISourcePlugin* plugin = m_plugins ? m_plugins->plugin(game->sourceId) : nullptr) {
+        const auto opts = plugin->launchOptions(*game);
+        if (!opts.isEmpty())
+            return opts;
     }
 
     if (!game->launchOptions.isEmpty())
         return game->launchOptions;
 
-    const QString markerPath = game->installPath + QStringLiteral("/.arachnel-steamidra");
-    if (QFileInfo::exists(markerPath)) {
-        QFile f(markerPath);
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonObject rootObj = QJsonDocument::fromJson(f.readAll()).object();
-            const QJsonArray arr = rootObj.value(QStringLiteral("launchOptions")).toArray();
-            QVector<GameLaunchOption> markerOpts;
-            for (const auto& v : arr) {
-                if (!v.isObject())
-                    continue;
-                const QJsonObject o = v.toObject();
-                GameLaunchOption opt;
-                opt.id = o.value(QStringLiteral("id")).toString();
-                opt.title = o.value(QStringLiteral("title")).toString();
-                opt.executable = o.value(QStringLiteral("path")).toString();
-                if (opt.executable.isEmpty())
-                    opt.executable = o.value(QStringLiteral("executable")).toString();
-                opt.workingDirectory = o.value(QStringLiteral("workingDirectory")).toString();
-                for (const auto& a : o.value(QStringLiteral("arguments")).toArray())
-                    opt.arguments.append(a.toString());
-                opt.type = o.value(QStringLiteral("type")).toString();
-                opt.isDefault = o.value(QStringLiteral("isDefault")).toBool(false);
-                if (!opt.executable.isEmpty() && QFileInfo::exists(opt.executable))
-                    markerOpts.append(opt);
-            }
-            if (!markerOpts.isEmpty())
-                return markerOpts;
-        }
+    QFile marker(game->installPath + QStringLiteral("/.arachnel-steamidra"));
+    if (!marker.open(QIODevice::ReadOnly))
+        return {};
+    const auto root = QJsonDocument::fromJson(marker.readAll()).object();
+    const auto entries = root.value(QStringLiteral("launchOptions")).toArray();
+    QVector<GameLaunchOption> options;
+    for (const auto& entry : entries) {
+        const auto obj = entry.toObject();
+        GameLaunchOption opt;
+        opt.executable = obj.value(QStringLiteral("path")).toString();
+        if (opt.executable.isEmpty())
+            opt.executable = obj.value(QStringLiteral("executable")).toString();
+        if (opt.executable.isEmpty() || !QFileInfo::exists(opt.executable))
+            continue;
+        opt.id = obj.value(QStringLiteral("id")).toString();
+        opt.title = obj.value(QStringLiteral("title")).toString();
+        opt.workingDirectory = obj.value(QStringLiteral("workingDirectory")).toString();
+        for (const auto& arg : obj.value(QStringLiteral("arguments")).toArray())
+            opt.arguments.append(arg.toString());
+        opt.type = obj.value(QStringLiteral("type")).toString();
+        opt.isDefault = obj.value(QStringLiteral("isDefault")).toBool();
+        options.append(opt);
     }
-
-    return {};
+    return options;
 }
 
 void LaunchController::setGameSelectedLaunchOption(const QString& gameId, const QString& optionId)
@@ -873,7 +882,7 @@ bool LaunchController::rejectLaunchWhileRunning(const QString& gameId) const
 void LaunchController::launchGame(const QString& gameId, const QString& optionId)
 {
     const LibraryGame* game = m_library->gameById(gameId);
-    if (!game || game->installPath.isEmpty()) {
+    if (!hasInstallPath(game)) {
         if (m_hooks.notice)
             m_hooks.notice(QCoreApplication::translate("Core", "Game is not installed yet"));
         return;
@@ -881,7 +890,6 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
     if (m_launchPending || rejectLaunchWhileRunning(gameId))
         return;
 
-    // When no optionId is passed and no preferred launch option is saved, ask user if multiple options exist
     if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()) {
         const QVector<GameLaunchOption> options = availableLaunchOptions(gameId);
         if (options.size() > 1) {
@@ -895,12 +903,11 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
     const bool fromOfFallback = m_relaunchWithoutOnlineFix;
     m_relaunchWithoutOnlineFix = false;
     // Fresh Play click can retry OF fallback; auto relaunch after disable must not.
-    if (!fromOfFallback)
+    if (!fromOfFallback) {
         m_onlineFixFallbackUsed = false;
-
-    m_logGameId = gameId;
-    if (!fromOfFallback)
         m_launchLogLines.clear();
+    }
+    m_logGameId = gameId;
     logLine(QCoreApplication::translate("Core", "Launching %1 (%2)").arg(game->title, gameId));
     logLine(QCoreApplication::translate("Core", "Install path: %1").arg(game->installPath));
     logLine(QCoreApplication::translate("Core", "Source: %1").arg(game->sourceId));
@@ -919,8 +926,7 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
         auto resume = [this, gameCopy](bool ready) {
             m_launchPending = false;
             const auto* current = m_library->gameById(gameCopy.id);
-            if (ready && current && current->installPath == gameCopy.installPath
-                && QFileInfo::exists(current->installPath))
+            if (ready && installStillAvailable(current, gameCopy))
                 launchAfterRuntime(gameCopy);
         };
         if (m_hooks.ensureRuntime) m_hooks.ensureRuntime(gameCopy, std::move(resume));
@@ -1034,14 +1040,7 @@ std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& g
     LaunchInfo info;
     if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
         // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
-        QStringList enabledDlc;
-        enabledDlc.reserve(game.components.size());
-        for (const InstalledComponent& component : game.components) {
-            if (component.installed && component.enabled)
-                enabledDlc.append(component.id);
-        }
-        if (!plugin->applySelectedDlc(game, enabledDlc) && m_hooks.notice)
-            m_hooks.notice(QCoreApplication::translate("Core", "Couldn't update DLC unlocks."));
+        syncLaunchDlc(*plugin, game, m_hooks);
         info = plugin->launchInfo(game);
     }
     if (!game.selectedLaunchOptionId.isEmpty() && !hasUsableExecutable(info))

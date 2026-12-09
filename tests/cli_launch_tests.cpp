@@ -3,9 +3,16 @@
 // dialog it cannot see.
 
 #include "cli_launch.h"
+#include "launch_controller.h"
+#include "plugin_host.h"
+#include "proton_manager.h"
+#include "settings_store.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace arachnel::core;
@@ -58,6 +65,14 @@ class CliLaunchTests : public QObject
     Q_OBJECT
 
 private slots:
+    void controllerMarkerSelection();
+    void controllerMissingExecutable();
+    void controllerSessionEnd();
+#ifdef Q_OS_LINUX
+    void controllerUbisoftArguments_data();
+    void controllerUbisoftArguments();
+    void controllerPrefixCrashHeadline();
+#endif
     void parsesArguments();
     void payloadRoundTrips();
     void launchesById();
@@ -79,6 +94,188 @@ private slots:
     void exitCodes();
     void interpretsPrimaryReply();
 };
+
+void CliLaunchTests::controllerMarkerSelection()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "marker-game";
+    game.installPath = install.path();
+    const QString exe = install.filePath("Game.exe");
+    QFile executable(exe);
+    QVERIFY(executable.open(QIODevice::WriteOnly));
+    executable.close();
+
+    QJsonObject selected{{"id", "store"}, {"executable", exe},
+                         {"arguments", QJsonArray{"steam://rungameid/1"}}};
+    // ODD: a stale path hides a valid executable in the same marker entry.
+    QJsonObject stale = selected;
+    stale.insert("path", install.filePath("missing.exe"));
+    QFile marker(install.filePath(".arachnel-steamidra"));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    marker.write(QJsonDocument(QJsonObject{{"launchOptions", QJsonArray{
+        stale, selected, QJsonObject{{"id", "plain"}, {"path", exe}}}}}).toJson());
+    marker.close();
+
+    LibraryModel library;
+    library.setGames({game});
+    PluginHost plugins;
+    QStringList notices;
+    LaunchController::Hooks hooks;
+    hooks.notice = [&](const QString& notice) { notices.append(notice); };
+    LaunchController controller(&library, nullptr, &plugins, nullptr, nullptr, hooks);
+    QSignalSpy picker(&controller, &LaunchController::launchOptionSelectionRequested);
+    controller.launchGame(game.id);
+    QCOMPARE(picker.size(), 1);
+    QCOMPARE(picker.first().first().toString(), game.id);
+    const auto options = picker.first().last().value<QVector<GameLaunchOption>>();
+    QCOMPARE(options.size(), 2);
+    QCOMPARE(options.first().id, "store");
+    QCOMPARE(options.last().id, "plain");
+    QVERIFY(!controller.launchPending());
+
+    controller.launchGame(game.id, "store");
+    QVERIFY(controller.launchPending());
+    QTRY_VERIFY(!controller.launchPending());
+    const QString reason = "Game files are missing or incomplete - reinstall from the catalog. "
+                           "Steam Store launch is not used.";
+    QCOMPARE(notices, QStringList{reason});
+    QVERIFY(controller.launchLogText(game.id).split('\n').contains(reason));
+}
+
+void CliLaunchTests::controllerMissingExecutable()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "empty-install";
+    game.title = "Empty";
+    game.installPath = install.path();
+    LibraryModel library;
+    library.setGames({game});
+    PluginHost plugins;
+    SettingsStore settings;
+    QStringList notices;
+    LaunchController::Hooks hooks;
+    hooks.notice = [&](const QString& notice) { notices.append(notice); };
+    LaunchController controller(&library, &settings, &plugins, nullptr, nullptr, hooks);
+    QSignalSpy ended(&controller, &LaunchController::launchSessionEnded);
+    QCOMPARE(controller.launchLogHeadline(game.id), "Online Fix: not installed");
+    controller.launchGame(game.id);
+    QTRY_VERIFY(!controller.launchPending());
+    QCOMPARE(notices, QStringList{"Executable not found for Empty"});
+    const auto lines = controller.launchLogText(game.id).split('\n');
+#ifdef Q_OS_LINUX
+    QVERIFY(lines.contains("Could not resolve a launch command (missing Proton or game executable)."));
+#else
+    QVERIFY(lines.contains(notices.first()));
+#endif
+    QVERIFY(ended.isEmpty());
+}
+
+void CliLaunchTests::controllerSessionEnd()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "session-end";
+    game.installPath = install.path();
+#ifdef Q_OS_WIN
+    const QString program = QDir(qEnvironmentVariable("SystemRoot")).filePath("System32/ping.exe");
+    game.executableOverride = install.filePath("game.exe");
+    game.launchArgs = "-n 10 127.0.0.1";
+#else
+    const QString program = QStandardPaths::findExecutable("sleep");
+    game.executableOverride = install.filePath("game");
+    game.launchArgs = "10";
+#endif
+    QVERIFY(QFile::copy(program, game.executableOverride));
+    LibraryModel library;
+    library.setGames({game});
+    PluginHost plugins;
+    SettingsStore settings;
+    LaunchController controller(&library, &settings, &plugins, nullptr, nullptr, {});
+    QSignalSpy changed(&controller, &LaunchController::runningGameChanged);
+    QSignalSpy ended(&controller, &LaunchController::launchSessionEnded);
+    controller.launchGame(game.id);
+    QTRY_VERIFY(controller.gameRunning());
+    QCOMPARE(controller.launchLogHeadline(game.id), "Running · Online Fix: not installed");
+    controller.stopRunningGame();
+    QCOMPARE(changed.size(), 2);
+    QCOMPARE(ended.size(), 1);
+    QCOMPARE(ended.first()[0].toString(), game.id);
+    QVERIFY(ended.first()[2].toBool());
+    const QString seconds = QString::number(ended.first()[1].toLongLong() / 1000.0, 'f', 1);
+    QCOMPARE(controller.launchLogHeadline(game.id),
+             QStringLiteral("Exited after %1 s · Online Fix: not installed").arg(seconds));
+    QVERIFY(controller.launchLogText(game.id).split('\n').contains("Stopped by the user"));
+}
+
+#ifdef Q_OS_LINUX
+void CliLaunchTests::controllerUbisoftArguments_data()
+{
+    QTest::addColumn<QStringList>("optionArgs");
+    QTest::newRow("append") << QStringList{"-windowed"};
+    QTest::newRow("already-present") << QStringList{"-windowed", "-uplay_steam_mode"};
+}
+
+void CliLaunchTests::controllerUbisoftArguments()
+{
+    QFETCH(QStringList, optionArgs);
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    QFile loader(install.filePath("uplay.dll"));
+    QVERIFY(loader.open(QIODevice::WriteOnly));
+    loader.close();
+    QFile executable(install.filePath("game"));
+    QVERIFY(executable.open(QIODevice::WriteOnly));
+    executable.close();
+
+    GameLaunchOption option;
+    option.id = "native";
+    option.executable = executable.fileName();
+    option.arguments = optionArgs;
+    LibraryGame game;
+    game.id = "ubisoft-arguments";
+    game.installPath = install.path();
+    game.launchOptions = {option};
+    LibraryModel library;
+    library.setGames({game});
+    PluginHost plugins;
+    SettingsStore settings;
+    LaunchController controller(&library, &settings, &plugins, nullptr, nullptr, {});
+    controller.launchGame(game.id, option.id);
+    QTRY_VERIFY(!controller.launchPending());
+    const auto lines = controller.launchLogText(game.id).split('\n');
+    QVERIFY(lines.contains("Ubisoft game detected - applied launcher-less Steam mode"));
+    QVERIFY(lines.contains("Args: -windowed -uplay_steam_mode"));
+}
+
+void CliLaunchTests::controllerPrefixCrashHeadline()
+{
+    QStandardPaths::setTestModeEnabled(true);
+    ProtonManager protons;
+    QTemporaryDir prefix(protons.compatDataRoot() + "/headline-XXXXXX");
+    QVERIFY(prefix.isValid());
+    SettingsStore settings;
+    LaunchController controller(nullptr, &settings, nullptr, &protons, nullptr, {});
+    const QString gameId = QFileInfo(prefix.path()).fileName();
+    QVERIFY(controller.launchLogText(gameId).split('\n')
+                .contains("Player.log: not found under Proton prefix yet"));
+    QFile player(prefix.filePath("output_log.txt"));
+    QVERIFY(player.open(QIODevice::WriteOnly));
+    player.write("FATAL ERROR");
+    player.close();
+    QVERIFY(controller.launchLogHeadline(gameId).endsWith("Player.log has a crash"));
+    QVERIFY(controller.launchLogText(gameId).contains(
+        QStringLiteral("--- Player.log (%1) ---\nFATAL ERROR").arg(player.fileName())));
+}
+#endif
 
 void CliLaunchTests::parsesArguments()
 {
