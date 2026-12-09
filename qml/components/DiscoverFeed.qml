@@ -42,7 +42,7 @@ FocusScope {
     }
 
     function idsFor(key) {
-        const d = Core.catalogDiscovery
+        const d = CatalogFacade.catalogDiscovery
         if (key === "friends")
             return shelfIds(d.friendsShelf).concat(shelfIds(d.onlineFixShelf))
         if (key === "new")
@@ -81,7 +81,7 @@ FocusScope {
         const have = []
         for (let i = 0; i < feedModel.count; ++i)
             have.push(feedModel.get(i).entryId)
-        for (const id of Core.randomCatalogEntryIds(count, have)) {
+        for (const id of CatalogFacade.randomCatalogEntryIds(count, have)) {
             if (!hidden[id])
                 feedModel.append({ entryId: id })
         }
@@ -108,12 +108,12 @@ FocusScope {
     function warm(index) {
         for (let k = index; k < Math.min(feedModel.count, index + 3); ++k) {
             const id = feedModel.get(k).entryId
-            Core.enrichCatalogEntry(id)
-            Core.requestCatalogHeroCover(id)
-            Core.requestCatalogCover(id)
-            const trailer = Core.entryDetails(id).trailerUrl || ""
+            CatalogFacade.enrichCatalogEntry(id)
+            CatalogFacade.requestCatalogHeroCover(id)
+            CatalogFacade.requestCatalogCover(id)
+            const trailer = CatalogFacade.entryDetails(id).trailerUrl || ""
             if (trailer.length)
-                Core.prefetchTrailer(Core.trailerPreviewUrl(trailer))
+                CatalogFacade.prefetchTrailer(CatalogFacade.trailerPreviewUrl(trailer))
         }
     }
 
@@ -123,7 +123,7 @@ FocusScope {
     onFeedIndexChanged: rebuild()
 
     Connections {
-        target: Core.catalogDiscovery
+        target: CatalogFacade.catalogDiscovery
         function onShelvesChanged() {
             // Fill an empty feed when the shelves arrive; never reshuffle under the reader.
             if (view.currentIndex <= 0)
@@ -132,7 +132,7 @@ FocusScope {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onEntryMetadataChanged(entryId) { root.revision++ }
         function onCatalogHeroCoverChanged(entryId) { root.revision++ }
         function onCatalogCoverChanged(entryId) { root.revision++ }
@@ -207,7 +207,7 @@ FocusScope {
                 icon.name: MD.Token.icon.refresh
                 Accessible.name: qsTr("Refresh")
                 onClicked: {
-                    Core.catalogDiscovery.refresh()
+                    CatalogFacade.catalogDiscovery.refresh()
                     root.rebuild()
                 }
             }
@@ -287,16 +287,16 @@ FocusScope {
                     }
                     readonly property var info: {
                         void root.revision
-                        return Core.entryDetails(card.entryId)
+                        return CatalogFacade.entryDetails(card.entryId)
                     }
                     readonly property var shots: info.screenshotUrls ?? []
                     readonly property string trailer: info.trailerUrl ?? ""
                     readonly property string banner: {
                         void root.revision
-                        const hero = Core.catalogHeroCoverUrl(card.entryId)
+                        const hero = CatalogFacade.catalogHeroCoverUrl(card.entryId)
                         return hero && hero.length ? hero : (shots.length ? shots[0] : (info.coverUrl ?? ""))
                     }
-                    readonly property var genres: Core.displayGenreTokens(info.genres ?? "").slice(0, 3)
+                    readonly property var genres: CatalogFacade.displayGenreTokens(info.genres ?? "").slice(0, 3)
                     readonly property bool favorited: Core.settings.bookmarkedEntryIds.indexOf(card.entryId) >= 0
 
                     width: view.width
@@ -372,20 +372,20 @@ FocusScope {
                                     id: clipHost
                                     // Only a downloaded file is played: a player opening a network
                                     // stream blocks the window when it is destroyed mid-load.
-                                    property string wanted: Core.trailerPreviewUrl(card.trailer)
+                                    property string wanted: CatalogFacade.trailerPreviewUrl(card.trailer)
                                     property string clip: ""
 
                                     function resolve() {
-                                        const local = Core.trailerSource(wanted)
+                                        const local = CatalogFacade.trailerSource(wanted)
                                         if (local.startsWith("file:"))
                                             clip = local
                                         else
-                                            Core.prefetchTrailer(wanted)
+                                            CatalogFacade.prefetchTrailer(wanted)
                                     }
                                     Component.onCompleted: resolve()
 
                                     Connections {
-                                        target: Core
+                                        target: CatalogFacade
                                         function onTrailerReady(remoteUrl, localUrl) {
                                             if (remoteUrl === clipHost.wanted)
                                                 clipHost.clip = localUrl
@@ -633,7 +633,7 @@ FocusScope {
                         readonly property var info: {
                             void root.revision
                             void feedModel.count
-                            return entryId.length ? Core.entryDetails(entryId) : ({})
+                            return entryId.length ? CatalogFacade.entryDetails(entryId) : ({})
                         }
 
                         visible: entryId.length > 0
@@ -642,7 +642,7 @@ FocusScope {
                         function askCover() {
                             const id = entryId
                             if (id.length)
-                                Qt.callLater(() => Core.requestCatalogCover(id))
+                                Qt.callLater(() => CatalogFacade.requestCatalogCover(id))
                         }
                         onEntryIdChanged: askCover()
                         Component.onCompleted: askCover()

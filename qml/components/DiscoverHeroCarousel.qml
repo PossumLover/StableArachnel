@@ -29,7 +29,7 @@ Item {
     onItemCountChanged: if (focusIndex >= itemCount) focusIndex = 0
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogHeroCoverChanged(entryId) { root.heroRevision++ }
     }
 
@@ -52,7 +52,7 @@ Item {
                 readonly property bool focused: index === root.focusIndex
                 readonly property string banner: {
                     void root.heroRevision
-                    const hero = Core.catalogHeroCoverUrl(card.entryId)
+                    const hero = CatalogFacade.catalogHeroCoverUrl(card.entryId)
                     return hero && hero.length ? hero : card.coverUrl
                 }
 
@@ -68,8 +68,8 @@ Item {
 
                 Component.onCompleted: {
                     if (shown) {
-                        Core.requestCatalogHeroCover(card.entryId)
-                        Core.requestCatalogCover(card.entryId)
+                        CatalogFacade.requestCatalogHeroCover(card.entryId)
+                        CatalogFacade.requestCatalogCover(card.entryId)
                     }
                 }
 

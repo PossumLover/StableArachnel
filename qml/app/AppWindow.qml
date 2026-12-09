@@ -224,7 +224,7 @@ MD.ApplicationWindow {
         repeat: false
         onTriggered: {
             // Defer page creation until catalog loading and app updates have finished.
-            if (Core.catalogLoading || Core.appUpdater.downloading) {
+            if (CatalogFacade.catalogLoading || Core.appUpdater.downloading) {
                 catalogWarmTimer.interval = 800
                 catalogWarmTimer.start()
                 return

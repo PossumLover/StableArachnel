@@ -80,14 +80,14 @@ Item {
             return
         if (!entryId.length)
             return
-        Core.requestCatalogCover(entryId)
+        CatalogFacade.requestCatalogCover(entryId)
     }
 
     function cancelCover() {
         const id = root.coverWatchId.length ? root.coverWatchId : root.entryId
         if (!id.length)
             return
-        Core.cancelCatalogCover(id)
+        CatalogFacade.cancelCatalogCover(id)
     }
 
     function onPosterFailed() {
@@ -97,7 +97,7 @@ Item {
         if (!root.visible || !root.enabled || root.width < 2 || root.height < 2)
             return
         invalidateArmed = false
-        { const coverId = entryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
+        { const coverId = entryId; Qt.callLater(() => CatalogFacade.invalidateCatalogCover(coverId)) }
     }
 
     Timer {
@@ -113,7 +113,7 @@ Item {
         onTriggered: {
             if (!root.entryId.length || root.displayCoverUrl.length)
                 return
-            Core.requestCatalogCover(root.entryId)
+            CatalogFacade.requestCatalogCover(root.entryId)
         }
     }
 
@@ -169,7 +169,7 @@ Item {
     // Full enrich does not flip metadataPending when the cover is already local —
     // shelves hit this every time. Reload peek when metadata lands.
     Connections {
-        target: Core
+        target: CatalogFacade
         // Only matters while a peek is arming/open; otherwise every card would run this handler
         // for every metadata update.
         enabled: root.peekArmed || root.peekWaiting
@@ -306,7 +306,7 @@ Item {
 
     onEntryIdChanged: {
         if (root.coverWatchId.length && root.coverWatchId !== root.entryId)
-            Core.cancelCatalogCover(root.coverWatchId)
+            CatalogFacade.cancelCatalogCover(root.coverWatchId)
         root.coverWatchId = root.entryId
         invalidateArmed = true
         root.dismissPeek()
@@ -444,7 +444,7 @@ Item {
                         return
                     }
                     root.peekWaiting = true
-                    Core.enrichCatalogEntry(root.entryId)
+                    CatalogFacade.enrichCatalogEntry(root.entryId)
                     // Cache hits emit metadataReady synchronously inside enrich —
                     // entryInfo is empty until that apply finishes; pull next tick.
                     Qt.callLater(root.refreshPeekAfterEnrich)

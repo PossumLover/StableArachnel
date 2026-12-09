@@ -34,8 +34,8 @@ ColumnLayout {
         MD.IconButton {
             mdState.type: MD.Enum.IBtStandard
             icon.name: MD.Token.icon.refresh
-            enabled: !Core.catalogDiscovery.loading
-            onClicked: Core.catalogDiscovery.refresh()
+            enabled: !CatalogFacade.catalogDiscovery.loading
+            onClicked: CatalogFacade.catalogDiscovery.refresh()
         }
 
         MD.Button {

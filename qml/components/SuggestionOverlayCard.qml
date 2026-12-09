@@ -38,7 +38,7 @@ MD.ElevationRectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 112
             source: {
-                const fromCatalog = String(Core.suggestionCoverUrl(root.gameId, root.gameTitle) || "")
+                const fromCatalog = String(CatalogFacade.suggestionCoverUrl(root.gameId, root.gameTitle) || "")
                 if (fromCatalog.length)
                     return fromCatalog
                 return String(root.fallbackCoverUrl || "")

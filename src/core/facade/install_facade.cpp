@@ -11,8 +11,8 @@
 
 namespace arachnel::core {
 
-InstallFacade::InstallFacade(Services services, Hooks hooks, QObject* parent)
-    : QObject(parent), m_services(services), m_hooks(std::move(hooks))
+InstallFacade::InstallFacade(Services services, QObject* parent)
+    : QObject(parent), m_services(services)
 {
     // Crash reporter mode has no catalog services and must not start a network client.
     if (services.catalogController) {

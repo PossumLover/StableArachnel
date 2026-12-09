@@ -3,7 +3,6 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QTimer>
-#include <QWriteLocker>
 
 #include "social_controller.h"
 
@@ -16,6 +15,7 @@ void CoreController::initializeServices()
     wireJobServices();
     auto* installSession = wireInstallServices();
     wireLibraryServices();
+    createCatalogFacade();
     wireLaunchServices();
     createInstallFacade(installSession);
     connect(m_jobOrchestrator, &JobOrchestrator::pluginDownloadResumeRequested,
@@ -33,7 +33,6 @@ void CoreController::initializeServices()
             Qt::QueuedConnection);
     wireAppAndPluginUpdates();
     wireProtonServices();
-    wireSourceLoaders();
     wireDownloadResults();
 }
 
@@ -54,7 +53,7 @@ void CoreController::wireCatalogServices()
     }
     wireCatalogCovers();
     CatalogController::Hooks catalogHooks;
-    catalogHooks.prepareEntry = [this](CatalogEntry& entry) { applyCachedMetadata(entry); };
+    catalogHooks.prepareEntry = [this](CatalogEntry& entry) { m_catalogFacade->applyCachedMetadata(entry); };
     catalogHooks.mergedEntriesReady = [this](QVector<CatalogEntry>& entries,
                                              const QStringList& sourceIds, const QString& query) {
         if (!m_installKindProbe)
@@ -74,20 +73,19 @@ void CoreController::wireCatalogServices()
             m_installKindProbe->queueCatalog(sourceId, entries, query);
     };
     catalogHooks.rebuildIdIndex = [this]() {
-        rebuildCatalogIdIndex();
+        m_catalogFacade->rebuildCatalogIdIndex();
         if (m_catalogCovers) {
             m_catalogCovers->rebuildRemoteCoverIndex();
             m_catalogCovers->clearFailedCoverHints();
         }
     };
     catalogHooks.cacheReplaced = [this]() {
-        if (m_catalogFilters)
-            m_catalogFilters->invalidateTable();
+        m_catalogFacade->invalidateFilterTable();
     };
-    catalogHooks.applyFilter = [this](const QString& query) { applyCatalogFilter(query); };
-    catalogHooks.rebuildGenres = [this]() { rebuildAvailableCatalogGenres(); };
+    catalogHooks.applyFilter = [this](const QString& query) { m_catalogFacade->applyCatalogFilter(query); };
+    catalogHooks.rebuildGenres = [this]() { m_catalogFacade->rebuildAvailableCatalogGenres(); };
     catalogHooks.warmCovers = [this]() {
-        QTimer::singleShot(750, this, [this]() { warmActiveCatalogCovers(); });
+        QTimer::singleShot(750, this, [this]() { m_catalogFacade->warmActiveCatalogCovers(); });
     };
     catalogHooks.catalogReady = [this]() { onCatalogReady(); };
     m_catalogController =
@@ -97,8 +95,6 @@ void CoreController::wireCatalogServices()
     m_catalog.setExtraEntryLookup([this](const QString& id) -> const CatalogEntry* {
         return m_catalogController ? m_catalogController->entryByIdDeep(id) : nullptr;
     });
-    if (m_catalogFilters)
-        m_catalogFilters->setCacheLock(&m_catalogCacheLock);
     if (m_pluginHost) {
         m_pluginHost->setBeforeUnloadHook([this](const QString& pluginId) {
             if (m_catalogController)
@@ -109,30 +105,11 @@ void CoreController::wireCatalogServices()
             m_pluginHost->waitForInFlightPluginWorkers(pluginId);
         });
     }
-    connect(m_catalogController, &CatalogController::catalogLoadingChanged, this,
-            [this](bool) { emit catalogLoadingChanged(); });
-    connect(m_catalogController, &CatalogController::catalogPartialChanged, this,
-            &CoreController::catalogPartialChanged);
-    connect(m_catalogController, &CatalogController::catalogStatusChanged, this,
-            [this](const QString&) { emit catalogStatusChanged(); });
-    connect(m_catalogController, &CatalogController::activeCatalogSourcesChanged, this,
-            [this]() {
-                emit activeCatalogSourceIdsChanged();
-                emit activeCatalogSourceIdChanged();
-            });
-    connect(m_catalogController, &CatalogController::catalogCountsChanged, this,
-            &CoreController::catalogCountsChanged);
-    connect(m_catalogController, &CatalogController::noticeRequested, this,
-            [this](const QString& message) { showNotice(message); });
 }
 
 void CoreController::wireCatalogCovers()
 {
     m_coverCache = new CoverImageCache(this);
-    m_trailerCache = new TrailerCache(this);
-    connect(m_trailerCache, &TrailerCache::ready, this, &CoreController::trailerReady);
-    connect(m_trailerCache, &TrailerCache::progress, this, &CoreController::trailerProgress);
-    connect(m_trailerCache, &TrailerCache::failed, this, &CoreController::trailerFailed);
     m_catalogCovers = new CatalogCoverCoordinator(
         m_coverCache, m_metadataService, &m_settings, &m_catalog,
         [this](const QString& entryId) -> CatalogEntry* {
@@ -159,30 +136,6 @@ void CoreController::wireCatalogCovers()
         });
         logTimer->start();
     }
-    connect(m_catalogCovers, &CatalogCoverCoordinator::coverApplied, this,
-            [this](const QString& entryId, const QString& coverUrl) {
-                // Discovery shelves use CatalogShelfModel, not CatalogModel - refresh them too.
-                if (m_catalogDiscovery)
-                    m_catalogDiscovery->onEntryMetadataChanged(entryId);
-
-                // Persist only local cached covers into the library store.
-                if (!coverUrl.startsWith(QStringLiteral("file:")))
-                    return;
-                emit catalogCoverChanged(entryId);
-
-                const LibraryGame* existing = m_libraryStore.gameById(entryId);
-                if (!existing || existing->coverUrl == coverUrl)
-                    return;
-                LibraryGame game = *existing;
-                game.coverUrl = coverUrl;
-                m_libraryStore.upsertGame(game);
-                if (!m_library.replaceGame(game))
-                    m_libraryFacade->syncLibraryFromStore();
-            });
-    connect(m_catalogCovers, &CatalogCoverCoordinator::heroCoverApplied, this,
-            [this](const QString& entryId, const QString&) {
-                emit catalogHeroCoverChanged(entryId);
-            });
 }
 
 void CoreController::wireJobServices()
@@ -201,10 +154,10 @@ InstallSessionService* CoreController::wireInstallServices()
         showNotice(message, addToHistory);
     };
     installHooks.findCatalogEntry = [this](const QString& entryId) {
-        return findCatalogEntry(entryId);
+        return m_catalogFacade->findCatalogEntry(entryId);
     };
     installHooks.findCatalogAddon = [this](const CatalogEntry& entry, const QString& addonId) {
-        return findCatalogAddon(entry, addonId);
+        return m_catalogFacade->findCatalogAddon(entry, addonId);
     };
     installHooks.isEntryPlayable = [this](const QString& entryId) {
         return m_libraryFacade->isEntryPlayable(entryId);
@@ -220,7 +173,7 @@ InstallSessionService* CoreController::wireInstallServices()
         m_installFacade->markCatalogAddonInstalled(entryId, addonId, uploadDate);
     };
     installHooks.syncCatalogInstallKind = [this](const QString& entryId, InstallKind kind) {
-        syncCatalogInstallKind(entryId, kind);
+        m_catalogFacade->syncCatalogInstallKind(entryId, kind);
     };
     installHooks.offerManualInstall = [this](const JobEntry& job) { m_installFacade->offerManualInstallForJob(job); };
     installHooks.reconcileJobInstallState = [this]() { m_installFacade->reconcileJobInstallState(); };
@@ -278,7 +231,7 @@ void CoreController::wireLibraryServices()
     };
     libraryHooks.moveGameAsync = [this](const GameMoveWork& work) { m_installFacade->startGameMove(work); };
     libraryHooks.findCatalogEntry = [this](const QString& entryId) {
-        return findCatalogEntry(entryId);
+        return m_catalogFacade->findCatalogEntry(entryId);
     };
     libraryHooks.findLatestJob = [this](const QString& entryId) {
         return m_jobStore.findLatestJobForEntry(entryId);
@@ -309,7 +262,7 @@ void CoreController::wireLibraryServices()
         if (sourceId.isEmpty())
             showNotice(QCoreApplication::translate("Core", "No catalog sources enabled"));
         else
-            refreshCatalog(sourceId);
+            m_catalogFacade->refreshCatalog(sourceId);
     };
     updateHooks.entryPlayable = [this](const QString& entryId) { return m_libraryFacade->isEntryPlayable(entryId); };
     updateHooks.entryHasActiveJob = [this](const QString& entryId) {
@@ -332,39 +285,56 @@ void CoreController::wireLibraryServices()
                                           m_jobOrchestrator, &m_catalogCache, std::move(updateHooks));
 }
 
+void CoreController::createCatalogFacade()
+{
+    m_catalogFacade = new CatalogFacade({m_catalog, m_sources, m_settings, m_catalogCache,
+        m_catalogCacheLock, m_catalogIdToCacheIndex, m_catalogController, m_metadataService,
+        m_coverCache, m_catalogCovers, m_pluginHost, m_installKindProbe, m_libraryController,
+        m_pluginCallsBlocked}, this);
+    if (m_catalogCovers) {
+        connect(m_catalogCovers, &CatalogCoverCoordinator::coverApplied, this,
+                [this](const QString& entryId, const QString& coverUrl) {
+                    if (!coverUrl.startsWith(QStringLiteral("file:")))
+                        return;
+                    const LibraryGame* existing = m_libraryStore.gameById(entryId);
+                    if (!existing || existing->coverUrl == coverUrl)
+                        return;
+                    LibraryGame game = *existing;
+                    game.coverUrl = coverUrl;
+                    m_libraryStore.upsertGame(game);
+                    if (!m_library.replaceGame(game))
+                        m_libraryFacade->syncLibraryFromStore();
+                });
+    }
+    connect(m_catalogFacade, &CatalogFacade::noticeRequested, this,
+            [this](const QString& message) { showNotice(message); });
+}
+
 void CoreController::createInstallFacade(InstallSessionService* installSession)
 {
-    InstallFacade::Hooks hooks;
-    hooks.findCatalogEntry = [this](const QString& id) { return findCatalogEntry(id); };
-    hooks.findCatalogAddon = [this](const CatalogEntry& entry, const QString& id) {
-        return findCatalogAddon(entry, id);
-    };
-    hooks.ensureCatalogAddons = [this](const QString& id) { return ensureCatalogAddons(id); };
-    hooks.onCatalogAddonsReady = [this](QObject* context, std::function<void(const QString&)> ready) {
-        return connect(this, &CoreController::catalogAddonsReady, context, std::move(ready));
-    };
     m_installFacade = new InstallFacade({m_settings, m_libraryStore, m_jobStore, m_jobs, m_sources,
         m_catalogCache, m_catalogCacheLock, m_libraryFacade, m_libraryController, m_gameUpdates,
         m_jobOrchestrator, installSession, m_installAnalyzer, m_pluginHost,
-        m_catalogController, m_catalogCovers, m_protonManager, m_httpSession, m_torrentSession},
-        std::move(hooks), this);
+        m_catalogController, m_catalogCovers, m_protonManager, m_httpSession, m_torrentSession,
+        *m_catalogFacade}, this);
     connect(m_installFacade, &InstallFacade::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
     connect(m_installFacade, &InstallFacade::deepLinkRequested, this, &CoreController::requestDeepLink);
-    connect(m_installFacade, &InstallFacade::installKindDetected, this, &CoreController::syncCatalogInstallKind);
+    connect(m_installFacade, &InstallFacade::installKindDetected, m_catalogFacade,
+            &CatalogFacade::syncCatalogInstallKind);
 }
 
 void CoreController::createLibraryFacade()
 {
     LibraryFacade::Hooks hooks;
-    hooks.findCatalogEntry = [this](const QString& id) { return findCatalogEntry(id); };
     hooks.sourceUpdating = [this](const QString& sourceId) {
         return m_autoUpdatingOfficialPlugins && m_pluginInstallBusy && m_pluginCatalog
             && sourceId == m_pluginCatalog->installingPluginId();
     };
     m_libraryFacade = new LibraryFacade({m_library, m_libraryStore, m_settings, m_sources,
         m_jobStore, m_libraryController, m_launchController, m_pluginHost, m_protonManager,
-        m_coverCache, m_metadataService, m_gameUpdates, m_quitRequested}, std::move(hooks), this);
+        m_coverCache, m_metadataService, m_gameUpdates, m_quitRequested, *m_catalogFacade},
+        std::move(hooks), this);
     connect(m_libraryFacade, &LibraryFacade::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
 }
@@ -411,7 +381,7 @@ void CoreController::wireLaunchServices()
     connect(m_socialController, &SocialController::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
     connect(m_socialController, &SocialController::friendsChanged, this, [this]() {
-        if (!m_catalogDiscovery || !m_socialController)
+        if (!m_catalogFacade->catalogDiscovery() || !m_socialController)
             return;
         QStringList friendEntryIds;
         const FriendsModel* model = qobject_cast<const FriendsModel*>(m_socialController->friends());
@@ -426,7 +396,7 @@ void CoreController::wireLaunchServices()
             if (!suggestedGameId.isEmpty() && !friendEntryIds.contains(suggestedGameId))
                 friendEntryIds.append(suggestedGameId);
         }
-        m_catalogDiscovery->setFriendEntryIds(friendEntryIds);
+        m_catalogFacade->catalogDiscovery()->setFriendEntryIds(friendEntryIds);
     });
     connect(m_launchController, &LaunchController::runningGameChanged, this, [this]() {
         if (!m_socialController || !m_launchController)
@@ -535,68 +505,12 @@ void CoreController::wireProtonServices()
 #endif
 }
 
-void CoreController::wireSourceLoaders()
-{
-    m_catalogValidateLoader = new CatalogFeedLoader(this);
-    connect(m_catalogValidateLoader, &CatalogFeedLoader::feedLoaded, this,
-            [this](const QString& tag, const QVector<CatalogEntry>& entries, const QByteArray&) {
-                if (!tag.startsWith(QStringLiteral("validate:")))
-                    return;
-                const QString requestId = tag.mid(9);
-                emit hydraCatalogUrlValidated(requestId, true, entries.size(), {});
-            });
-    connect(m_catalogValidateLoader, &CatalogFeedLoader::feedFailed, this,
-            [this](const QString& tag, const QString& error) {
-                if (!tag.startsWith(QStringLiteral("validate:")))
-                    return;
-                const QString requestId = tag.mid(9);
-                emit hydraCatalogUrlValidated(requestId, false, 0, error);
-            });
-
-    m_hydraLibrary = new HydraLibraryDirectory(this);
-    connect(m_hydraLibrary, &HydraLibraryDirectory::loaded, this,
-            &CoreController::hydraLibrarySourcesLoaded);
-    connect(m_hydraLibrary, &HydraLibraryDirectory::failed, this,
-            &CoreController::hydraLibrarySourcesFailed);
-}
-
 void CoreController::wireDownloadResults()
 {
-    connect(m_metadataService, &GameMetadataService::metadataReady, this,
-            &CoreController::onCatalogMetadataReady);
     connect(m_jobOrchestrator, &JobOrchestrator::downloadCompleted, m_installFacade,
             &InstallFacade::onDownloadCompleted);
     connect(m_jobOrchestrator, &JobOrchestrator::downloadFailed, m_installFacade,
             &InstallFacade::onDownloadFailed);
-}
-
-void CoreController::onCatalogMetadataReady(const QString& entryId, const GameMetadata& metadata)
-{
-    bool applied = false;
-    {
-        QWriteLocker locker(&m_catalogCacheLock);
-        // Index lookup instead of scanning ~125k rows per metadata result.
-        const auto idxIt = m_catalogIdToCacheIndex.constFind(entryId);
-        if (idxIt != m_catalogIdToCacheIndex.cend() && idxIt.value() >= 0
-            && idxIt.value() < m_catalogCache.size()
-            && m_catalogCache.at(idxIt.value()).id == entryId) {
-            applyMetadataToEntry(m_catalogCache[idxIt.value()], metadata);
-            applied = true;
-        }
-    }
-    if (applied) {
-        syncEntryToCatalogModel(entryId);
-        const int cacheIndex = m_catalogIdToCacheIndex.value(entryId, -1);
-        if (m_catalogFilters && cacheIndex >= 0)
-            m_catalogFilters->syncFilterRow(cacheIndex);
-    }
-    if (!metadata.coverUrl.isEmpty())
-        m_catalogCovers->ensureDiskCover(entryId, metadata.coverUrl);
-    else
-        m_catalogCovers->applyCover(entryId, {});
-    emit entryMetadataChanged(entryId);
-    if (m_catalogDiscovery)
-        m_catalogDiscovery->onEntryMetadataChanged(entryId);
 }
 
 } // namespace arachnel::core

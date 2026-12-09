@@ -1,3 +1,4 @@
+#include "catalog_facade.h"
 #include "library_facade.h"
 
 #include "achievement_service.h"
@@ -364,7 +365,7 @@ void LibraryFacade::ensureRuntimeDependenciesForGame(const LibraryGame& game, st
 
     QString steamAppId = game.steamAppId;
     if (steamAppId.isEmpty()) {
-        if (const CatalogEntry* entry = m_hooks.findCatalogEntry(game.id))
+        if (const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(game.id))
             steamAppId = entry->steamAppId;
     }
     if (steamAppId.isEmpty() && m_services.metadataService) {

@@ -96,9 +96,9 @@ Item {
         Flow {
             Layout.fillWidth: true
             spacing: MD.Token.spacing.small
-            opacity: Core.catalogActiveFilterCount > 0 ? 1 : 0
+            opacity: CatalogFacade.catalogActiveFilterCount > 0 ? 1 : 0
             visible: opacity > 0.01
-            enabled: Core.catalogActiveFilterCount > 0
+            enabled: CatalogFacade.catalogActiveFilterCount > 0
 
             Behavior on opacity {
                 NumberAnimation {
@@ -108,59 +108,59 @@ Item {
             }
 
             MD.FilterChip {
-                visible: Core.catalogTypeFilter >= 0
-                text: (page.typeFilterLabels[String(Core.catalogTypeFilter)] || qsTr("Type"))
+                visible: CatalogFacade.catalogTypeFilter >= 0
+                text: (page.typeFilterLabels[String(CatalogFacade.catalogTypeFilter)] || qsTr("Type"))
                       + " ×"
                 checked: true
-                onClicked: Core.catalogTypeFilter = -1
+                onClicked: CatalogFacade.catalogTypeFilter = -1
             }
 
             MD.FilterChip {
-                visible: Core.catalogSizeFilter > 0
-                text: (page.sizeFilterLabels[String(Core.catalogSizeFilter)] || qsTr("Size"))
+                visible: CatalogFacade.catalogSizeFilter > 0
+                text: (page.sizeFilterLabels[String(CatalogFacade.catalogSizeFilter)] || qsTr("Size"))
                       + " ×"
                 checked: true
-                onClicked: Core.catalogSizeFilter = 0
+                onClicked: CatalogFacade.catalogSizeFilter = 0
             }
 
             MD.FilterChip {
-                visible: Core.catalogRecencyFilter > 0
-                text: (page.recencyFilterLabels[String(Core.catalogRecencyFilter)] || qsTr("Added"))
+                visible: CatalogFacade.catalogRecencyFilter > 0
+                text: (page.recencyFilterLabels[String(CatalogFacade.catalogRecencyFilter)] || qsTr("Added"))
                       + " ×"
                 checked: true
-                onClicked: Core.catalogRecencyFilter = 0
+                onClicked: CatalogFacade.catalogRecencyFilter = 0
             }
 
             MD.FilterChip {
-                visible: Core.catalogHasAddonsFilter
+                visible: CatalogFacade.catalogHasAddonsFilter
                 text: qsTr("Has add-ons") + " ×"
                 checked: true
-                onClicked: Core.catalogHasAddonsFilter = false
+                onClicked: CatalogFacade.catalogHasAddonsFilter = false
             }
 
             MD.FilterChip {
-                visible: Core.catalogGenreFilter.length > 0
-                text: Core.catalogGenreLabel(Core.catalogGenreFilter) + " ×"
+                visible: CatalogFacade.catalogGenreFilter.length > 0
+                text: CatalogFacade.catalogGenreLabel(CatalogFacade.catalogGenreFilter) + " ×"
                 checked: true
-                onClicked: Core.catalogGenreFilter = ""
+                onClicked: CatalogFacade.catalogGenreFilter = ""
             }
 
             MD.FilterChip {
-                visible: Core.catalogPlayModeFilter > 0
-                text: (page.playModeFilterLabels[String(Core.catalogPlayModeFilter)] || qsTr("Players"))
+                visible: CatalogFacade.catalogPlayModeFilter > 0
+                text: (page.playModeFilterLabels[String(CatalogFacade.catalogPlayModeFilter)] || qsTr("Players"))
                       + " ×"
                 checked: true
-                onClicked: Core.catalogPlayModeFilter = 0
+                onClicked: CatalogFacade.catalogPlayModeFilter = 0
             }
 
             Repeater {
-                model: Core.hiddenCatalogSourceIds
+                model: CatalogFacade.hiddenCatalogSourceIds
 
                 MD.FilterChip {
                     required property string modelData
                     text: qsTr("Hidden: %1").arg(Core.sources.nameForId(modelData) || modelData) + " ×"
                     checked: true
-                    onClicked: Core.setCatalogSourceHidden(modelData, false)
+                    onClicked: CatalogFacade.setCatalogSourceHidden(modelData, false)
                 }
             }
         }

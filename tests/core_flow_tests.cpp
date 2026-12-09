@@ -2,12 +2,15 @@
 #include "catalog_cover_coordinator.h"
 #include "achievement_service.h"
 #include "catalog_disk_cache.h"
+#include "catalog_feed_loader.h"
+#include "hydra_library_directory.h"
 #include "catalog_genre_normalize.h"
 #include "catalog_model.h"
 #include "catalog_snapshot.h"
 #include "core_controller.h"
 #include "library_facade.h"
 #include "install_facade.h"
+#include "catalog_facade.h"
 #include "cli_install.h"
 #include "cli_launch.h"
 #include "torbox_cache_service.h"
@@ -122,6 +125,7 @@ private slots:
     void cliLaunchUsesLibraryStore();
     void cliInstallUsesActiveJob();
     void facadeServiceSignals();
+    void catalogSourceResults();
     void facadeHooks();
     void moveJobResult_data();
     void moveJobResult();
@@ -1308,7 +1312,7 @@ void CoreFlowTests::detailsUseStoredLaunchOption()
         QVERIFY(launch);
         QCOMPARE(launch->executable, expected);
     }
-    const QVariantMap details = core.entryDetails(game.id);
+    const QVariantMap details = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(details.value("defaultExecutable").toString(), expected);
     QCOMPARE(details.value("defaultExecutableName").toString(), QFileInfo(expected).fileName());
 }
@@ -1389,7 +1393,7 @@ void CoreFlowTests::detailsUsePluginLaunchOption()
     core.m_libraryStore.upsertGame(game);
     core.m_library.setGames({game});
 
-    const QVariantMap details = core.entryDetails(game.id);
+    const QVariantMap details = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(details.value("defaultExecutable").toString(), install.filePath(expectedName));
     QCOMPARE(details.value("defaultExecutableName").toString(), expectedName);
 }
@@ -1464,7 +1468,7 @@ void CoreFlowTests::detailsUseMarkerLaunchOption()
     core.m_libraryStore.upsertGame(game);
     core.m_library.setGames({game});
 
-    const QVariantMap details = core.entryDetails(game.id);
+    const QVariantMap details = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(details.value("defaultExecutable").toString(), install.filePath(expectedName));
     QCOMPARE(details.value("defaultExecutableName").toString(), expectedName);
 }
@@ -1508,7 +1512,7 @@ void CoreFlowTests::detailsEnrichMedia()
     core.m_catalogCache = {entry};
     core.m_catalogIdToCacheIndex.insert(entry.id, 0);
 
-    const QVariantMap catalog = core.entryDetails(entry.id);
+    const QVariantMap catalog = core.catalogFacade()->entryDetails(entry.id);
     QCOMPARE(catalog.value("title").toString(), entry.title);
     QCOMPARE(catalog.value("sourceWebsiteUrl").toString(), QString("https://freetp.org/"));
     QCOMPARE(catalog.value("steamStoreUrl").toString(), QString("https://store.steampowered.com/app/12345/"));
@@ -1522,7 +1526,7 @@ void CoreFlowTests::detailsEnrichMedia()
     game.description = "Library description";
     game.genres = "Library genres";
     core.m_library.setGames({game});
-    const QVariantMap merged = core.entryDetails(game.id);
+    const QVariantMap merged = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(merged.value("title").toString(), game.title);
     QCOMPARE(merged.value("version").toString(), game.version);
     QCOMPARE(merged.value("description").toString(), game.description);
@@ -1538,13 +1542,13 @@ void CoreFlowTests::detailsEnrichMedia()
     game.description.clear();
     game.genres.clear();
     core.m_library.setGames({game});
-    const QVariantMap catalogFallback = core.entryDetails(game.id);
+    const QVariantMap catalogFallback = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(catalogFallback.value("description").toString(), entry.description);
     QCOMPARE(catalogFallback.value("genres").toString(), QString("Action"));
 
     game.id = "details-metadata-only-game";
     core.m_library.setGames({game});
-    const QVariantMap metadata = core.entryDetails(game.id);
+    const QVariantMap metadata = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(metadata.value("description").toString(), QString("Cached description"));
     QCOMPARE(metadata.value("screenshotUrls").toStringList(), QStringList{"https://cache.example/shot.jpg"});
     QCOMPARE(metadata.value("trailerUrl").toString(), QString("https://cache.example/trailer.mp4"));
@@ -1552,7 +1556,7 @@ void CoreFlowTests::detailsEnrichMedia()
     QVERIFY(!metadata.contains("steamStoreUrl"));
     QVERIFY(!metadata.contains("addonCount"));
 
-    const QVariantMap unknown = core.entryDetails("details-unknown-game");
+    const QVariantMap unknown = core.catalogFacade()->entryDetails("details-unknown-game");
     QVERIFY(!unknown.contains("title"));
     QVERIFY(!unknown.contains("description"));
     QVERIFY(!unknown.contains("screenshotUrls"));
@@ -1612,7 +1616,7 @@ void CoreFlowTests::detailsCountCatalogAddons()
     game.id = entry.id;
     game.title = "Add-on fixture";
     core.m_library.setGames({game});
-    const QVariantMap details = core.entryDetails(game.id);
+    const QVariantMap details = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(details.value("addonCount").toInt(), expectedCount);
     QCOMPARE(details.value("hasAddons"), QVariant(expectedCount > 0));
     QCOMPARE(details.value("hasWorkshop"), QVariant(true));
@@ -1671,7 +1675,7 @@ void CoreFlowTests::detailsReportInstallState()
     job.savePath = files.filePath("job-download");
     core.m_jobStore.upsertJob(job);
 
-    const QVariantMap details = core.entryDetails(game.id);
+    const QVariantMap details = core.catalogFacade()->entryDetails(game.id);
     QCOMPARE(details.value("downloadPath").toString(), playable ? game.downloadPath : job.savePath);
     QCOMPARE(details.value("installed"), QVariant(playable));
     QCOMPARE(details.value("installUnavailable"), QVariant(state == "missing"));
@@ -2487,25 +2491,25 @@ void CoreFlowTests::steamidraDlcLookupSettles()
     entry.dlcCount = 7;
     entry.sourceId = "steamidra";
     core.m_catalogCache = {entry};
-    core.rebuildCatalogIdIndex();
+    core.catalogFacade()->rebuildCatalogIdIndex();
 
-    QSignalSpy ready(&core, &CoreController::catalogAddonsReady);
-    QVERIFY(!core.ensureCatalogAddons(entry.id));
-    QVERIFY(!core.ensureCatalogAddons(entry.id));
+    QSignalSpy ready(core.catalogFacade(), &CatalogFacade::catalogAddonsReady);
+    QVERIFY(!core.catalogFacade()->ensureCatalogAddons(entry.id));
+    QVERIFY(!core.catalogFacade()->ensureCatalogAddons(entry.id));
     QCOMPARE(ready.size(), 0);
     QTRY_COMPARE(ready.count(), 1);
     QCOMPARE(ready.first().first().toString(), entryId);
     // ODD: an empty lookup replaces the addons but leaves the previous DLC count.
     QCOMPARE(core.m_catalogCache.first().dlcCount, expectedAddons ? expectedAddons : 7);
     QCOMPARE(core.m_catalogCache.at(0).addons.size(), expectedAddons);
-    QVERIFY2(core.ensureCatalogAddons(entry.id), "a finished lookup must count as ready");
-    QVERIFY(!core.hasInFlightCatalogAddonEnrich());
+    QVERIFY2(core.catalogFacade()->ensureCatalogAddons(entry.id), "a finished lookup must count as ready");
+    QVERIFY(!core.catalogFacade()->hasInFlightCatalogAddonEnrich());
 
     // A catalog reload brings fresh relay data, so the game is looked up again.
     core.m_catalogCache = {entry};
-    core.rebuildCatalogIdIndex();
-    QVERIFY(!core.ensureCatalogAddons(entry.id));
-    QTRY_VERIFY(!core.hasInFlightCatalogAddonEnrich());
+    core.catalogFacade()->rebuildCatalogIdIndex();
+    QVERIFY(!core.catalogFacade()->ensureCatalogAddons(entry.id));
+    QTRY_VERIFY(!core.catalogFacade()->hasInFlightCatalogAddonEnrich());
 }
 
 void CoreFlowTests::cachedAddonSelection()
@@ -2514,12 +2518,12 @@ void CoreFlowTests::cachedAddonSelection()
     CatalogEntry entry;
     entry.id = "cached-addon-test";
     entry.addons = {{.id = "fix.zip"}, {.id = "steam-123", .title = "Expansion"}};
-    QSignalSpy ready(&core, &CoreController::catalogAddonsReady);
+    QSignalSpy ready(core.catalogFacade(), &CatalogFacade::catalogAddonsReady);
     for (const QString& source : QStringList{"freetp", "steamidra"}) {
         entry.sourceId = source;
         core.m_catalogCache = {entry};
-        core.rebuildCatalogIdIndex();
-        QVERIFY(core.ensureCatalogAddons(entry.id));
+        core.catalogFacade()->rebuildCatalogIdIndex();
+        QVERIFY(core.catalogFacade()->ensureCatalogAddons(entry.id));
         QCOMPARE(ready.size(), 1);
         QCOMPARE(ready.takeFirst().first().toString(), entry.id);
         const auto& addons = core.m_catalogCache.first().addons;
@@ -2630,7 +2634,7 @@ void CoreFlowTests::cliInstallUsesActiveJob()
     entry.id = "cli-install-fixture";
     entry.title = "CLI install fixture";
     core.m_catalogCache = {entry};
-    core.rebuildCatalogIdIndex();
+    core.catalogFacade()->rebuildCatalogIdIndex();
     JobEntry job;
     job.id = "active-download";
     job.entryId = entry.id;
@@ -2668,7 +2672,7 @@ void CoreFlowTests::facadeServiceSignals()
     game.coverUrl = "file:///old-cover";
     core.m_libraryStore.upsertGame(game);
     core.libraryFacade()->syncLibraryFromStore();
-    QSignalSpy covers(&core, &CoreController::catalogCoverChanged);
+    QSignalSpy covers(core.catalogFacade(), &CatalogFacade::catalogCoverChanged);
     emit core.m_catalogCovers->coverApplied("test", "https://example.org/cover");
     QCOMPARE(covers.size(), 0);
     QCOMPARE(core.m_libraryStore.gameById(game.id)->coverUrl, game.coverUrl);
@@ -2681,17 +2685,17 @@ void CoreFlowTests::facadeServiceSignals()
     emit core.installFacade()->m_torboxCache->changed();
     QCOMPARE(cache.size(), 1);
 
-    QSignalSpy heroes(&core, &CoreController::catalogHeroCoverChanged);
+    QSignalSpy heroes(core.catalogFacade(), &CatalogFacade::catalogHeroCoverChanged);
     emit core.m_catalogCovers->heroCoverApplied("test", "file:///hero");
     QCOMPARE(heroes.size(), 1);
     QCOMPARE(heroes.first().first().toString(), game.id);
 
-    QSignalSpy loading(&core, &CoreController::catalogLoadingChanged);
-    QSignalSpy partial(&core, &CoreController::catalogPartialChanged);
-    QSignalSpy status(&core, &CoreController::catalogStatusChanged);
-    QSignalSpy sources(&core, &CoreController::activeCatalogSourceIdsChanged);
-    QSignalSpy source(&core, &CoreController::activeCatalogSourceIdChanged);
-    QSignalSpy counts(&core, &CoreController::catalogCountsChanged);
+    QSignalSpy loading(core.catalogFacade(), &CatalogFacade::catalogLoadingChanged);
+    QSignalSpy partial(core.catalogFacade(), &CatalogFacade::catalogPartialChanged);
+    QSignalSpy status(core.catalogFacade(), &CatalogFacade::catalogStatusChanged);
+    QSignalSpy sources(core.catalogFacade(), &CatalogFacade::activeCatalogSourceIdsChanged);
+    QSignalSpy source(core.catalogFacade(), &CatalogFacade::activeCatalogSourceIdChanged);
+    QSignalSpy counts(core.catalogFacade(), &CatalogFacade::catalogCountsChanged);
     emit core.m_catalogController->catalogLoadingChanged(true);
     emit core.m_catalogController->catalogPartialChanged();
     emit core.m_catalogController->catalogStatusChanged("fixture");
@@ -2706,12 +2710,12 @@ void CoreFlowTests::facadeServiceSignals()
     emit core.m_catalogController->noticeRequested("catalog notice");
     QCOMPARE(core.userNotice(), QString("catalog notice"));
 
-    QSignalSpy trailerReady(&core, &CoreController::trailerReady);
-    QSignalSpy trailerProgress(&core, &CoreController::trailerProgress);
-    QSignalSpy trailerFailed(&core, &CoreController::trailerFailed);
-    emit core.m_trailerCache->ready("remote", "file:///trailer");
-    emit core.m_trailerCache->progress("remote", 0.5);
-    emit core.m_trailerCache->failed("remote");
+    QSignalSpy trailerReady(core.catalogFacade(), &CatalogFacade::trailerReady);
+    QSignalSpy trailerProgress(core.catalogFacade(), &CatalogFacade::trailerProgress);
+    QSignalSpy trailerFailed(core.catalogFacade(), &CatalogFacade::trailerFailed);
+    emit core.catalogFacade()->m_trailerCache->ready("remote", "file:///trailer");
+    emit core.catalogFacade()->m_trailerCache->progress("remote", 0.5);
+    emit core.catalogFacade()->m_trailerCache->failed("remote");
     QCOMPARE(trailerReady.size(), 1);
     QCOMPARE(trailerReady.first(), QVariantList({"remote", "file:///trailer"}));
     QCOMPARE(trailerProgress.size(), 1);
@@ -2755,6 +2759,28 @@ void CoreFlowTests::facadeServiceSignals()
     QCOMPARE(core.userNotice(), QString("catalog notice"));
     emit core.libraryFacade()->m_achievements->unlocked(game.id, "name", "First steps");
     QCOMPARE(core.userNotice(), QString("Achievement unlocked: Wiring fixture - First steps"));
+}
+
+void CoreFlowTests::catalogSourceResults()
+{
+    CoreController core;
+    auto* catalog = core.catalogFacade();
+    QSignalSpy validated(catalog, &CatalogFacade::hydraCatalogUrlValidated);
+    emit catalog->m_catalogValidateLoader->feedLoaded("validate:source", {CatalogEntry{}}, {});
+    emit catalog->m_catalogValidateLoader->feedFailed("validate:other", "unavailable");
+    QCOMPARE(validated.size(), 2);
+    QCOMPARE(validated.at(0), QVariantList({"source", true, 1, QString()}));
+    QCOMPARE(validated.at(1), QVariantList({"other", false, 0, "unavailable"}));
+
+    QSignalSpy loaded(catalog, &CatalogFacade::hydraLibrarySourcesLoaded);
+    QSignalSpy failed(catalog, &CatalogFacade::hydraLibrarySourcesFailed);
+    const QVariantList sources{QVariantMap{{"name", "fixture"}}};
+    emit catalog->m_hydraLibrary->loaded(sources);
+    emit catalog->m_hydraLibrary->failed("offline");
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().first().toList(), sources);
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().first().toString(), QString("offline"));
 }
 
 void CoreFlowTests::facadeHooks()

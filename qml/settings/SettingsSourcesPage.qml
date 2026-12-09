@@ -24,7 +24,7 @@ Flickable {
 
     function formatGameCount(sourceId) {
         root.countsRevision
-        const count = Core.catalogEntryCount(sourceId)
+        const count = CatalogFacade.catalogEntryCount(sourceId)
         if (count < 0)
             return qsTr("Games: …")
         return qsTr("Games: %1").arg(count)
@@ -34,7 +34,7 @@ Flickable {
         root.countsRevision
         if (!row.sourceEnabled)
             return ""
-        return Core.catalogLoadError(row.pluginId)
+        return CatalogFacade.catalogLoadError(row.pluginId)
     }
 
     function catalogSupport(row) {
@@ -49,10 +49,10 @@ Flickable {
         return root.formatGameCount(row.pluginId)
     }
 
-    Component.onCompleted: Core.prefetchCatalogCounts()
+    Component.onCompleted: CatalogFacade.prefetchCatalogCounts()
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogCountsChanged() {
             root.countsRevision++
         }
@@ -62,7 +62,7 @@ Flickable {
         target: Core.sources
         function onSourcesChanged() {
             root.sourcesRev++
-            Core.prefetchCatalogCounts()
+            CatalogFacade.prefetchCatalogCounts()
         }
     }
 

@@ -19,6 +19,7 @@ struct JobEntry;
 class CoverImageCache;
 class LibraryModel;
 class LibraryStore;
+class CatalogFacade;
 class SettingsStore;
 class SourcePluginModel;
 class JobStore;
@@ -59,9 +60,9 @@ public:
         GameMetadataService* metadataService;
         GameUpdateService* gameUpdates;
         const bool& quitRequested;
+        CatalogFacade& catalogFacade;
     };
     struct Hooks {
-        std::function<const CatalogEntry*(const QString&)> findCatalogEntry;
         std::function<bool(const QString&)> sourceUpdating;
     };
     LibraryFacade(Services services, Hooks hooks, QObject* parent);

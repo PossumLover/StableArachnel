@@ -76,7 +76,7 @@ Item {
             if (!id.length)
                 continue
 
-            const info = Core.entryDetails(id)
+            const info = CatalogFacade.entryDetails(id)
             const liveTitle = String(info.title || "").trim()
             const liveCover = String(info.coverUrl || "").trim()
             const liveSource = String(info.sourceName || info.sourceId || "").trim()
@@ -115,6 +115,10 @@ Item {
     Connections {
         target: Core
         function onPluginsChanged() { root.scheduleRefresh() }
+    }
+
+    Connections {
+        target: CatalogFacade
         function onCatalogStatusChanged() { root.scheduleRefresh() }
         function onEntryMetadataChanged(entryId) {
             for (let i = 0; i < favoritesModel.count; ++i) {

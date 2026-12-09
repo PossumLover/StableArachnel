@@ -100,9 +100,9 @@ Item {
 
     function pickRandomFromShelves() {
         const shelves = [
-            Core.catalogDiscovery.onFireShelf,
-            Core.catalogDiscovery.friendsShelf,
-            Core.catalogDiscovery.newShelf
+            CatalogFacade.catalogDiscovery.onFireShelf,
+            CatalogFacade.catalogDiscovery.friendsShelf,
+            CatalogFacade.catalogDiscovery.newShelf
         ]
         const pool = []
         for (let s = 0; s < shelves.length; ++s) {
@@ -120,18 +120,18 @@ Item {
     }
 
     readonly property bool discoveryShelvesEmpty:
-        Core.catalogDiscovery.onFireShelf.count === 0
-        && Core.catalogDiscovery.friendsShelf.count === 0
-        && Core.catalogDiscovery.newShelf.count === 0
-    readonly property bool discoveryShowSkeleton: Core.catalogDiscovery.loading
-                                                  || (Core.catalogLoading && discoveryShelvesEmpty)
-    readonly property bool discoveryNoFeed: !Core.catalogDiscovery.feedLoaded
-                                            && !Core.catalogDiscovery.loading
-                                            && !Core.catalogLoading
-    readonly property bool discoveryEmptyShelves: Core.catalogDiscovery.feedLoaded
+        CatalogFacade.catalogDiscovery.onFireShelf.count === 0
+        && CatalogFacade.catalogDiscovery.friendsShelf.count === 0
+        && CatalogFacade.catalogDiscovery.newShelf.count === 0
+    readonly property bool discoveryShowSkeleton: CatalogFacade.catalogDiscovery.loading
+                                                  || (CatalogFacade.catalogLoading && discoveryShelvesEmpty)
+    readonly property bool discoveryNoFeed: !CatalogFacade.catalogDiscovery.feedLoaded
+                                            && !CatalogFacade.catalogDiscovery.loading
+                                            && !CatalogFacade.catalogLoading
+    readonly property bool discoveryEmptyShelves: CatalogFacade.catalogDiscovery.feedLoaded
                                                   && discoveryShelvesEmpty
-                                                  && !Core.catalogDiscovery.loading
-                                                  && !Core.catalogLoading
+                                                  && !CatalogFacade.catalogDiscovery.loading
+                                                  && !CatalogFacade.catalogLoading
 
     readonly property bool docked: width >= 920
     CatalogGenreNavigation { id: genreNavigation }
@@ -225,10 +225,10 @@ Item {
                 model: shortcuts.visible ? genreNavigation.primary.slice(0, 3) : []
                 MD.FilterChip {
                     required property string modelData
-                    text: Core.catalogGenreLabel(modelData)
-                    checked: Core.catalogGenreFilter === modelData
+                    text: CatalogFacade.catalogGenreLabel(modelData)
+                    checked: CatalogFacade.catalogGenreFilter === modelData
                     checkable: false
-                    onClicked: Core.catalogGenreFilter = checked ? "" : modelData
+                    onClicked: CatalogFacade.catalogGenreFilter = checked ? "" : modelData
                 }
             }
             MD.Button {
@@ -253,7 +253,7 @@ Item {
             sortOptions: page.sortOptions
             onFilterRequested: button => chooser.showFilters(true, button)
             onViewModeChangeRequested: mode => content.prefs.viewMode = mode
-            onRefreshRequested: Core.refreshSelectedCatalogs()
+            onRefreshRequested: CatalogFacade.refreshSelectedCatalogs()
             onSortModeRequested: mode => page.applySortMode(mode)
         }
 

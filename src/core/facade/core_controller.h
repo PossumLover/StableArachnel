@@ -34,28 +34,22 @@ class CoreFlowTests;
 
 namespace arachnel::core {
 
-struct GameMetadata;
 struct InstallContext;
 struct GameMoveWork;
 class ISourcePlugin;
 
-class CatalogFilterService;
-class CatalogDiscoveryService;
-class ContentRatingStore;
 class CatalogController;
 class CatalogCoverCoordinator;
-class CatalogFeedLoader;
 class CoverImageCache;
-class TrailerCache;
 class FriendsModel;
 class GameMetadataService;
 class HttpDownloadSession;
-class HydraLibraryDirectory;
 class JobOrchestrator;
 class InstallKindProbeService;
 class InstallAnalyzer;
 class InstallSessionService;
 class LibraryController;
+class CatalogFacade;
 class InstallFacade;
 class LibraryFacade;
 class LibraryMaintenanceService;
@@ -80,11 +74,6 @@ class CoreController : public QObject
     Q_PROPERTY(SettingsStore* settings READ settings CONSTANT)
     Q_PROPERTY(QString userNotice READ userNotice NOTIFY userNoticeChanged)
     Q_PROPERTY(int userNoticeSerial READ userNoticeSerial NOTIFY userNoticeChanged)
-    Q_PROPERTY(bool catalogLoading READ catalogLoading NOTIFY catalogLoadingChanged)
-    Q_PROPERTY(bool catalogPartial READ catalogPartial NOTIFY catalogPartialChanged)
-    Q_PROPERTY(QString catalogStatus READ catalogStatus NOTIFY catalogStatusChanged)
-    Q_PROPERTY(QString activeCatalogSourceId READ activeCatalogSourceId NOTIFY activeCatalogSourceIdChanged)
-    Q_PROPERTY(QStringList activeCatalogSourceIds READ activeCatalogSourceIds NOTIFY activeCatalogSourceIdsChanged)
     Q_PROPERTY(int pluginCount READ pluginCount NOTIFY pluginsChanged)
     Q_PROPERTY(QString pluginsUserDir READ pluginsUserDir CONSTANT)
     Q_PROPERTY(QString pluginsBundleDir READ pluginsBundleDir CONSTANT)
@@ -102,17 +91,6 @@ class CoreController : public QObject
     Q_PROPERTY(QVariantList availableProtons READ availableProtons NOTIFY availableProtonsChanged)
     Q_PROPERTY(AppUpdater* appUpdater READ appUpdater CONSTANT)
     Q_PROPERTY(PluginCatalogService* pluginCatalog READ pluginCatalog CONSTANT)
-    Q_PROPERTY(int catalogTypeFilter READ catalogTypeFilter WRITE setCatalogTypeFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(int catalogSizeFilter READ catalogSizeFilter WRITE setCatalogSizeFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(int catalogRecencyFilter READ catalogRecencyFilter WRITE setCatalogRecencyFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(bool catalogHasAddonsFilter READ catalogHasAddonsFilter WRITE setCatalogHasAddonsFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(QString catalogGenreFilter READ catalogGenreFilter WRITE setCatalogGenreFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(int catalogPlayModeFilter READ catalogPlayModeFilter WRITE setCatalogPlayModeFilter NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(int catalogActiveFilterCount READ catalogActiveFilterCount NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(QStringList availableCatalogGenres READ availableCatalogGenres NOTIFY availableCatalogGenresChanged)
-    Q_PROPERTY(QVariantMap catalogGenreCounts READ catalogGenreCounts NOTIFY availableCatalogGenresChanged)
-    Q_PROPERTY(QStringList hiddenCatalogSourceIds READ hiddenCatalogSourceIds NOTIFY catalogFiltersChanged)
-    Q_PROPERTY(CatalogDiscoveryService* catalogDiscovery READ catalogDiscovery CONSTANT)
     Q_PROPERTY(QObject* social READ social CONSTANT)
     Q_PROPERTY(QString pendingDeepLinkGameId READ pendingDeepLinkGameId NOTIFY pendingDeepLinkChanged)
 
@@ -121,6 +99,7 @@ public:
     static CoreController& instance();
     static void setCrashReporterMode(bool);
 
+    CatalogFacade* catalogFacade() const { return m_catalogFacade; }
     InstallFacade* installFacade() const { return m_installFacade; }
     LibraryFacade* libraryFacade() const { return m_libraryFacade; }
     LibraryModel* library() { return &m_library; }
@@ -132,21 +111,10 @@ public:
     SettingsStore* settings() { return &m_settings; }
     AppUpdater* appUpdater() { return m_appUpdater; }
     PluginCatalogService* pluginCatalog() { return m_pluginCatalog; }
-    CatalogDiscoveryService* catalogDiscovery() { return m_catalogDiscovery; }
     QObject* social() { return m_socialController; }
 
     QString userNotice() const { return m_userNotice; }
     int userNoticeSerial() const { return m_userNoticeSerial; }
-    bool catalogLoading() const;
-    bool catalogPartial() const;
-    /**
-     * Starts loading the active catalogs now instead of on the first event-loop turn. main() calls
-     * it before the QML engine is created, so the download / snapshot read runs while the UI loads.
-     */
-    void startCatalogLoadEarly();
-    QString catalogStatus() const;
-    QString activeCatalogSourceId() const;
-    QStringList activeCatalogSourceIds() const;
     int pluginCount() const;
     QString pluginsUserDir() const;
     QString pluginsBundleDir() const;
@@ -165,23 +133,7 @@ public:
     QString protonVersion() const;
     QVariantList availableProtons() const;
 
-    int catalogTypeFilter() const;
-    void setCatalogTypeFilter(int);
-    int catalogSizeFilter() const;
-    void setCatalogSizeFilter(int);
-    int catalogRecencyFilter() const;
-    void setCatalogRecencyFilter(int);
-    bool catalogHasAddonsFilter() const;
-    void setCatalogHasAddonsFilter(bool);
-    QString catalogGenreFilter() const;
-    void setCatalogGenreFilter(const QString&);
-    int catalogPlayModeFilter() const;
-    void setCatalogPlayModeFilter(int);
-    int catalogActiveFilterCount() const;
-    QStringList availableCatalogGenres() const;
-    QVariantMap catalogGenreCounts() const;
     QString pendingDeepLinkGameId() const;
-    QStringList hiddenCatalogSourceIds() const;
 
 #include "core_controller_api.h"
 
@@ -190,15 +142,6 @@ signals:
     void pendingDeepLinkChanged();
     void deepLinkRequested(const QString& gameId);
     void activationRequested();
-    void catalogLoadingChanged();
-    void catalogPartialChanged();
-    void catalogStatusChanged();
-    void activeCatalogSourceIdChanged();
-    void activeCatalogSourceIdsChanged();
-    void catalogCountsChanged();
-    void hydraCatalogUrlValidated(const QString&, bool, int, const QString&);
-    void hydraLibrarySourcesLoaded(const QVariantList& sources);
-    void hydraLibrarySourcesFailed(const QString& error);
     void pluginsChanged();
     void lastPluginErrorChanged();
     void pluginInstallBusyChanged();
@@ -208,18 +151,6 @@ signals:
     void protonLatestReleaseChanged();
     void protonStateChanged();
     void availableProtonsChanged();
-    void entryMetadataChanged(const QString&);
-    void catalogHeroCoverChanged(const QString& entryId);
-    /** A local card cover was applied for this entry (the details page refreshes its poster). */
-    void catalogCoverChanged(const QString& entryId);
-    /** A trailer finished downloading; localUrl is what the player opens. */
-    void trailerReady(const QString& remoteUrl, const QString& localUrl);
-    void trailerProgress(const QString& remoteUrl, double fraction);
-    void trailerFailed(const QString& remoteUrl);
-    void catalogFiltersChanged();
-    void availableCatalogGenresChanged();
-    /** Fired when ensureCatalogAddons finished (or was already complete). */
-    void catalogAddonsReady(const QString& entryId);
 
 private:
     friend class ::CoreFlowTests;

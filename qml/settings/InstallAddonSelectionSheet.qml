@@ -70,7 +70,7 @@ MD.BottomSheet {
     readonly property real baseBytes: {
         if (!root.entryId.length)
             return 0
-        const details = Core.entryDetails(root.entryId)
+        const details = CatalogFacade.entryDetails(root.entryId)
         return root.parseSizeLabelBytes(details.sizeLabel || "")
     }
 
@@ -126,7 +126,7 @@ MD.BottomSheet {
         _pendingConfirm = null
         addonModel.clear()
         waitingAddons = true
-        const ready = Core.ensureCatalogAddons ? Core.ensureCatalogAddons(id) : true
+        const ready = CatalogFacade.ensureCatalogAddons ? CatalogFacade.ensureCatalogAddons(id) : true
         if (ready) {
             populateFromCatalog()
             if (addonModel.count > 0) {
@@ -134,9 +134,9 @@ MD.BottomSheet {
                 open()
                 return
             }
-            const details = Core.entryDetails(id)
-            if ((details.addonCount || 0) > 0 && Core.ensureCatalogAddons) {
-                const again = Core.ensureCatalogAddons(id)
+            const details = CatalogFacade.entryDetails(id)
+            if ((details.addonCount || 0) > 0 && CatalogFacade.ensureCatalogAddons) {
+                const again = CatalogFacade.ensureCatalogAddons(id)
                 if (again) {
                     populateFromCatalog()
                     waitingAddons = false
@@ -194,14 +194,14 @@ MD.BottomSheet {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogAddonsReady(id) {
             if (!root.waitingAddons || id !== root.entryId)
                 return
             root.waitingAddons = false
             root.populateFromCatalog()
             if (addonModel.count === 0) {
-                const details = Core.entryDetails(id)
+                const details = CatalogFacade.entryDetails(id)
                 if ((details.addonCount || 0) > 0)
                     return
                 _pendingConfirm = {

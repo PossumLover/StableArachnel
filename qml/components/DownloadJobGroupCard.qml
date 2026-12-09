@@ -72,7 +72,7 @@ MD.ElevationRectangle {
 
     readonly property var entryInfo: {
         const id = root.group.entryId ?? ""
-        return id.length ? Core.entryDetails(id) : ({})
+        return id.length ? CatalogFacade.entryDetails(id) : ({})
     }
 
     readonly property real catalogTotalBytes: root.parseSizeLabelBytes(root.entryInfo.sizeLabel ?? "")

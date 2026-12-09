@@ -26,7 +26,6 @@ Item {
             property var catalogAddons: []
             property var catalog: ({ addonsFor: function(id) { return catalogAddons } })
             function needsProtonOnPlatform() { return needsProton }
-            function entryDetails(id) { return { sourceId: "details-source" } }
         }
     }
     Component {

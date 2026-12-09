@@ -19,7 +19,7 @@ MD.BottomSheet {
         const _rev = root.detailsRevision
         if (!gameId.length)
             return ({})
-        const details = Core.entryDetails(gameId)
+        const details = CatalogFacade.entryDetails(gameId)
         return details || ({})
     }
     readonly property bool playable: LibraryFacade.isEntryPlayable(gameId)

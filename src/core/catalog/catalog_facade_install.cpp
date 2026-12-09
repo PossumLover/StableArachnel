@@ -95,7 +95,7 @@ bool CoreController::finishClearApplicationData()
 {
     if (m_quitRequested || m_prepareShutdownDone)
         return false;
-    if (hasInFlightCatalogAddonEnrich()) {
+    if (m_catalogFacade->hasInFlightCatalogAddonEnrich()) {
         QTimer::singleShot(50, this, [this]() { finishClearApplicationData(); });
         return true;
     }
@@ -111,8 +111,7 @@ bool CoreController::finishClearApplicationData()
     if (m_launchController)
         m_launchController->stopRunningGame();
 
-    if (m_catalogValidateLoader)
-        m_catalogValidateLoader->cancelActive();
+    m_catalogFacade->cancelValidation();
     if (m_jobOrchestrator)
         m_jobOrchestrator->shutdownDownloads();
     if (m_httpSession)
@@ -236,8 +235,8 @@ QString InstallFacade::installResolvedCatalogEntry(const CatalogEntry& entryIn,
     const QString libId = libraryId.isEmpty() ? m_services.settings.defaultLibraryId() : libraryId;
     const CatalogEntry* live = nullptr;
     if (owned) {
-        m_hooks.ensureCatalogAddons(entryId);
-        live = m_hooks.findCatalogEntry(entryId);
+        m_services.catalogFacade.ensureCatalogAddons(entryId);
+        live = m_services.catalogFacade.findCatalogEntry(entryId);
     }
     const CatalogEntry& entry = live ? *live : entryIn;
     ISourcePlugin* plugin = owned ? m_services.pluginHost->plugin(entry.sourceId) : nullptr;
@@ -267,7 +266,7 @@ void InstallFacade::startSelectedAddonDownloads(const CatalogEntry& entry, const
                                                 bool owned)
 {
     for (const QString& addonId : addonIds) {
-        const CatalogComponent* addon = m_hooks.findCatalogAddon(entry, addonId);
+        const CatalogComponent* addon = m_services.catalogFacade.findCatalogAddon(entry, addonId);
         // Steam DLC rides inside an owned download.
         if (addon && (!owned || addonHasOwnDownload(*addon)))
             m_services.jobOrchestrator->startAddonDownload(entry, *addon);
@@ -337,13 +336,13 @@ bool InstallFacade::needsInstallLocationChoice() const
 
 void InstallFacade::installCatalogAddon(const QString& entryId, const QString& addonId)
 {
-    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(entryId);
     if (!entry) {
         emit noticeRequested(QCoreApplication::translate("Core", "Game not found: %1").arg(entryId));
         return;
     }
 
-    const CatalogComponent* addon = m_hooks.findCatalogAddon(*entry, addonId);
+    const CatalogComponent* addon = m_services.catalogFacade.findCatalogAddon(*entry, addonId);
     if (!addon) {
         emit noticeRequested(QCoreApplication::translate("Core", "Add-on not found"));
         return;
@@ -358,7 +357,7 @@ void InstallFacade::installCatalogAddon(const QString& entryId, const QString& a
 
 void InstallFacade::updateCatalogEntry(const QString& entryId)
 {
-    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(entryId);
     if (!entry) {
         emit noticeRequested(QCoreApplication::translate("Core", "Entry not found: %1").arg(entryId));
         return;
@@ -373,11 +372,11 @@ void InstallFacade::updateCatalogEntry(const QString& entryId)
         // about, and for a game installed from a repack that list is often still empty -
         // the plugin fetches it on demand. Ask for it before updating, so the fallback
         // has something to work with rather than silently updating the base game alone.
-        if (!m_hooks.ensureCatalogAddons(entryId)) {
+        if (!m_services.catalogFacade.ensureCatalogAddons(entryId)) {
             // Disconnect only this update's handler: disconnecting every handler on the
             // signal dropped other games' updates that were waiting for their DLC lists.
             auto connection = std::make_shared<QMetaObject::Connection>();
-            *connection = m_hooks.onCatalogAddonsReady(this,
+            *connection = connect(&m_services.catalogFacade, &CatalogFacade::catalogAddonsReady, this,
                                   [this, entryId, libId, connection](const QString& readyId) {
                                       if (readyId != entryId)
                                           return;
@@ -451,16 +450,16 @@ void InstallFacade::startOwnedUpdate(const QString& entryId, const QString& libr
     installCatalogEntry(entryId, libraryId, addonIds, QStringLiteral("update"));
 }
 
-bool CoreController::ensureCatalogAddons(const QString& entryId)
+bool CatalogFacade::ensureCatalogAddons(const QString& entryId)
 {
-    if (entryId.isEmpty() || !m_pluginHost) {
+    if (entryId.isEmpty() || !m_services.pluginHost) {
         emit catalogAddonsReady(entryId);
         return true;
     }
 
     const QString resolved = repairCatalogEntryId(entryId);
-    const auto cacheIt = m_catalogIdToCacheIndex.constFind(resolved);
-    if (cacheIt == m_catalogIdToCacheIndex.cend()) {
+    const auto cacheIt = m_services.catalogIdToCacheIndex.constFind(resolved);
+    if (cacheIt == m_services.catalogIdToCacheIndex.cend()) {
         // FreeTP (and other non-showcase) rows are not in the merged index. Their addons
         // already live on the offer / bySource snapshot - nothing async to fetch.
         emit catalogAddonsReady(resolved);
@@ -471,25 +470,25 @@ bool CoreController::ensureCatalogAddons(const QString& entryId)
     QString sourceId;
     bool ready;
     {
-        QWriteLocker locker(&m_catalogCacheLock);
-        if (idx < 0 || idx >= m_catalogCache.size()) {
+        QWriteLocker locker(&m_services.catalogCacheLock);
+        if (idx < 0 || idx >= m_services.catalogCache.size()) {
             emit catalogAddonsReady(resolved);
             return true;
         }
-        CatalogEntry& entry = m_catalogCache[idx];
+        CatalogEntry& entry = m_services.catalogCache[idx];
         sourceId = entry.sourceId;
         ready = cachedAddonsReady(entry);
     }
     // A finished lookup is the answer even when the list still looks incomplete;
     // asking again would never settle.
-    if (ready || m_catalogAddonsLookedUp.contains(resolved) || m_pluginCallsBlocked) {
+    if (ready || m_catalogAddonsLookedUp.contains(resolved) || m_services.pluginCallsBlocked) {
         emit catalogAddonsReady(resolved);
         return true;
     }
     if (m_catalogAddonEnrichInFlight.contains(resolved))
         return false;
 
-    if (!m_pluginHost->pluginCatalogEntryLayoutTrusted(sourceId) || !m_pluginHost->plugin(sourceId)) {
+    if (!m_services.pluginHost->pluginCatalogEntryLayoutTrusted(sourceId) || !m_services.pluginHost->plugin(sourceId)) {
         emit catalogAddonsReady(resolved);
         return true;
     }
@@ -498,7 +497,7 @@ bool CoreController::ensureCatalogAddons(const QString& entryId)
     return false;
 }
 
-void CoreController::fetchCatalogAddons(const QString& sourceId, const QString& resolved)
+void CatalogFacade::fetchCatalogAddons(const QString& sourceId, const QString& resolved)
 {
     m_catalogAddonEnrichInFlight.insert(resolved);
     // Resolve the source by ID so cache rebuilds cannot invalidate the worker's lookup.
@@ -508,8 +507,8 @@ void CoreController::fetchCatalogAddons(const QString& sourceId, const QString& 
     QFuture<void> future = QtConcurrent::run([this, sourceId, resolved]() {
         QVector<CatalogComponent> addons;
         bool hasWorkshop = false;
-        if (ISourcePlugin* plugin = m_pluginHost ? m_pluginHost->plugin(sourceId) : nullptr) {
-            if (m_pluginHost->pluginCatalogEntryLayoutTrusted(sourceId)) {
+        if (ISourcePlugin* plugin = m_services.pluginHost ? m_services.pluginHost->plugin(sourceId) : nullptr) {
+            if (m_services.pluginHost->pluginCatalogEntryLayoutTrusted(sourceId)) {
                 if (const auto enriched = plugin->entryById(resolved)) {
                     addons = enriched->addons;
                     hasWorkshop = enriched->hasWorkshop;
@@ -526,10 +525,10 @@ void CoreController::fetchCatalogAddons(const QString& sourceId, const QString& 
                 m_catalogAddonEnrichInFlight.remove(resolved);
                 m_catalogAddonsLookedUp.insert(resolved);
                 {
-                    QWriteLocker locker(&m_catalogCacheLock);
-                    const int idx = m_catalogIdToCacheIndex.value(resolved, -1);
-                    if (idx >= 0 && idx < m_catalogCache.size() && m_catalogCache.at(idx).id == resolved) {
-                        auto& entry = m_catalogCache[idx];
+                    QWriteLocker locker(&m_services.catalogCacheLock);
+                    const int idx = m_services.catalogIdToCacheIndex.value(resolved, -1);
+                    if (idx >= 0 && idx < m_services.catalogCache.size() && m_services.catalogCache.at(idx).id == resolved) {
+                        auto& entry = m_services.catalogCache[idx];
                         entry.addons = addons;
                         entry.hasWorkshop = hasWorkshop;
                         const auto count = std::count_if(addons.cbegin(), addons.cend(), [](const auto& addon) {
@@ -539,7 +538,7 @@ void CoreController::fetchCatalogAddons(const QString& sourceId, const QString& 
                             entry.dlcCount = count;
                     }
                 }
-                m_catalog.notifyEntryChanged(resolved);
+                m_services.catalog.notifyEntryChanged(resolved);
                 emit catalogAddonsReady(resolved);
             },
             Qt::QueuedConnection);
@@ -547,7 +546,7 @@ void CoreController::fetchCatalogAddons(const QString& sourceId, const QString& 
     m_catalogAddonEnrichFutures.append(future);
 }
 
-bool CoreController::hasInFlightCatalogAddonEnrich() const
+bool CatalogFacade::hasInFlightCatalogAddonEnrich() const
 {
     if (m_catalogAddonEnrichCallbackActive || !m_catalogAddonEnrichInFlight.isEmpty())
         return true;
@@ -579,12 +578,12 @@ bool InstallFacade::catalogUpdateHasDlcRisk(const QString& entryId) const
     if (!game || !game->hasUpdate)
         return false;
 
-    const CatalogEntry* entry = m_hooks.findCatalogEntry(entryId);
+    const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(entryId);
     if (!entry || entry->sourceId != game->sourceId || entry->addons.isEmpty())
         return false;
 
     for (const QString& id : installedAddonIds(*game)) {
-        const CatalogComponent* addon = m_hooks.findCatalogAddon(*entry, id);
+        const CatalogComponent* addon = m_services.catalogFacade.findCatalogAddon(*entry, id);
         if (addon && !addon->contentAvailable)
             return true;
     }
@@ -632,14 +631,13 @@ void CoreController::prepareShutdown()
     if (m_launchController)
         m_launchController->stopRunningGame();
 
-    if (m_catalogValidateLoader)
-        m_catalogValidateLoader->cancelActive();
+    m_catalogFacade->cancelValidation();
 
     m_installFacade->shutdownDownloads();
     // The event loop is over. Leave a busy module mapped until main's _Exit;
     // neither blocking forever nor unloading under a running worker is safe.
     if (m_pluginHost && !m_pluginHost->hasInFlightPluginWorkers()
-        && !hasInFlightCatalogAddonEnrich()
+        && !m_catalogFacade->hasInFlightCatalogAddonEnrich()
         && (!m_catalogController || (!m_catalogController->hasInFlightPluginCatalogLoads()
                                      && !m_catalogController->hasDrainingPluginCatalogLoads())))
         m_pluginHost->shutdownPlugins();

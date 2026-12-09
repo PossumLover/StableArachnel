@@ -25,11 +25,11 @@ QString InstallFacade::answerCliInstall(const QString& payload)
         return rows;
     };
     hooks.findEntry = [this](const QString& id) -> std::optional<cli_install::CatalogRow> {
-        if (const CatalogEntry* entry = m_hooks.findCatalogEntry(id))
+        if (const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(id))
             return cli_install::CatalogRow{entry->id, entry->title};
         return std::nullopt;
     };
-    hooks.catalogLoading = [this]() { return m_services.catalogController && m_services.catalogController->catalogLoading(); };
+    hooks.catalogLoading = [this]() { return m_services.catalogFacade.catalogLoading(); };
     hooks.isInstalled = [this](const QString& id) { return !gameNeedsInstall(id); };
     hooks.activeJobId = [this](const QString& id) {
         for (const JobEntry& job : m_services.jobStore.jobs()) {
@@ -101,12 +101,12 @@ QString InstallFacade::answerCliInstall(const QString& payload)
 std::optional<QVector<CatalogComponent>> InstallFacade::selectableAddonsWhenReady(
     const QString& entryId)
 {
-    if (!m_hooks.ensureCatalogAddons(entryId))
+    if (!m_services.catalogFacade.ensureCatalogAddons(entryId))
         return std::nullopt;
     std::optional<CatalogEntry> entry;
     {
         QReadLocker locker(&m_services.catalogCacheLock);
-        if (const CatalogEntry* cached = m_hooks.findCatalogEntry(entryId))
+        if (const CatalogEntry* cached = m_services.catalogFacade.findCatalogEntry(entryId))
             entry = *cached;
     }
     // Offers from another source are not in the merged cache; their DLC rides on the offer.
@@ -140,7 +140,7 @@ QString InstallFacade::addDlcToInstalledGame(const QString& entryId, const QStri
     }
     QString lastJob;
     for (const QString& add : dlcIds) {
-        const CatalogComponent* addon = m_hooks.findCatalogAddon(*entry, add);
+        const CatalogComponent* addon = m_services.catalogFacade.findCatalogAddon(*entry, add);
         if (!addon)
             continue;
         const QString job = m_services.jobOrchestrator->startAddonDownload(*entry, *addon);

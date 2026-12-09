@@ -1,4 +1,5 @@
 import QtQuick
+import Arachnel.Core
 
 Item {
     id: root
@@ -59,7 +60,7 @@ Item {
             const catalogAddons = core.catalog.addonsFor(entryId)
             const fromPicker = (selectedAddonIds && selectedAddonIds.length > 0)
                                || (catalogAddons && catalogAddons.length > 0)
-            const details = core.entryDetails(entryId)
+            const details = CatalogFacade.entryDetails(entryId)
             installLocationSheet.openForEntry(entryId, title, selectedAddonIds, fromPicker,
                                               details.sourceId || "")
         } else

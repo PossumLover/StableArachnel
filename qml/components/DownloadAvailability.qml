@@ -21,7 +21,7 @@ ColumnLayout {
         function onDebridChanged() { root.refresh() }
     }
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogCountsChanged() { root.refresh() }
     }
     Timer {

@@ -1,12 +1,5 @@
 // Public Q_INVOKABLE surface for CoreController (included in class public section).
 
-    Q_INVOKABLE void clearCatalogFilters();
-    Q_INVOKABLE void setCatalogFilters(int typeFilter, int sizeFilter, int recencyFilter, bool hasAddonsFilter, const QString& genreFilter, int playModeFilter = 0);
-    Q_INVOKABLE void applyCatalogPresentation(int sortMode, int typeFilter, int sizeFilter, int recencyFilter, bool hasAddonsFilter, const QString& genreFilter, int playModeFilter = 0);
-    Q_INVOKABLE QString catalogGenreLabel(const QString& canonicalKey) const;
-    Q_INVOKABLE QStringList displayGenreTokens(const QString& genres) const;
-    Q_INVOKABLE void setHiddenCatalogSourceIds(const QStringList& ids);
-    Q_INVOKABLE void setCatalogSourceHidden(const QString& sourceId, bool hidden);
     Q_INVOKABLE QVariantList pluginEntries() const;
     Q_INVOKABLE bool isPluginInstalledOnDisk(const QString& pluginId) const;
     Q_INVOKABLE void browsePluginArach();
@@ -16,9 +9,6 @@
     Q_INVOKABLE void installOfficialPlugin(const QString& pluginId);
     Q_INVOKABLE void openPluginsFolder();
     Q_INVOKABLE void rescanPlugins();
-    Q_INVOKABLE void searchCatalog(const QString& sourceId, const QString& query);
-    /** Refresh Steam/plugin addons into the catalog cache (async). Returns true if already ready. */
-    Q_INVOKABLE bool ensureCatalogAddons(const QString& entryId);
     Q_INVOKABLE void refreshAvailableProtons();
     Q_INVOKABLE void moveProtonInPriority(const QString& protonId, int delta);
     Q_INVOKABLE QString protonNameForId(const QString& protonId) const;
@@ -26,27 +16,8 @@
     Q_INVOKABLE void refreshProtonLatestRelease();
     Q_INVOKABLE bool needsProtonOnPlatform() const;
     Q_INVOKABLE bool ensureProtonReady();
-    Q_INVOKABLE QVariantMap entryDetails(const QString& entryId) const;
-    Q_INVOKABLE QString suggestionCoverUrl(const QString& gameId, const QString& gameTitle) const;
     Q_INVOKABLE void markNotificationsRead();
     Q_INVOKABLE void clearNotifications();
-    Q_INVOKABLE void refreshCatalog(const QString& sourceId);
-    Q_INVOKABLE void setActiveCatalogSource(const QString& sourceId);
-    Q_INVOKABLE bool isCatalogSourceSelected(const QString& sourceId) const;
-    Q_INVOKABLE void toggleCatalogSource(const QString& sourceId);
-    Q_INVOKABLE void applyCatalogSearch(const QString& query);
-    Q_INVOKABLE void refreshSelectedCatalogs();
-    Q_INVOKABLE void pruneDisabledCatalogSources();
-    Q_INVOKABLE void selectCatalogSource(const QString& sourceId, const QString& query = {});
-    Q_INVOKABLE void clearCatalogView();
-    Q_INVOKABLE int catalogEntryCount(const QString& sourceId) const;
-    Q_INVOKABLE QString catalogLoadError(const QString& sourceId) const;
-    Q_INVOKABLE void prefetchCatalogCounts();
-    /** Random catalog games with a Steam page (so they have media), for the endless feed. */
-    Q_INVOKABLE QStringList randomCatalogEntryIds(int count, const QStringList& exclude = {}) const;
-    Q_INVOKABLE void validateHydraCatalogUrl(const QString& requestId, const QString& url);
-    Q_INVOKABLE void fetchHydraLibrarySources();
-    Q_INVOKABLE void invalidateSourceCatalog(const QString& sourceId);
     Q_INVOKABLE void openExternalUrl(const QString& url);
     Q_INVOKABLE QString applicationDataPath() const;
     Q_INVOKABLE bool clearApplicationData();
@@ -74,20 +45,5 @@
     Q_INVOKABLE bool saveWindowScreenshot(const QString& path) const;
     Q_INVOKABLE void consumePendingDeepLink();
     Q_INVOKABLE void forceActivateMainWindow();
-    Q_INVOKABLE void requestCatalogCover(const QString& entryId);
-    /** Local file URL of a store trailer when it is already downloaded, else the remote URL. */
-    Q_INVOKABLE QString trailerSource(const QString& remoteUrl);
-    /** The short looping clip next to a full Steam trailer (the feed); the URL itself otherwise. */
-    Q_INVOKABLE QString trailerPreviewUrl(const QString& remoteUrl) const;
-    /** Downloads a store trailer in the background so playing it later starts at once. */
-    Q_INVOKABLE void prefetchTrailer(const QString& remoteUrl);
-    Q_INVOKABLE void cancelCatalogCover(const QString& entryId);
-    Q_INVOKABLE void invalidateCatalogCover(const QString& entryId);
-    Q_INVOKABLE void requestCatalogHeroCover(const QString& entryId);
-    Q_INVOKABLE QString catalogHeroCoverUrl(const QString& entryId) const;
-    Q_INVOKABLE QVariantMap coverFetchMetrics() const;
-    Q_INVOKABLE QString coverMetricsText() const;
-    Q_INVOKABLE void resetCoverFetchMetrics();
-    Q_INVOKABLE void enrichCatalogEntry(const QString& entryId);
     void prepareShutdown();
     Q_INVOKABLE void requestQuit();

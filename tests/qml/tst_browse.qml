@@ -39,14 +39,14 @@ MD.Pane {
 
         function test_small_catalog_and_pending_counts() {
             const list = findChild(panel, "genreList")
-            const saved = Core.catalogGenreCounts
-            Core.catalogGenreCounts = {"": 12, Action: 8, Strategy: 3, Puzzle: 1}
+            const saved = CatalogFacade.catalogGenreCounts
+            CatalogFacade.catalogGenreCounts = {"": 12, Action: 8, Strategy: 3, Puzzle: 1}
             compare(list.model, ["", "Action", "Strategy", "Puzzle"])
-            Core.catalogPartial = true
-            Core.catalogGenreCounts = {}
+            CatalogFacade.catalogPartial = true
+            CatalogFacade.catalogGenreCounts = {}
             tryVerify(() => list.itemAtIndex(0)?.countLabel === "")
-            Core.catalogGenreCounts = saved
-            Core.catalogPartial = false
+            CatalogFacade.catalogGenreCounts = saved
+            CatalogFacade.catalogPartial = false
         }
 
         function test_sort_choice_owned_by_page() {
@@ -98,17 +98,17 @@ MD.Pane {
             tryCompare(list, "count", 1)
             tryVerify(() => !!list.itemAtIndex(0))
             mouseClick(list.itemAtIndex(0))
-            compare(Core.catalogGenreFilter, "Puzzle")
+            compare(CatalogFacade.catalogGenreFilter, "Puzzle")
             compare(dismissed.count, 1)
 
             panel.compact = false
             search.text = ""
             compare(list.model, ["", "Action", "Strategy", "Puzzle"])
-            Core.catalogGenreCounts = {"": 1200, Action: 901, Strategy: 30, Puzzle: 2}
+            CatalogFacade.catalogGenreCounts = {"": 1200, Action: 901, Strategy: 30, Puzzle: 2}
             tryVerify(() => list.itemAtIndex(1)?.countLabel === "901")
             tryVerify(() => list.itemAtIndex(0) && list.itemAtIndex(0).text === "All games")
             mouseClick(list.itemAtIndex(0))
-            compare(Core.catalogGenreFilter, "")
+            compare(CatalogFacade.catalogGenreFilter, "")
             compare(list.model, ["", "Action", "Strategy"])
             compare(dismissed.count, 1)
         }

@@ -69,7 +69,7 @@ Flickable {
         root.pendingUrl = url
         root.validateRequestId = Date.now().toString()
         errorLabel.text = qsTr("Validating catalog…")
-        Core.validateHydraCatalogUrl(root.validateRequestId, url)
+        CatalogFacade.validateHydraCatalogUrl(root.validateRequestId, url)
         return false
     }
 
@@ -79,7 +79,7 @@ Flickable {
         const description = descriptionField.text.trim()
 
         if (root.editing) {
-            Core.invalidateSourceCatalog(root.sourceId)
+            CatalogFacade.invalidateSourceCatalog(root.sourceId)
             const ok = Core.sources.updateSource(root.sourceId, name, url, description, "",
                                                  root.sourceEnabled)
             if (!ok) {
@@ -95,13 +95,13 @@ Flickable {
         }
 
         errorLabel.text = ""
-        Core.prefetchCatalogCounts()
+        CatalogFacade.prefetchCatalogCounts()
         root.saved()
         return true
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onHydraCatalogUrlValidated(requestId, ok, count, error) {
             if (requestId !== root.validateRequestId)
                 return

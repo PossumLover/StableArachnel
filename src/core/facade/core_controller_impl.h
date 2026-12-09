@@ -2,6 +2,7 @@
 
 #include "core_controller.h"
 #include "library_facade.h"
+#include "catalog_facade.h"
 #include "install_facade.h"
 #include "crash_log.h"
 #include "catalog_feed_loader.h"

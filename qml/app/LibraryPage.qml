@@ -85,7 +85,7 @@ Item {
     signal addSourceRequested()
 
     Component.onCompleted: {
-        Core.prefetchCatalogCounts()
+        CatalogFacade.prefetchCatalogCounts()
     }
 
     Connections {

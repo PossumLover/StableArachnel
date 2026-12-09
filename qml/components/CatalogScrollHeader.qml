@@ -32,7 +32,7 @@ Item {
             Item {
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 20
-                visible: Core.catalogLoading
+                visible: CatalogFacade.catalogLoading
 
                 Rectangle {
                     anchors.fill: parent
@@ -49,7 +49,7 @@ Item {
                     implicitHeight: 4
                     strokeWidth: implicitHeight
                     indeterminate: true
-                    running: Core.catalogLoading && root.visible
+                    running: CatalogFacade.catalogLoading && root.visible
                     color: MD.Token.color.primary
                     trackColor: MD.Util.transparent(color, 0.2)
                 }
@@ -58,7 +58,7 @@ Item {
             MD.Label {
                 Layout.fillWidth: true
                 text: {
-                    if (Core.catalogPartial || (Core.catalogLoading && Core.catalog.count === 0))
+                    if (CatalogFacade.catalogPartial || (CatalogFacade.catalogLoading && Core.catalog.count === 0))
                         return qsTr("Loading catalog…")
                     if (Core.catalog.count === 1)
                         return qsTr("1 game")
@@ -81,7 +81,7 @@ Item {
                 visible: root.showPanelButton
                 text: qsTr("Filters")
                 icon.name: MD.Token.icon.filter_list
-                mdState.type: Core.catalogActiveFilterCount > 0 ? MD.Enum.BtFilledTonal : MD.Enum.BtText
+                mdState.type: CatalogFacade.catalogActiveFilterCount > 0 ? MD.Enum.BtFilledTonal : MD.Enum.BtText
                 onClicked: root.filterRequested(filterButton)
             }
 
@@ -98,7 +98,7 @@ Item {
                 Accessible.name: qsTr("Refresh catalogs")
                 MD.ToolTip { visible: refresh.hovered; text: refresh.Accessible.name }
                 icon.name: MD.Token.icon.refresh
-                enabled: !Core.catalogLoading && root.hasSelection
+                enabled: !CatalogFacade.catalogLoading && root.hasSelection
                 onClicked: root.refreshRequested()
             }
         }

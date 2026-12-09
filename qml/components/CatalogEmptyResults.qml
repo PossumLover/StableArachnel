@@ -10,7 +10,7 @@ Item {
     required property var page
     required property int pageMargin
     signal chooseSources(Item button)
-    readonly property bool loading: !page.noSourceSelected && (Core.catalogLoading || Core.catalogPartial)
+    readonly property bool loading: !page.noSourceSelected && (CatalogFacade.catalogLoading || CatalogFacade.catalogPartial)
 
     Item {
         id: emptyResultsCard
@@ -62,7 +62,7 @@ Item {
                 text: page.noSourceSelected
                       ? Messages.catalogEnableChipsHint
                       : page.searchQuery ? qsTr("Try another search.")
-                      : Core.catalogActiveFilterCount > 0 ? qsTr("Try a different genre or clear your filters.")
+                      : CatalogFacade.catalogActiveFilterCount > 0 ? qsTr("Try a different genre or clear your filters.")
                       : qsTr("Try another search or refresh the catalog.")
                 color: MD.Token.color.on_surface_variant
                 typescale: MD.Token.typescale.body_medium
@@ -73,13 +73,13 @@ Item {
                 id: recovery
                 visible: !root.loading
                 text: page.noSourceSelected ? qsTr("Choose sources") : page.searchQuery ? qsTr("Clear search")
-                      : Core.catalogActiveFilterCount > 0 ? qsTr("Clear filters") : qsTr("Refresh catalogs")
+                      : CatalogFacade.catalogActiveFilterCount > 0 ? qsTr("Clear filters") : qsTr("Refresh catalogs")
                 mdState.type: MD.Enum.BtFilledTonal
                 onClicked: {
                     if (page.noSourceSelected) root.chooseSources(recovery)
                     else if (page.searchQuery) page.applyCatalogSearch("")
-                    else if (Core.catalogActiveFilterCount > 0) Core.clearCatalogFilters()
-                    else Core.refreshSelectedCatalogs()
+                    else if (CatalogFacade.catalogActiveFilterCount > 0) CatalogFacade.clearCatalogFilters()
+                    else CatalogFacade.refreshSelectedCatalogs()
                 }
             }
         }

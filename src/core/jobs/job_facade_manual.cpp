@@ -55,7 +55,7 @@ void InstallFacade::retryInstall(const QString& jobId)
             return;
         }
 
-        const CatalogEntry* parent = m_hooks.findCatalogEntry(job->entryId);
+        const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(job->entryId);
         if (parent) {
             for (const auto& addon : parent->addons) {
                 if (isCatalogAddonInstalled(job->entryId, addon.id))
@@ -127,7 +127,7 @@ bool InstallFacade::canRetryJobInstall(const QString& jobId) const
                    && addonReady(job->entryId, addonJob.entryId);
         });
     }
-    const CatalogEntry* parent = m_hooks.findCatalogEntry(job->entryId);
+    const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(job->entryId);
     return parent
            && std::any_of(parent->addons.cbegin(), parent->addons.cend(),
                           [&](const CatalogComponent& addon) {

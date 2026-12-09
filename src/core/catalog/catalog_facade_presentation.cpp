@@ -29,34 +29,34 @@ void CoreController::clearNotifications()
     m_notifications.clear();
 }
 
-const CatalogEntry* CoreController::findCatalogEntry(const QString& entryId) const
+const CatalogEntry* CatalogFacade::findCatalogEntry(const QString& entryId) const
 {
     const QString resolved = repairCatalogEntryId(entryId);
-    const auto cacheIt = m_catalogIdToCacheIndex.constFind(resolved);
-    if (cacheIt != m_catalogIdToCacheIndex.cend()) {
+    const auto cacheIt = m_services.catalogIdToCacheIndex.constFind(resolved);
+    if (cacheIt != m_services.catalogIdToCacheIndex.cend()) {
         const int idx = cacheIt.value();
-        if (idx >= 0 && idx < m_catalogCache.size())
-            return &m_catalogCache.at(idx);
+        if (idx >= 0 && idx < m_services.catalogCache.size())
+            return &m_services.catalogCache.at(idx);
     }
     // Non-showcase source rows (FreeTP under a steamidra card) live in offers / bySource.
-    if (m_catalogController) {
-        if (const CatalogEntry* deep = m_catalogController->entryByIdDeep(resolved))
+    if (m_services.catalogController) {
+        if (const CatalogEntry* deep = m_services.catalogController->entryByIdDeep(resolved))
             return deep;
         if (resolved != entryId) {
-            if (const CatalogEntry* deep = m_catalogController->entryByIdDeep(entryId))
+            if (const CatalogEntry* deep = m_services.catalogController->entryByIdDeep(entryId))
                 return deep;
         }
     }
-    if (const CatalogEntry* found = m_catalog.entryById(resolved))
+    if (const CatalogEntry* found = m_services.catalog.entryById(resolved))
         return found;
     if (resolved != entryId)
-        return m_catalog.entryById(entryId);
+        return m_services.catalog.entryById(entryId);
     return nullptr;
 }
 
 std::optional<CatalogEntry> InstallFacade::resolveCatalogEntry(const QString& entryId) const
 {
-    if (const CatalogEntry* found = m_hooks.findCatalogEntry(entryId))
+    if (const CatalogEntry* found = m_services.catalogFacade.findCatalogEntry(entryId))
         return *found;
 
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
@@ -79,7 +79,7 @@ std::optional<CatalogEntry> InstallFacade::resolveCatalogEntry(const QString& en
     return entry;
 }
 
-const CatalogComponent* CoreController::findCatalogAddon(const CatalogEntry& entry,
+const CatalogComponent* CatalogFacade::findCatalogAddon(const CatalogEntry& entry,
                                                          const QString& addonId) const
 {
     for (const auto& addon : entry.addons) {
@@ -89,7 +89,7 @@ const CatalogComponent* CoreController::findCatalogAddon(const CatalogEntry& ent
     return nullptr;
 }
 
-void CoreController::applyCachedMetadata(CatalogEntry& entry) const
+void CatalogFacade::applyCachedMetadata(CatalogEntry& entry) const
 {
     if (!entry.coverUrl.startsWith(QStringLiteral("file:"))) {
         const bool http = entry.coverUrl.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
@@ -98,7 +98,7 @@ void CoreController::applyCachedMetadata(CatalogEntry& entry) const
             entry.remoteCoverUrl = entry.coverUrl;
         entry.coverUrl.clear();
     }
-    const GameMetadata metadata = m_metadataService->metadataForTitle(entry.title);
+    const GameMetadata metadata = m_services.metadataService->metadataForTitle(entry.title);
     if (!metadata.steamAppId.isEmpty() && entry.steamAppId.isEmpty())
         entry.steamAppId = metadata.steamAppId;
     if (metadata.recommendationsTotal > 0)
@@ -121,7 +121,7 @@ QString CoreController::sourceWebsiteFor(const QString& sourceId) const
     return {};
 }
 
-void CoreController::applyMetadataToEntry(CatalogEntry& entry,
+void CatalogFacade::applyMetadataToEntry(CatalogEntry& entry,
                                           const GameMetadata& metadata) const
 {
     // Full enrich for a single opened game / peek — cold fields OK on one row.
@@ -182,9 +182,9 @@ void CoreController::applyMetadataToEntry(CatalogEntry& entry,
         entry.trailerThumbnailUrl = metadata.trailerThumbnailUrl;
 }
 
-void CoreController::syncEntryToCatalogModel(const QString& entryId)
+void CatalogFacade::syncEntryToCatalogModel(const QString& entryId)
 {
-    m_catalog.notifyEntryChanged(entryId);
+    m_services.catalog.notifyEntryChanged(entryId);
 }
 
 InstallKind InstallFacade::detectInstallKindForEntry(const QString& sourceId,
@@ -218,16 +218,16 @@ void CoreController::syncInstallKindProbeSuspension()
     m_installKindProbe->setBackgroundProbesEnabled(!m_settings.torboxEnabled() && m_jobs.activeCount() == 0);
 }
 
-void CoreController::syncCatalogInstallKind(const QString& entryId, InstallKind kind)
+void CatalogFacade::syncCatalogInstallKind(const QString& entryId, InstallKind kind)
 {
-    const auto it = m_catalogIdToCacheIndex.constFind(entryId);
-    if (it == m_catalogIdToCacheIndex.cend())
+    const auto it = m_services.catalogIdToCacheIndex.constFind(entryId);
+    if (it == m_services.catalogIdToCacheIndex.cend())
         return;
     const int idx = it.value();
-    QWriteLocker locker(&m_catalogCacheLock);
-    if (idx < 0 || idx >= m_catalogCache.size())
+    QWriteLocker locker(&m_services.catalogCacheLock);
+    if (idx < 0 || idx >= m_services.catalogCache.size())
         return;
-    CatalogEntry& entry = m_catalogCache[idx];
+    CatalogEntry& entry = m_services.catalogCache[idx];
     if (entry.installKind == kind)
         return;
     entry.installKind = kind;
@@ -235,7 +235,7 @@ void CoreController::syncCatalogInstallKind(const QString& entryId, InstallKind 
     syncEntryToCatalogModel(entryId);
 }
 
-QString CoreController::trailerSource(const QString& remoteUrl)
+QString CatalogFacade::trailerSource(const QString& remoteUrl)
 {
     if (!m_trailerCache)
         return remoteUrl;
@@ -247,7 +247,7 @@ QString CoreController::trailerSource(const QString& remoteUrl)
     return TrailerCache::isHls(remoteUrl) ? QString() : remoteUrl;
 }
 
-QString CoreController::trailerPreviewUrl(const QString& remoteUrl) const
+QString CatalogFacade::trailerPreviewUrl(const QString& remoteUrl) const
 {
     // Steam keeps microtrailer.mp4 in the same folder as the HLS / DASH manifests.
     const QUrl url(remoteUrl);
@@ -262,74 +262,74 @@ QString CoreController::trailerPreviewUrl(const QString& remoteUrl) const
     return preview.toString();
 }
 
-void CoreController::prefetchTrailer(const QString& remoteUrl)
+void CatalogFacade::prefetchTrailer(const QString& remoteUrl)
 {
     if (m_trailerCache)
         m_trailerCache->prefetch(remoteUrl);
 }
 
-void CoreController::requestCatalogCover(const QString& entryId)
+void CatalogFacade::requestCatalogCover(const QString& entryId)
 {
-    if (m_catalogCovers)
-        m_catalogCovers->requestCatalogCover(entryId);
+    if (m_services.catalogCovers)
+        m_services.catalogCovers->requestCatalogCover(entryId);
 }
 
-void CoreController::cancelCatalogCover(const QString& entryId)
+void CatalogFacade::cancelCatalogCover(const QString& entryId)
 {
-    if (m_catalogCovers)
-        m_catalogCovers->cancelCatalogCover(entryId);
+    if (m_services.catalogCovers)
+        m_services.catalogCovers->cancelCatalogCover(entryId);
 }
 
-void CoreController::invalidateCatalogCover(const QString& entryId)
+void CatalogFacade::invalidateCatalogCover(const QString& entryId)
 {
-    if (m_catalogCovers)
-        m_catalogCovers->invalidateCatalogCover(entryId);
+    if (m_services.catalogCovers)
+        m_services.catalogCovers->invalidateCatalogCover(entryId);
 }
 
-void CoreController::requestCatalogHeroCover(const QString& entryId)
+void CatalogFacade::requestCatalogHeroCover(const QString& entryId)
 {
-    if (m_catalogCovers)
-        m_catalogCovers->requestCatalogHeroCover(entryId);
+    if (m_services.catalogCovers)
+        m_services.catalogCovers->requestCatalogHeroCover(entryId);
 }
 
-QString CoreController::catalogHeroCoverUrl(const QString& entryId) const
+QString CatalogFacade::catalogHeroCoverUrl(const QString& entryId) const
 {
-    return m_catalogCovers ? m_catalogCovers->heroCoverUrl(entryId) : QString{};
+    return m_services.catalogCovers ? m_services.catalogCovers->heroCoverUrl(entryId) : QString{};
 }
 
-QVariantMap CoreController::coverFetchMetrics() const
+QVariantMap CatalogFacade::coverFetchMetrics() const
 {
     QVariantMap out;
-    if (m_coverCache)
-        out.insert(QStringLiteral("cache"), m_coverCache->statsMap());
-    if (m_catalogCovers)
-        out.insert(QStringLiteral("coordinator"), m_catalogCovers->statsMap());
+    if (m_services.coverCache)
+        out.insert(QStringLiteral("cache"), m_services.coverCache->statsMap());
+    if (m_services.catalogCovers)
+        out.insert(QStringLiteral("coordinator"), m_services.catalogCovers->statsMap());
     return out;
 }
 
-QString CoreController::coverMetricsText() const
+QString CatalogFacade::coverMetricsText() const
 {
-    return m_catalogCovers ? m_catalogCovers->metricsText() : QStringLiteral("cover n/a");
+    return m_services.catalogCovers ? m_services.catalogCovers->metricsText() : QStringLiteral("cover n/a");
 }
 
-void CoreController::resetCoverFetchMetrics()
+void CatalogFacade::resetCoverFetchMetrics()
 {
-    if (m_coverCache)
-        m_coverCache->resetStats();
-    if (m_catalogCovers)
-        m_catalogCovers->resetStats();
+    if (m_services.coverCache)
+        m_services.coverCache->resetStats();
+    if (m_services.catalogCovers)
+        m_services.catalogCovers->resetStats();
 }
 
-void CoreController::enrichCatalogEntry(const QString& entryId)
+void CatalogFacade::enrichCatalogEntry(const QString& entryId)
 {
     const CatalogEntry* entry = findCatalogEntry(entryId);
     if (!entry)
         return;
 
-    m_metadataService->queueFetch(entryId, entry->title, MetadataFetchMode::Full,
-                                  m_settings.uiLanguage(), entry->steamAppId);
+    m_services.metadataService->queueFetch(entryId, entry->title, MetadataFetchMode::Full,
+                                  m_services.settings.uiLanguage(), entry->steamAppId);
 
-    if (m_installKindProbe) {
+    if (m_services.installKindProbe) {
         QString magnet;
         for (const QString& uri : entry->magnetUris) {
             if (uri.startsWith(QStringLiteral("magnet:"), Qt::CaseInsensitive)) {
@@ -340,99 +340,99 @@ void CoreController::enrichCatalogEntry(const QString& entryId)
         if (magnet.isEmpty())
             magnet = entry->magnetUris.value(0);
         if (!magnet.isEmpty())
-            m_installKindProbe->prioritizeEntry(entry->sourceId, entryId, magnet);
+            m_services.installKindProbe->prioritizeEntry(entry->sourceId, entryId, magnet);
     }
 }
 
-int CoreController::catalogTypeFilter() const
+int CatalogFacade::catalogTypeFilter() const
 {
     return m_catalogFilters ? m_catalogFilters->typeFilter() : -1;
 }
 
-void CoreController::setCatalogTypeFilter(int filter)
+void CatalogFacade::setCatalogTypeFilter(int filter)
 {
     if (m_catalogFilters)
         m_catalogFilters->setTypeFilter(filter);
 }
 
-int CoreController::catalogSizeFilter() const
+int CatalogFacade::catalogSizeFilter() const
 {
     return m_catalogFilters ? m_catalogFilters->sizeFilter() : 0;
 }
 
-void CoreController::setCatalogSizeFilter(int filter)
+void CatalogFacade::setCatalogSizeFilter(int filter)
 {
     if (m_catalogFilters)
         m_catalogFilters->setSizeFilter(filter);
 }
 
-int CoreController::catalogRecencyFilter() const
+int CatalogFacade::catalogRecencyFilter() const
 {
     return m_catalogFilters ? m_catalogFilters->recencyFilter() : 0;
 }
 
-void CoreController::setCatalogRecencyFilter(int filter)
+void CatalogFacade::setCatalogRecencyFilter(int filter)
 {
     if (m_catalogFilters)
         m_catalogFilters->setRecencyFilter(filter);
 }
 
-bool CoreController::catalogHasAddonsFilter() const
+bool CatalogFacade::catalogHasAddonsFilter() const
 {
     return m_catalogFilters && m_catalogFilters->hasAddonsFilter();
 }
 
-void CoreController::setCatalogHasAddonsFilter(bool enabled)
+void CatalogFacade::setCatalogHasAddonsFilter(bool enabled)
 {
     if (m_catalogFilters)
         m_catalogFilters->setHasAddonsFilter(enabled);
 }
 
-QString CoreController::catalogGenreFilter() const
+QString CatalogFacade::catalogGenreFilter() const
 {
     return m_catalogFilters ? m_catalogFilters->genreFilter() : QString();
 }
 
-void CoreController::setCatalogGenreFilter(const QString& genre)
+void CatalogFacade::setCatalogGenreFilter(const QString& genre)
 {
     if (m_catalogFilters)
         m_catalogFilters->setGenreFilter(genre);
 }
 
-int CoreController::catalogPlayModeFilter() const
+int CatalogFacade::catalogPlayModeFilter() const
 {
     return m_catalogFilters ? m_catalogFilters->playModeFilter() : 0;
 }
 
-void CoreController::setCatalogPlayModeFilter(int filter)
+void CatalogFacade::setCatalogPlayModeFilter(int filter)
 {
     if (m_catalogFilters)
         m_catalogFilters->setPlayModeFilter(filter);
 }
 
-int CoreController::catalogActiveFilterCount() const
+int CatalogFacade::catalogActiveFilterCount() const
 {
     return m_catalogFilters ? m_catalogFilters->activeFilterCount() : 0;
 }
 
-QStringList CoreController::availableCatalogGenres() const
+QStringList CatalogFacade::availableCatalogGenres() const
 {
     if (m_catalogFilters)
         return m_catalogFilters->availableGenres();
     return {};
 }
 
-QVariantMap CoreController::catalogGenreCounts() const
+QVariantMap CatalogFacade::catalogGenreCounts() const
 {
     return m_catalogFilters ? m_catalogFilters->genreCounts() : QVariantMap{};
 }
 
-QString CoreController::catalogGenreLabel(const QString& canonicalKey) const
+QString CatalogFacade::catalogGenreLabel(const QString& canonicalKey) const
 {
     return genreDisplayLabel(canonicalKey);
 }
 
-QStringList CoreController::displayGenreTokens(const QString& genres) const
+QStringList CatalogFacade::displayGenreTokens(const QString& genres) const
 {
     QStringList labels;
     for (const QString& raw : genres.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -447,30 +447,30 @@ QStringList CoreController::displayGenreTokens(const QString& genres) const
     return labels;
 }
 
-QStringList CoreController::hiddenCatalogSourceIds() const
+QStringList CatalogFacade::hiddenCatalogSourceIds() const
 {
     return m_catalogFilters ? m_catalogFilters->hiddenSourceIds() : QStringList();
 }
 
-void CoreController::setHiddenCatalogSourceIds(const QStringList& ids)
+void CatalogFacade::setHiddenCatalogSourceIds(const QStringList& ids)
 {
     if (m_catalogFilters)
         m_catalogFilters->setHiddenSourceIds(ids);
 }
 
-void CoreController::setCatalogSourceHidden(const QString& sourceId, bool hidden)
+void CatalogFacade::setCatalogSourceHidden(const QString& sourceId, bool hidden)
 {
     if (m_catalogFilters)
         m_catalogFilters->setSourceHidden(sourceId, hidden);
 }
 
-void CoreController::clearCatalogFilters()
+void CatalogFacade::clearCatalogFilters()
 {
     if (m_catalogFilters)
         m_catalogFilters->clearFilters();
 }
 
-void CoreController::setCatalogFilters(int typeFilter, int sizeFilter, int recencyFilter,
+void CatalogFacade::setCatalogFilters(int typeFilter, int sizeFilter, int recencyFilter,
                                        bool hasAddonsFilter, const QString& genreFilter,
                                        int playModeFilter)
 {
@@ -479,7 +479,7 @@ void CoreController::setCatalogFilters(int typeFilter, int sizeFilter, int recen
                                      genreFilter, playModeFilter);
 }
 
-void CoreController::applyCatalogPresentation(int sortMode, int typeFilter, int sizeFilter,
+void CatalogFacade::applyCatalogPresentation(int sortMode, int typeFilter, int sizeFilter,
                                               int recencyFilter, bool hasAddonsFilter,
                                               const QString& genreFilter, int playModeFilter)
 {
@@ -488,7 +488,7 @@ void CoreController::applyCatalogPresentation(int sortMode, int typeFilter, int 
                                             hasAddonsFilter, genreFilter, playModeFilter);
 }
 
-void CoreController::applyCatalogFilter(const QString& query)
+void CatalogFacade::applyCatalogFilter(const QString& query)
 {
     if (!m_catalogFilters)
         return;
@@ -496,35 +496,29 @@ void CoreController::applyCatalogFilter(const QString& query)
     m_catalogFilters->applyFilter(query);
 }
 
-void CoreController::scheduleCatalogRefilter()
-{
-    if (m_catalogFilters)
-        m_catalogFilters->scheduleRefilter();
-}
-
-void CoreController::rebuildAvailableCatalogGenres()
+void CatalogFacade::rebuildAvailableCatalogGenres()
 {
     // Keep the previous counts during a merge; the filter worker publishes the replacement.
     if (m_catalogFilters)
         m_catalogFilters->invalidateGenreCounts();
 }
 
-void CoreController::warmActiveCatalogCovers()
+void CatalogFacade::warmActiveCatalogCovers()
 {
-    if (!m_catalogCovers || !m_catalogController)
+    if (!m_services.catalogCovers || !m_services.catalogController)
         return;
-    m_catalogCovers->warmActiveCatalogCovers(m_catalogController->activeCatalogSourceIds(),
+    m_services.catalogCovers->warmActiveCatalogCovers(m_services.catalogController->activeCatalogSourceIds(),
                                              m_catalogFilters->activeQuery(), 12);
 }
 
-void CoreController::rebuildCatalogIdIndex()
+void CatalogFacade::rebuildCatalogIdIndex()
 {
-    m_catalogIdToCacheIndex.clear();
+    m_services.catalogIdToCacheIndex.clear();
     // Reloaded rows carry fresh relay data, so their DLC is looked up again.
     m_catalogAddonsLookedUp.clear();
-    m_catalogIdToCacheIndex.reserve(m_catalogCache.size());
-    for (int i = 0; i < m_catalogCache.size(); ++i)
-        m_catalogIdToCacheIndex.insert(m_catalogCache.at(i).id, i);
+    m_services.catalogIdToCacheIndex.reserve(m_services.catalogCache.size());
+    for (int i = 0; i < m_services.catalogCache.size(); ++i)
+        m_services.catalogIdToCacheIndex.insert(m_services.catalogCache.at(i).id, i);
 }
 
 } // namespace arachnel::core

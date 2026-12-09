@@ -38,13 +38,6 @@ void CoreController::persistSourcesToSettings()
     m_settings.persistSources(manualSources);
 }
 
-void CoreController::applyPluginCatalog(const QString& sourceId,
-                                        QVector<CatalogEntry> entries)
-{
-    if (m_catalogController)
-        m_catalogController->commitCatalogLoad(sourceId, std::move(entries));
-}
-
 int CoreController::pluginCount() const
 {
     return m_pluginHost ? m_pluginHost->count() : 0;
@@ -153,7 +146,7 @@ bool CoreController::finishPluginArachInstall(const QString& path, bool official
     if (m_quitRequested || m_prepareShutdownDone)
         return false;
     // The plugin can still be serving DLC metadata after the package is ready.
-    if (hasInFlightCatalogAddonEnrich()) {
+    if (m_catalogFacade->hasInFlightCatalogAddonEnrich()) {
         QTimer::singleShot(50, this, [this, path, official]() {
             finishPluginArachInstall(path, official);
         });
@@ -226,7 +219,7 @@ bool CoreController::uninstallPlugin(const QString& pluginId)
         }
         // Only this plugin's workers matter: another plugin's owned download can run for hours,
         // and PluginHost refuses the removal if this plugin's own work is still going.
-        if (hasInFlightCatalogAddonEnrich())
+        if (m_catalogFacade->hasInFlightCatalogAddonEnrich())
             return;
         const bool busy = m_pluginHost->hasInFlightPluginWorkers(pluginId)
                           || (m_catalogController && m_catalogController->hasDrainingPluginCatalogLoads());
@@ -296,7 +289,7 @@ void CoreController::runOfficialPluginAutoUpdate()
         || (m_catalogController
             && (m_catalogController->catalogLoading()
                 || m_catalogController->hasInFlightPluginCatalogLoads()))
-        || hasInFlightCatalogAddonEnrich()
+        || m_catalogFacade->hasInFlightCatalogAddonEnrich()
         || (m_pluginHost && m_pluginHost->hasInFlightPluginWorkers())) {
         QTimer::singleShot(1500, this, &CoreController::runOfficialPluginAutoUpdate);
         return;
@@ -433,7 +426,7 @@ void CoreController::finishPluginRescan()
 {
     if (m_quitRequested || m_prepareShutdownDone)
         return;
-    if (hasInFlightCatalogAddonEnrich()) {
+    if (m_catalogFacade->hasInFlightCatalogAddonEnrich()) {
         QTimer::singleShot(50, this, &CoreController::finishPluginRescan);
         return;
     }

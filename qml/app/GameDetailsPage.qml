@@ -32,7 +32,7 @@ Item {
 
     readonly property var info: {
         const _rev = root.detailsRevision
-        return gameId.length ? Core.entryDetails(gameId) : ({})
+        return gameId.length ? CatalogFacade.entryDetails(gameId) : ({})
     }
 
     readonly property bool gameFound: {
@@ -43,7 +43,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onEntryMetadataChanged(entryId) {
             if (entryId === root.gameId) {
                 root.mediaLoading = false
@@ -53,7 +53,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         // The poster is a local file; it arrives after the page opens when the card was never
         // scrolled into view.
         function onCatalogCoverChanged(entryId) {
@@ -261,8 +261,8 @@ Item {
         if (gameId.length > 0) {
             if (!root.hasCachedMedia)
                 root.mediaLoading = true
-            Core.enrichCatalogEntry(gameId)
-            Core.requestCatalogCover(gameId)
+            CatalogFacade.enrichCatalogEntry(gameId)
+            CatalogFacade.requestCatalogCover(gameId)
         }
     }
 
@@ -345,7 +345,7 @@ Item {
         }
         const ids = selectedAddonIds || []
         const installId = root.resolveInstallEntryId()
-        const details = Core.entryDetails(installId)
+        const details = CatalogFacade.entryDetails(installId)
         const title = (details.title || root.info.title || "")
         const sourceId = root.pendingInstallSourceId || ""
         if (InstallFacade.needsInstallLocationChoice())
@@ -358,11 +358,11 @@ Item {
 
     function continueAfterSourceChosen() {
         const installId = root.resolveInstallEntryId()
-        const details = Core.entryDetails(installId)
+        const details = CatalogFacade.entryDetails(installId)
         const title = details.title || root.info.title || ""
 
         function proceedWithAddons() {
-            const refreshed = Core.entryDetails(installId)
+            const refreshed = CatalogFacade.entryDetails(installId)
             const addons = Core.catalog.addonsFor(installId)
             const addonCount = refreshed.addonCount ?? (addons ? addons.length : 0)
             if (addonCount > 0) {
@@ -372,11 +372,11 @@ Item {
             root.afterAddonsSelected([])
         }
 
-        if (!Core.ensureCatalogAddons) {
+        if (!CatalogFacade.ensureCatalogAddons) {
             proceedWithAddons()
             return
         }
-        const ready = Core.ensureCatalogAddons(installId)
+        const ready = CatalogFacade.ensureCatalogAddons(installId)
         if (ready) {
             proceedWithAddons()
             return

@@ -17,8 +17,8 @@ Item {
     /** Rail width forwarded so screenshot peeks don't render over the nav rail. */
     property real peekLeftEdge: 0
     readonly property bool noSources: Core.sources.enabledCount === 0
-    readonly property bool noSourceSelected: Array.from(Core.activeCatalogSourceIds)
-                                               .every(id => Core.hiddenCatalogSourceIds.includes(id))
+    readonly property bool noSourceSelected: Array.from(CatalogFacade.activeCatalogSourceIds)
+                                               .every(id => CatalogFacade.hiddenCatalogSourceIds.includes(id))
     readonly property bool catalogEmpty: root.noSourceSelected || Core.catalog.count === 0
     readonly property bool listViewMode: catalogPrefs.viewMode === 1
 
@@ -103,35 +103,35 @@ Item {
             return
         catalogPrefs.sortMode = mode
         root.resetScrollOnResults = true
-        Core.applyCatalogPresentation(mode, Core.catalogTypeFilter, Core.catalogSizeFilter,
-                                      Core.catalogRecencyFilter, Core.catalogHasAddonsFilter,
-                                      Core.catalogGenreFilter, Core.catalogPlayModeFilter)
+        CatalogFacade.applyCatalogPresentation(mode, CatalogFacade.catalogTypeFilter, CatalogFacade.catalogSizeFilter,
+                                      CatalogFacade.catalogRecencyFilter, CatalogFacade.catalogHasAddonsFilter,
+                                      CatalogFacade.catalogGenreFilter, CatalogFacade.catalogPlayModeFilter)
         resetScroll()
     }
 
     function persistCatalogFilters() {
         if (root.restoringFilters)
             return
-        catalogPrefs.typeFilter = Core.catalogTypeFilter
-        catalogPrefs.sizeFilter = Core.catalogSizeFilter
-        catalogPrefs.recencyFilter = Core.catalogRecencyFilter
-        catalogPrefs.hasAddonsFilter = Core.catalogHasAddonsFilter
-        catalogPrefs.genreFilter = Core.catalogGenreFilter
-        catalogPrefs.playModeFilter = Core.catalogPlayModeFilter
+        catalogPrefs.typeFilter = CatalogFacade.catalogTypeFilter
+        catalogPrefs.sizeFilter = CatalogFacade.catalogSizeFilter
+        catalogPrefs.recencyFilter = CatalogFacade.catalogRecencyFilter
+        catalogPrefs.hasAddonsFilter = CatalogFacade.catalogHasAddonsFilter
+        catalogPrefs.genreFilter = CatalogFacade.catalogGenreFilter
+        catalogPrefs.playModeFilter = CatalogFacade.catalogPlayModeFilter
     }
 
     function restoreCatalogFilters() {
         root.restoringFilters = true
-        Core.applyCatalogPresentation(catalogPrefs.sortMode, catalogPrefs.typeFilter, catalogPrefs.sizeFilter,
+        CatalogFacade.applyCatalogPresentation(catalogPrefs.sortMode, catalogPrefs.typeFilter, catalogPrefs.sizeFilter,
                                       catalogPrefs.recencyFilter, catalogPrefs.hasAddonsFilter,
                                       catalogPrefs.genreFilter, catalogPrefs.playModeFilter)
-        catalogPrefs.genreFilter = Core.catalogGenreFilter
+        catalogPrefs.genreFilter = CatalogFacade.catalogGenreFilter
         root.restoringFilters = false
     }
 
     function ensureValidSource() {
         // Drops disabled chips and auto-selects the first enabled source if none left.
-        Core.pruneDisabledCatalogSources()
+        CatalogFacade.pruneDisabledCatalogSources()
     }
 
     function resetScroll() { catalogContent.resetScroll() }
@@ -205,7 +205,7 @@ Item {
     }
 
     function applyCatalogSearch(query) {
-        if (!Core.activeCatalogSourceIds.length)
+        if (!CatalogFacade.activeCatalogSourceIds.length)
             return
         // Discover tab: searching belongs in the full Catalog tab.
         if (!root.browseOnly && query.length > 0) {
@@ -219,10 +219,10 @@ Item {
             root.browseAllMode = true
         } else if (query.length > 0) {
             root.browseAllMode = true
-        } else if (Core.catalogActiveFilterCount === 0) {
+        } else if (CatalogFacade.catalogActiveFilterCount === 0) {
             root.browseAllMode = false
         }
-        Core.applyCatalogSearch(query)
+        CatalogFacade.applyCatalogSearch(query)
         root.resetScrollOnResults = true
         catalogContent.resetScroll()
     }
@@ -230,11 +230,11 @@ Item {
     function showBrowseAll(query) {
         root.browseAllMode = true
         const q = query || ""
-        if (!q && Core.catalogActiveFilterCount > 0)
-            Core.clearCatalogFilters()
+        if (!q && CatalogFacade.catalogActiveFilterCount > 0)
+            CatalogFacade.clearCatalogFilters()
         root.searchQuery = q
         catalogContent.searchText = q
-        Core.applyCatalogSearch(q)
+        CatalogFacade.applyCatalogSearch(q)
         root.resetScrollOnResults = true
         catalogContent.resetScroll()
     }
@@ -245,16 +245,16 @@ Item {
             root.browseAllMode = true
         } else if (Core.catalog.sortMode !== catalogPrefs.sortMode)
             root.applySortMode(catalogPrefs.sortMode)
-        Core.prefetchCatalogCounts()
-        if (Core.activeCatalogSourceIds.length === 0)
+        CatalogFacade.prefetchCatalogCounts()
+        if (CatalogFacade.activeCatalogSourceIds.length === 0)
             root.ensureValidSource()
-        if (Core.catalogDiscovery && !root.browseOnly)
-            Core.catalogDiscovery.refresh()
+        if (CatalogFacade.catalogDiscovery && !root.browseOnly)
+            CatalogFacade.catalogDiscovery.refresh()
         Qt.callLater(function () { root.catalogModelReady = true })
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onActiveCatalogSourceIdsChanged() {
             catalogContent.resetScroll()
         }

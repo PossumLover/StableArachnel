@@ -49,7 +49,7 @@ Item {
         const libCover = String(lib.coverUrl || "")
         if (libCover.startsWith("file:"))
             return libCover
-        const info = Core.entryDetails(id)
+        const info = CatalogFacade.entryDetails(id)
         const live = String(info.coverUrl || "")
         if (live.startsWith("file:"))
             return live
@@ -62,7 +62,7 @@ Item {
         const id = root.detailsEntryId
         if (!id.length || root.displayCoverUrl.length)
             return
-        Core.requestCatalogCover(id)
+        CatalogFacade.requestCatalogCover(id)
     }
 
     function bumpCover() {
@@ -90,7 +90,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onEntryMetadataChanged(entryId) {
             if (entryId === root.detailsEntryId)
                 root.bumpCover()
@@ -412,7 +412,7 @@ Item {
                     }
                     onLoadFailed: {
                         if (root.displayCoverUrl.startsWith("file:") && root.detailsEntryId.length)
-                            { const coverId = root.detailsEntryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
+                            { const coverId = root.detailsEntryId; Qt.callLater(() => CatalogFacade.invalidateCatalogCover(coverId)) }
                     }
                 }
             }

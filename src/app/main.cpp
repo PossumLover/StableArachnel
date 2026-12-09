@@ -33,6 +33,7 @@
 #include "core/facade/core_controller.h"
 #include "core/facade/library_facade.h"
 #include "core/facade/install_facade.h"
+#include "core/facade/catalog_facade.h"
 #include "core/install/cli_install.h"
 #include "core/launch/cli_launch.h"
 #include "core/util/process_memory.h"
@@ -353,7 +354,7 @@ int main(int argc, char* argv[])
     {
         // Catalog download / snapshot read runs on worker threads while the QML engine below loads.
         if (!crashDialogMode)
-            arachnel::core::CoreController::instance().startCatalogLoadEarly();
+            arachnel::core::CoreController::instance().catalogFacade()->startCatalogLoadEarly();
         QQmlApplicationEngine engine;
         configureQmlEngine(engine);
         wireEngineLogging(engine, app);

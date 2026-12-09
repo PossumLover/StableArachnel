@@ -49,7 +49,7 @@ void CoreController::suggestGameToFriend(const QString& friendId, const QString&
 {
     if (!m_socialController)
         return;
-    const QVariantMap info = entryDetails(entryId);
+    const QVariantMap info = m_catalogFacade->entryDetails(entryId);
     m_socialController->suggestGame(friendId, entryId, info.value(QStringLiteral("title")).toString(),
                                     info.value(QStringLiteral("coverUrl")).toString());
 }
@@ -58,7 +58,7 @@ void CoreController::suggestGameToFriends(const QStringList& friendIds, const QS
 {
     if (!m_socialController || friendIds.isEmpty() || entryId.trimmed().isEmpty())
         return;
-    const QVariantMap info = entryDetails(entryId);
+    const QVariantMap info = m_catalogFacade->entryDetails(entryId);
     const QString title = info.value(QStringLiteral("title")).toString();
     const QString cover = info.value(QStringLiteral("coverUrl")).toString();
     m_socialController->suggestGameBatch(friendIds, entryId, title, cover);

@@ -1,5 +1,4 @@
 #include "core_controller_impl.h"
-#include "content_rating_store.h"
 
 #include "file_utils.h"
 #include "install_heuristics.h"
@@ -339,7 +338,7 @@ void CoreController::repairLibraryTitles()
     for (const LibraryGame& game : m_libraryStore.games()) {
         if (!digitsOnly.match(game.title.trimmed()).hasMatch())
             continue;
-        const CatalogEntry* entry = findCatalogEntry(game.id);
+        const CatalogEntry* entry = m_catalogFacade->findCatalogEntry(game.id);
         if (!entry || entry->title.trimmed().isEmpty() || entry->title == game.title)
             continue;
         LibraryGame fixed = game;
@@ -355,12 +354,7 @@ void CoreController::onCatalogReady()
 {
     repairLibraryTitles();
     const int updates = recalculateLibraryUpdates(false);
-    if (m_catalogDiscovery)
-        m_catalogDiscovery->onCatalogCacheRebuilt();
-    if (m_contentRatings) {
-        QReadLocker locker(&m_catalogCacheLock);
-        m_contentRatings->requestMissing(m_catalogCache);
-    }
+    m_catalogFacade->refreshDiscovery();
 
     // Recalc on every catalog ready (source switch), but notify / auto-install only once per session.
     if (m_startupLibraryUpdatesHandled)

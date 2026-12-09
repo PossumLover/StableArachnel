@@ -15,7 +15,7 @@ Rectangle {
     property bool refining: false
     signal dismissed()
     function pickGenre(key) {
-        Core.catalogGenreFilter = key
+        CatalogFacade.catalogGenreFilter = key
         if (compact)
             dismissed()
     }
@@ -125,7 +125,7 @@ Rectangle {
         LauncherSearchField {
             id: genreSearch
             objectName: "genreSearch"
-            visible: !root.refining && Core.availableCatalogGenres.length > 0
+            visible: !root.refining && CatalogFacade.availableCatalogGenres.length > 0
             Layout.fillWidth: true
             placeholderText: qsTr("Find a genre")
         }
@@ -145,24 +145,24 @@ Rectangle {
                 const query = genreSearch.text.trim().toLocaleLowerCase()
                 if (!query)
                     return [""].concat(root.navigation.withSelection(root.expanded ? root.navigation.ranked : root.navigation.primary))
-                return root.navigation.ranked.filter(key => Core.catalogGenreLabel(key).toLocaleLowerCase().includes(query))
+                return root.navigation.ranked.filter(key => CatalogFacade.catalogGenreLabel(key).toLocaleLowerCase().includes(query))
             }
             delegate: MD.Button {
                 id: genreButton
                 required property string modelData
                 readonly property string countLabel: {
-                    const count = Core.catalogGenreCounts[modelData] ?? 0
-                    if (root.navigation.total < 0 || (!count && (Core.catalogPartial || Core.catalogLoading)))
+                    const count = CatalogFacade.catalogGenreCounts[modelData] ?? 0
+                    if (root.navigation.total < 0 || (!count && (CatalogFacade.catalogPartial || CatalogFacade.catalogLoading)))
                         return ""
                     return count.toLocaleString(Qt.locale(), "f", 0)
                 }
                 Accessible.name: text + " " + countLabel
                 Accessible.checkable: true
-                Accessible.checked: Core.catalogGenreFilter === modelData
+                Accessible.checked: CatalogFacade.catalogGenreFilter === modelData
                 width: genres.width - MD.Token.spacing.small
-                text: modelData ? Core.catalogGenreLabel(modelData) : qsTr("All games")
+                text: modelData ? CatalogFacade.catalogGenreLabel(modelData) : qsTr("All games")
                 icon.name: modelData ? root.genreIcon(modelData) : MD.Token.icon.apps
-                mdState.type: Core.catalogGenreFilter === modelData ? MD.Enum.BtFilledTonal : MD.Enum.BtText
+                mdState.type: CatalogFacade.catalogGenreFilter === modelData ? MD.Enum.BtFilledTonal : MD.Enum.BtText
                 // Keep the icon and label aligned down the entire list.
                 contentItem: RowLayout {
                     spacing: MD.Token.spacing.medium
@@ -219,39 +219,39 @@ Rectangle {
                     SectionLabel { text: qsTr("Sources") }
                     CatalogSourceChips {
                         Layout.fillWidth: true
-                        hiddenIds: Core.hiddenCatalogSourceIds
-                        onSourceToggled: sourceId => Core.setCatalogSourceHidden(sourceId, !hiddenIds.includes(sourceId))
+                        hiddenIds: CatalogFacade.hiddenCatalogSourceIds
+                        onSourceToggled: sourceId => CatalogFacade.setCatalogSourceHidden(sourceId, !hiddenIds.includes(sourceId))
                     }
                 }
                 Options {
                     heading: qsTr("Players")
                     labels: root.page.playModeFilterLabels
-                    value: Core.catalogPlayModeFilter
-                    onPicked: value => Core.catalogPlayModeFilter = value
+                    value: CatalogFacade.catalogPlayModeFilter
+                    onPicked: value => CatalogFacade.catalogPlayModeFilter = value
                 }
                 Options {
                     heading: qsTr("Download size")
                     labels: root.page.sizeFilterLabels
-                    value: Core.catalogSizeFilter
-                    onPicked: value => Core.catalogSizeFilter = value
+                    value: CatalogFacade.catalogSizeFilter
+                    onPicked: value => CatalogFacade.catalogSizeFilter = value
                 }
                 Options {
                     heading: qsTr("Added")
                     labels: root.page.recencyFilterLabels
-                    value: Core.catalogRecencyFilter
-                    onPicked: value => Core.catalogRecencyFilter = value
+                    value: CatalogFacade.catalogRecencyFilter
+                    onPicked: value => CatalogFacade.catalogRecencyFilter = value
                 }
                 Options {
                     heading: qsTr("Package type")
                     labels: root.page.typeFilterLabels
-                    value: Core.catalogTypeFilter
-                    onPicked: value => Core.catalogTypeFilter = value
+                    value: CatalogFacade.catalogTypeFilter
+                    onPicked: value => CatalogFacade.catalogTypeFilter = value
                 }
                 MD.FilterChip {
                     text: qsTr("Has add-ons")
                     checkable: false
-                    checked: Core.catalogHasAddonsFilter
-                    onClicked: Core.catalogHasAddonsFilter = !Core.catalogHasAddonsFilter
+                    checked: CatalogFacade.catalogHasAddonsFilter
+                    onClicked: CatalogFacade.catalogHasAddonsFilter = !CatalogFacade.catalogHasAddonsFilter
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -268,9 +268,9 @@ Rectangle {
                 }
                 MD.Button {
                     text: qsTr("Clear all filters")
-                    enabled: Core.catalogActiveFilterCount > 0
+                    enabled: CatalogFacade.catalogActiveFilterCount > 0
                     mdState.type: MD.Enum.BtText
-                    onClicked: Core.clearCatalogFilters()
+                    onClicked: CatalogFacade.clearCatalogFilters()
                 }
             }
         }

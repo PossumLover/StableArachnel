@@ -11,24 +11,15 @@
     void wireLaunchServices();
     void wireAppAndPluginUpdates();
     void wireProtonServices();
-    void wireSourceLoaders();
     void wireDownloadResults();
-    void onCatalogMetadataReady(const QString& entryId, const GameMetadata& metadata);
 
     QString sourceWebsiteFor(const QString&) const;
-    void applyMetadataToEntry(CatalogEntry&, const GameMetadata&) const;
     void syncSourcesFromPlugins();
     void persistSourcesToSettings();
-    void applyPluginCatalog(const QString&, QVector<CatalogEntry>);
     void onCatalogReady();
     void runAutoInstallUpdates();
     void repairLibraryTitles();
     void syncProtonCatalog();
-    void applyCatalogFilter(const QString&);
-    void rebuildCatalogIdIndex();
-    void rebuildAvailableCatalogGenres();
-    void scheduleCatalogRefilter();
-    void warmActiveCatalogCovers();
 
     void migratePollutedEntryIds();
     void pruneAddonLibraryEntries();
@@ -36,13 +27,7 @@
     bool isRemoteUploadDateNewer(const QString&, const QString&) const;
     bool gameHasUpdate(const LibraryGame&, const CatalogEntry&) const;
     int recalculateLibraryUpdates(bool);
-    const CatalogEntry* findCatalogEntry(const QString&) const;
-    const CatalogComponent* findCatalogAddon(const CatalogEntry&, const QString&) const;
-    void syncEntryToCatalogModel(const QString&);
-    void syncCatalogInstallKind(const QString&, InstallKind);
     void syncInstallKindProbeSuspension();
-    void applyCachedMetadata(CatalogEntry&) const;
-    void fetchCatalogAddons(const QString& sourceId, const QString& resolved);
     void scheduleOfficialPluginAutoUpdate();
     void runOfficialPluginAutoUpdate();
     void finishOfficialPluginAutoUpdate();
@@ -51,6 +36,8 @@
     void finishPluginRescan();
     bool finishClearApplicationData();
 
+    void createCatalogFacade();
+    CatalogFacade* m_catalogFacade = nullptr;
     void createInstallFacade(InstallSessionService* installSession);
     InstallFacade* m_installFacade = nullptr;
     void createLibraryFacade();
@@ -64,11 +51,8 @@
     SettingsStore m_settings;
     LibraryStore m_libraryStore;
     JobStore m_jobStore;
-    CatalogFeedLoader* m_catalogValidateLoader = nullptr;
-    HydraLibraryDirectory* m_hydraLibrary = nullptr;
     GameMetadataService* m_metadataService = nullptr;
     CoverImageCache* m_coverCache = nullptr;
-    TrailerCache* m_trailerCache = nullptr;
     CatalogCoverCoordinator* m_catalogCovers = nullptr;
     CatalogController* m_catalogController = nullptr;
     TorrentSession* m_torrentSession = nullptr;
@@ -93,9 +77,6 @@
     QVector<CatalogEntry> m_catalogCache;
     QReadWriteLock m_catalogCacheLock;
     QHash<QString, int> m_catalogIdToCacheIndex;
-    CatalogFilterService* m_catalogFilters = nullptr;
-    CatalogDiscoveryService* m_catalogDiscovery = nullptr;
-    ContentRatingStore* m_contentRatings = nullptr;
     QString m_userNotice;
     int m_userNoticeSerial = 0;
     QString m_pendingDeepLinkGameId;
@@ -104,12 +85,6 @@
     bool m_prepareShutdownDone = false;
     bool m_quitRequested = false;
     bool m_startupLibraryUpdatesHandled = false;
-    QSet<QString> m_catalogAddonEnrichInFlight;
-    /** Games whose DLC lookup finished since the catalog last reloaded. */
-    QSet<QString> m_catalogAddonsLookedUp;
-    QList<QFuture<void>> m_catalogAddonEnrichFutures;
-    bool m_catalogAddonEnrichCallbackActive = false;
     bool m_pluginCallsBlocked = false;
 
-    bool hasInFlightCatalogAddonEnrich() const;
     void reportIncompatiblePlugins();

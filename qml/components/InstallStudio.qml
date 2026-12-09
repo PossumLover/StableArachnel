@@ -34,7 +34,7 @@ Item {
 
     readonly property real baseBytes: {
         const o = offers[offerIndex]
-        const label = o && o.sizeLabel ? o.sizeLabel : (Core.entryDetails(installId).sizeLabel || "")
+        const label = o && o.sizeLabel ? o.sizeLabel : (CatalogFacade.entryDetails(installId).sizeLabel || "")
         return parseBytes(label)
     }
     readonly property real dlcBytes: {
@@ -120,7 +120,7 @@ Item {
         addons = []
         ticked = ({})
         addonsLoading = true
-        const ready = Core.ensureCatalogAddons ? Core.ensureCatalogAddons(installId) : true
+        const ready = CatalogFacade.ensureCatalogAddons ? CatalogFacade.ensureCatalogAddons(installId) : true
         if (ready)
             fillAddons()
         else
@@ -190,7 +190,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogAddonsReady(id) {
             if (root.open && root.addonsLoading && id === root.installId)
                 root.fillAddons()

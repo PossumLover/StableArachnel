@@ -1,3 +1,4 @@
+#include "catalog_facade.h"
 #include "library_facade.h"
 
 #include "job_store.h"
@@ -321,7 +322,7 @@ QVariantMap LibraryFacade::gameRuntimeContainerInfo(const QString& gameId) const
         request.protonId = game->protonId;
     }
     if (request.steamAppId.isEmpty()) {
-        if (const CatalogEntry* entry = m_hooks.findCatalogEntry(gameId))
+        if (const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(gameId))
             request.steamAppId = entry->steamAppId;
     }
     return m_runtimeDependencyService->containerInfoForGame(request);
@@ -404,7 +405,7 @@ void LibraryFacade::setGameProtonId(const QString& entryId, const QString& proto
         return;
     }
 
-    const CatalogEntry* catalogEntry = m_hooks.findCatalogEntry(entryId);
+    const CatalogEntry* catalogEntry = m_services.catalogFacade.findCatalogEntry(entryId);
     if (!catalogEntry)
         return;
 

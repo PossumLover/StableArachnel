@@ -12,6 +12,7 @@ class CoreFlowTests;
 
 namespace arachnel::core {
 
+class CatalogFacade;
 class SettingsStore;
 class LibraryStore;
 class JobStore;
@@ -59,14 +60,9 @@ public:
         ProtonManager* protonManager;
         HttpDownloadSession* httpSession;
         TorrentSession* torrentSession;
+        CatalogFacade& catalogFacade;
     };
-    struct Hooks {
-        std::function<const CatalogEntry*(const QString&)> findCatalogEntry;
-        std::function<const CatalogComponent*(const CatalogEntry&, const QString&)> findCatalogAddon;
-        std::function<bool(const QString&)> ensureCatalogAddons;
-        std::function<QMetaObject::Connection(QObject*, std::function<void(const QString&)>)> onCatalogAddonsReady;
-    };
-    InstallFacade(Services services, Hooks hooks, QObject* parent);
+    InstallFacade(Services services, QObject* parent);
     void shutdownDownloads();
     void onDownloadCompleted(const QString& jobId, const QString& entryId, const QString& sourceId,
                              const QString& artifactPath, JobKind kind, const QString& libraryId);
@@ -191,7 +187,6 @@ private:
                                     const QString& installMode, bool isUpdate);
 
     Services m_services;
-    Hooks m_hooks;
     TorBoxCacheService* m_torboxCache = nullptr;
     /** Verify jobs started on a game whose Online Fix the user had turned off. */
     QSet<QString> m_verifyKeepsOnlineFixOff;

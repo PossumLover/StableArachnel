@@ -78,12 +78,12 @@ void InstallFacade::completeOwnedDownload(CatalogEntry& entry, const JobEntry& j
 
 void InstallFacade::completeAddonDownload(const QString& parentEntryId, const QString& entryId)
 {
-    const CatalogEntry* parent = m_hooks.findCatalogEntry(parentEntryId);
+    const CatalogEntry* parent = m_services.catalogFacade.findCatalogEntry(parentEntryId);
     if (!parent) {
         emit noticeRequested(QCoreApplication::translate("Core", "Game not found for add-on"));
         return;
     }
-    if (!m_hooks.findCatalogAddon(*parent, entryId)) {
+    if (!m_services.catalogFacade.findCatalogAddon(*parent, entryId)) {
         emit noticeRequested(QCoreApplication::translate("Core", "Add-on not found in catalog"));
         return;
     }

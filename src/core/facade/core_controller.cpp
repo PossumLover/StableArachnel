@@ -9,7 +9,6 @@
 #include "catalog_cover_coordinator.h"
 #include "catalog_filter_service.h"
 #include "catalog_discovery_service.h"
-#include "content_rating_store.h"
 #include "catalog_parser.h"
 #include "cover_image_cache.h"
 #include "file_utils.h"
@@ -139,39 +138,6 @@ CoreController& CoreController::instance()
     return controller;
 }
 
-bool CoreController::catalogLoading() const
-{
-    return m_catalogController && m_catalogController->catalogLoading();
-}
-
-void CoreController::startCatalogLoadEarly()
-{
-    if (!m_catalogController)
-        return;
-    pruneDisabledCatalogSources();
-    m_catalogController->ensureActiveSourceCatalogs();
-}
-
-bool CoreController::catalogPartial() const
-{
-    return m_catalogController && m_catalogController->catalogPartial();
-}
-
-QString CoreController::catalogStatus() const
-{
-    return m_catalogController ? m_catalogController->catalogStatus() : QString();
-}
-
-QString CoreController::activeCatalogSourceId() const
-{
-    return m_catalogController ? m_catalogController->activeCatalogSourceId() : QString();
-}
-
-QStringList CoreController::activeCatalogSourceIds() const
-{
-    return m_catalogController ? m_catalogController->activeCatalogSourceIds() : QStringList();
-}
-
 bool CoreController::gamingMode() const
 {
     static const bool value = detectSteamGamingMode();
@@ -187,6 +153,7 @@ CoreController::CoreController(QObject* parent)
     : QObject(parent)
 {
     if (g_crashReporterMode) {
+        createCatalogFacade();
         createLibraryFacade();
         createInstallFacade(nullptr);
         return;
@@ -220,14 +187,10 @@ CoreController::CoreController(QObject* parent)
     m_installAnalyzer = new InstallAnalyzer(m_pluginHost);
     m_installKindProbe = new InstallKindProbeService(m_installAnalyzer, this);
     syncInstallKindProbeSuspension();
-    connect(m_installKindProbe, &InstallKindProbeService::installKindResolved, this,
-            [this](const QString& entryId, InstallKind kind) {
-                syncCatalogInstallKind(entryId, kind);
-            });
     initializeServices();
     connect(m_pluginHost, &PluginHost::pluginsChanged, this, [this]() {
         syncSourcesFromPlugins();
-        pruneDisabledCatalogSources();
+        m_catalogFacade->pruneDisabledCatalogSources();
         // Don't rematch ~100k rows into a live GridView on every plugin list tweak.
         if (m_catalogController)
             m_catalogController->ensureActiveSourceCatalogs();
@@ -244,39 +207,7 @@ CoreController::CoreController(QObject* parent)
             &CoreController::persistSourcesToSettings);
     m_libraryFacade->syncLibraryFromStore();
 
-    m_catalog.bindSource(&m_catalogCache);
-    if (!m_contentRatings)
-        m_contentRatings = new ContentRatingStore(this);
-    if (!m_catalogFilters) {
-        m_catalogFilters = new CatalogFilterService(&m_catalog, this);
-        m_catalogFilters->setCache(&m_catalogCache);
-        m_catalogFilters->setCacheLock(&m_catalogCacheLock);
-        connect(m_catalogFilters, &CatalogFilterService::filtersChanged, this,
-                &CoreController::catalogFiltersChanged);
-        connect(m_catalogFilters, &CatalogFilterService::availableGenresChanged, this,
-                &CoreController::availableCatalogGenresChanged);
-        m_catalogFilters->setContentRatings(m_contentRatings);
-        m_catalogFilters->setHideAdult(m_settings.hideAdultGames());
-    }
-    if (!m_catalogDiscovery) {
-        m_catalogDiscovery = new CatalogDiscoveryService(this);
-        m_catalogDiscovery->setCache(&m_catalogCache);
-        m_catalogDiscovery->setIdIndex(&m_catalogIdToCacheIndex);
-        m_catalogDiscovery->setContentRatings(m_contentRatings);
-        m_catalogDiscovery->setHideAdult(m_settings.hideAdultGames());
-    }
-    connect(&m_settings, &SettingsStore::hideAdultGamesChanged, this, [this]() {
-        m_catalogFilters->setHideAdult(m_settings.hideAdultGames());
-        m_catalogDiscovery->setHideAdult(m_settings.hideAdultGames());
-    });
-    // Ratings arrive in the background (first run: a few minutes for the whole
-    // catalog); re-flag rows and re-apply the current view as they do.
-    connect(m_contentRatings, &ContentRatingStore::ratingsChanged, this, [this]() {
-        // Flag rows on the filter worker, not here: a rebuild walks the whole catalog.
-        m_catalogFilters->invalidateTable();
-        m_catalogFilters->scheduleRefilter();
-        m_catalogDiscovery->onCatalogCacheRebuilt();
-    });
+    m_catalogFacade->initializePresentation();
     if (m_socialController)
         m_socialController->initialize();
 

@@ -38,7 +38,7 @@ Flickable {
     function reload() {
         root.loading = true
         root.loadError = ""
-        Core.fetchHydraLibrarySources()
+        CatalogFacade.fetchHydraLibrarySources()
     }
 
     function setAddError(url, message) {
@@ -56,7 +56,7 @@ Flickable {
         root.setAddError(source.url, "")
         root.addingUrl = source.url
         root.validateRequestId = "library-" + Date.now()
-        Core.validateHydraCatalogUrl(root.validateRequestId, source.url)
+        CatalogFacade.validateHydraCatalogUrl(root.validateRequestId, source.url)
     }
 
     function sourceDetails(source) {
@@ -69,7 +69,7 @@ Flickable {
     Component.onCompleted: reload()
 
     Connections {
-        target: Core
+        target: CatalogFacade
 
         function onHydraLibrarySourcesLoaded(sources) {
             root.loading = false
@@ -99,7 +99,7 @@ Flickable {
                 root.setAddError(url, qsTr("Could not add catalog."))
                 return
             }
-            Core.prefetchCatalogCounts()
+            CatalogFacade.prefetchCatalogCounts()
         }
     }
 

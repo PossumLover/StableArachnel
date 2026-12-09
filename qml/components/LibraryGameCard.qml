@@ -56,7 +56,7 @@ Item {
         // Games found on disk have no cover yet: ask the catalog for one (it is saved into the
         // library once it lands).
         if (!root.coverUrl.startsWith("file:"))
-            Core.requestCatalogCover(root.gameId)
+            CatalogFacade.requestCatalogCover(root.gameId)
     }
     onGameIdChanged: {
         refreshJob()

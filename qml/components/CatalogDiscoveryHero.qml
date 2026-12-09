@@ -26,7 +26,7 @@ Item {
         heroLocalUrl = ""
         if (!featuredEntryId.length)
             return
-        const cached = Core.catalogHeroCoverUrl(featuredEntryId)
+        const cached = CatalogFacade.catalogHeroCoverUrl(featuredEntryId)
         if (cached && cached.length) {
             heroLocalUrl = cached
             return
@@ -34,8 +34,8 @@ Item {
         // Prefer card cover while hero banner downloads.
         if (featured && (featured.coverUrl || "").startsWith("file:"))
             heroLocalUrl = featured.coverUrl
-        Core.requestCatalogHeroCover(featuredEntryId)
-        Core.requestCatalogCover(featuredEntryId)
+        CatalogFacade.requestCatalogHeroCover(featuredEntryId)
+        CatalogFacade.requestCatalogCover(featuredEntryId)
     }
 
     onFeaturedEntryIdChanged: {
@@ -51,11 +51,11 @@ Item {
     Component.onCompleted: refreshHeroCover()
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogHeroCoverChanged(entryId) {
             if (entryId !== root.featuredEntryId)
                 return
-            root.heroLocalUrl = Core.catalogHeroCoverUrl(entryId)
+            root.heroLocalUrl = CatalogFacade.catalogHeroCoverUrl(entryId)
         }
         function onEntryMetadataChanged(entryId) {
             if (entryId !== root.featuredEntryId)
@@ -120,7 +120,7 @@ Item {
             hoverScaleEnabled: false
             onLoadFailed: {
                 if ((root.heroLocalUrl || "").startsWith("file:"))
-                    { const coverId = root.featuredEntryId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
+                    { const coverId = root.featuredEntryId; Qt.callLater(() => CatalogFacade.invalidateCatalogCover(coverId)) }
             }
         }
 

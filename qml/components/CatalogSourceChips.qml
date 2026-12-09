@@ -16,7 +16,7 @@ Flow {
     spacing: MD.Token.spacing.small
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onCatalogCountsChanged() {
             root.countsRevision++
         }
@@ -24,7 +24,7 @@ Flow {
 
     function chipLabel(sourceId, sourceName) {
         root.countsRevision
-        const count = Core.catalogEntryCount(sourceId)
+        const count = CatalogFacade.catalogEntryCount(sourceId)
         if (count < 0)
             return sourceName
         return qsTr("%1 · %2").arg(sourceName).arg(count.toLocaleString(Qt.locale(), 'f', 0))

@@ -22,7 +22,7 @@ Item {
                || !(root.coverUrl || "").startsWith("file:")
                || !(root.sourceName || "").trim().length
     }
-    readonly property var liveInfo: needsLiveInfo ? Core.entryDetails(root.gameId) : ({})
+    readonly property var liveInfo: needsLiveInfo ? CatalogFacade.entryDetails(root.gameId) : ({})
 
     readonly property string displayTitle: {
         const t = (root.title || "").trim()
@@ -48,7 +48,7 @@ Item {
     function requestCover() {
         if (!root.gameId.length || !root.visible || !root.enabled)
             return
-        Core.requestCatalogCover(root.gameId)
+        CatalogFacade.requestCatalogCover(root.gameId)
     }
 
     Timer {
@@ -65,7 +65,7 @@ Item {
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onEntryMetadataChanged(entryId) {
             if (entryId === root.gameId)
                 coverTimer.restart()
@@ -91,7 +91,7 @@ Item {
                 onClicked: root.openDetails(root.gameId)
                 onLoadFailed: {
                     if (root.displayCoverUrl.startsWith("file:"))
-                        { const coverId = root.gameId; Qt.callLater(() => Core.invalidateCatalogCover(coverId)) }
+                        { const coverId = root.gameId; Qt.callLater(() => CatalogFacade.invalidateCatalogCover(coverId)) }
                 }
             }
         }

@@ -83,7 +83,7 @@ MD.BottomSheet {
     readonly property real baseBytes: {
         if (!root.entryId.length)
             return 0
-        const details = Core.entryDetails(root.entryId)
+        const details = CatalogFacade.entryDetails(root.entryId)
         return root.parseSizeLabelBytes(details.sizeLabel || "")
     }
 

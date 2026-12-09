@@ -133,11 +133,11 @@ MD.Pane {
             Core.settings.torboxEnabled = true
             Core.settings.torboxApiKey = "test"
             InstallFacade.offerList = [{sourceName: "Torrent", cacheHash: "a"}, {sourceName: "HTTP", directDownload: true}]
-            Core.catalogCountsChanged()
+            CatalogFacade.catalogCountsChanged()
             compare(availability.offers.length, 2)
             verify(availability.visible)
             InstallFacade.offerList = []
-            Core.catalogCountsChanged()
+            CatalogFacade.catalogCountsChanged()
             verify(!availability.visible)
             Core.settings.torboxEnabled = false
             Core.settings.torboxApiKey = ""

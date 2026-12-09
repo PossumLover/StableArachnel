@@ -16,11 +16,11 @@ Item {
     // Fetch the clip while the page is being read: the player then starts from a local file.
     onTrailerUrlChanged: {
         if (root.trailerUrl.length)
-            Core.prefetchTrailer(root.trailerUrl)
+            CatalogFacade.prefetchTrailer(root.trailerUrl)
     }
     Component.onCompleted: {
         if (root.trailerUrl.length)
-            Core.prefetchTrailer(root.trailerUrl)
+            CatalogFacade.prefetchTrailer(root.trailerUrl)
     }
 
     function openScreenshotPreview(index) {
@@ -43,14 +43,14 @@ Item {
     function resolveTrailer() {
         root.trailerFailed = false
         root.trailerProgress = 0
-        const local = Core.trailerSource(root.trailerUrl)
+        const local = CatalogFacade.trailerSource(root.trailerUrl)
         root.trailerLocal = local.startsWith("file:") ? local : ""
         if (!root.trailerLocal.length)
-            Core.prefetchTrailer(root.trailerUrl)
+            CatalogFacade.prefetchTrailer(root.trailerUrl)
     }
 
     Connections {
-        target: Core
+        target: CatalogFacade
         function onTrailerReady(remoteUrl, localUrl) {
             if (remoteUrl === root.trailerUrl)
                 root.trailerLocal = localUrl
