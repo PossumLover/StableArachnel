@@ -22,6 +22,8 @@ jobs:
         run: |
           pip install lizard==1.26.1
           python scripts/ci/complexity_guard.py
+      - name: Check QML uses only declared Core members
+        run: python scripts/ci/qml_core_api_check.py
 
   build-and-test:
     runs-on: ubuntu-24.04
