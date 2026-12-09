@@ -159,7 +159,7 @@ private:
      *  Returns true when the base game should be installed again instead. */
     bool retryInstalledGameAddons(const QString& entryId);
     bool isAddonReadyToInstall(const QString& gameId, const QString& addonId) const;
-    /** Fails a plugin download that cannot restart, with a notice saying why. Returns false. */
+    /** Fails a plugin download that cannot restart. Returns false. */
     bool failOwnedRestart(const QString& jobId, const QString& why);
     /** What a restarted plugin download is given: its folders, Steam id and install mode. */
     InstallContext ownedResumeContext(const JobEntry& job, const CatalogEntry& entry,

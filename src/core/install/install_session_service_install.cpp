@@ -160,11 +160,14 @@ void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
             }
             const QString detail = result.success ? QStringLiteral("Installed") : installFailureDetail(result.error);
             const QString addonJobId = m_jobs->jobForAddon(parent.id, addon.id).value(QStringLiteral("jobId")).toString();
+            // "completed" even on failure: Retry finds the add-on's file through its completed job.
             if (!addonJobId.isEmpty())
                 m_jobOrchestrator->setJobPhase(addonJobId, QStringLiteral("completed"), detail);
             if (!result.success) {
+                // The game itself installed; the add-on's own job carries the failure when it has one.
                 if (!progressJobId.isEmpty() && progressJobId != addonJobId)
-                    m_jobOrchestrator->setJobPhase(progressJobId, QStringLiteral("completed"), detail);
+                    m_jobOrchestrator->setJobPhase(progressJobId, QStringLiteral("completed"),
+                                                   addonJobId.isEmpty() ? detail : QStringLiteral("Installed"));
                 clearSession(parent.id);
                 m_hooks.showNotice(
                     QCoreApplication::translate("Core", "Add-on install failed for %1: %2")

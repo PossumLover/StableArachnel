@@ -2156,14 +2156,14 @@ void CoreFlowTests::artifactInstall()
     const bool success = addonFile != "bad-addon";
     QCOMPARE(installed.contains(addon.id), success);
     QCOMPARE(notices.last(), success ? "Add-on installed: Extra" : "Add-on install failed for Extra: ");
-    // ODD: an add-on failure completes both jobs with an error detail.
+    // A failed add-on shows on its own job; the game's job still says the game installed.
     for (const QString& id : {child.id, base.id}) {
         if (id == child.id && addonFile == "untracked") {
             QCOMPARE(core.m_jobStore.jobById(id)->status, "paused");
             continue;
         }
         QCOMPARE(core.m_jobStore.jobById(id)->status, "completed");
-        QCOMPARE(core.m_jobStore.jobById(id)->detail, success ? "Installed" : "Install failed");
+        QCOMPARE(core.m_jobStore.jobById(id)->detail, success || id == base.id ? "Installed" : "Install failed");
     }
     std::optional<bool> reported;
     service.startPluginAddonInstall(entry, addon, source, files.filePath(addonFile), base.id,
@@ -2172,6 +2172,12 @@ void CoreFlowTests::artifactInstall()
         QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Installing add-on…");
     drain();
     QCOMPARE(reported, std::optional<bool>(success));
+    if (addonFile == "untracked") {
+        // With no job of its own, the add-on's failure shows on the game's job.
+        service.startPluginAddonInstall(entry, addon, source, files.filePath("bad-addon"), base.id);
+        drain();
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Install failed");
+    }
     service.startPluginAddonInstall(entry, addon, "absent", {});
     QCOMPARE(notices.last(), "Plugin not found for absent - install it in Settings → Plugins");
 }
@@ -2226,18 +2232,21 @@ void CoreFlowTests::pluginProgress_data()
     QTest::newRow("cached estimate fills missing total") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
         << 60 << 0ll << 0ll << 0 << "" << ""
         << "downloading" << 60 << 6 * MB << 10 * MB << "6.0 MB / 10.0 MB" << 10 * MB << true;
-    // ODD: below 50% an estimated total is always more than twice the bytes it implies, so it is
-    // dropped from the job (the cache keeps it).
-    QTest::newRow("cached estimate below half dropped") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
+    QTest::newRow("cached estimate kept below half") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
         << 30 << 0ll << 0ll << 0 << "" << ""
-        << "downloading" << 30 << 3145728ll << 0ll << "3.0 MB" << 10 * MB << true;
+        << "downloading" << 30 << 3145728ll << 10 * MB << "3.0 MB / 10.0 MB" << 10 * MB << true;
     QTest::newRow("bytes without total clear estimate") << "downloading" << 0 << 0ll << 10 * MB << -1ll << 0
         << 0 << MB << 0ll << 0 << "" << ""
         << "downloading" << 0 << MB << 0ll << "1.0 MB" << -1ll << true;
-    // ODD: a status-only tick keeps the bar but zeroes the job's byte count.
-    QTest::newRow("status-only tick keeps bar") << "downloading" << 70 << 5 * MB << -1ll << -1ll << 0
+    QTest::newRow("status-only tick keeps bar and bytes") << "downloading" << 70 << 5 * MB << -1ll << -1ll << 0
         << 0 << 0ll << 0ll << 0 << "downloading" << ""
-        << "downloading" << 70 << 0ll << 0ll << "before" << -1ll << false;
+        << "downloading" << 70 << 5 * MB << 8 * MB << "before" << -1ll << false;
+    QTest::newRow("status-only tick picks up cached total") << "downloading" << 70 << 5 * MB << 9 * MB << -1ll << 0
+        << 0 << 0ll << 0ll << 0 << "installing" << "Unpacking"
+        << "installing" << 70 << 5 * MB << 9 * MB << "Unpacking" << 9 * MB << false;
+    QTest::newRow("paused status-only tick shows kept bytes") << "downloading" << 70 << 5 * MB << -1ll << 5 * MB << 0
+        << 0 << 0ll << 0ll << 0 << "paused" << ""
+        << "paused" << 70 << 5 * MB << 8 * MB << "5.0 MB / 8.0 MB" << -1ll << false;
     QTest::newRow("lower real percent trusted") << "downloading" << 99 << 5 * MB << -1ll << -1ll << 0
         << 6 << 6 * MB << 100 * MB << 0 << "" << ""
         << "downloading" << 6 << 6 * MB << 100 * MB << "6.0 MB / 100.0 MB" << 100 * MB << true;
@@ -2277,6 +2286,7 @@ void CoreFlowTests::pluginProgress()
     job.status = status;
     job.progress = progress;
     job.bytesDownloaded = bytes;
+    job.totalBytes = bytes > 0 ? 8 * 1024 * 1024 : 0;
     job.detail = "before";
     core.m_jobStore.upsertJob(job);
     core.m_jobs.setJobs({job});
@@ -2496,10 +2506,7 @@ void CoreFlowTests::restartOwnedDownload()
         .replace("{install}", installPath);
     QCOMPARE(after->status, QString("failed"));
     QCOMPARE(after->detail, expected);
-    QStringList expectedNotices{"Download error: " + expected};
-    if (scenario == "no-plugin")
-        expectedNotices.prepend(expected);
-    QCOMPARE(notices, expectedNotices);
+    QCOMPARE(notices, QStringList{"Download error: " + expected});
 }
 
 void CoreFlowTests::resolveEntryFillsGaps()

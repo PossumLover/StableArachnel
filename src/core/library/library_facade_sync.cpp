@@ -180,7 +180,7 @@ bool InstallFacade::restartPluginOwnedDownload(const QString& jobId)
 
 bool InstallFacade::failOwnedRestart(const QString& jobId, const QString& why)
 {
-    emit noticeRequested(why);
+    // Failing the download already tells the user why ("Download error: ...").
     m_services.jobOrchestrator->failPluginDownload(jobId, why);
     return false;
 }

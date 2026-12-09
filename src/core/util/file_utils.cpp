@@ -239,6 +239,31 @@ bool stageMatchesSource(const fs::path& from, const fs::path& to, const CopiedTi
     return verified == copiedEntries;
 }
 
+// path with its existing part resolved through links, so it compares with a canonical root.
+QString canonicalPathSoFar(const QString& path)
+{
+    QString existing = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    QStringList missing;
+    while (!QFileInfo::exists(existing)) {
+        const QFileInfo info(existing);
+        if (info.absolutePath() == existing)
+            return {};
+        missing.prepend(info.fileName());
+        existing = info.absolutePath();
+    }
+    const QString canonical = QFileInfo(existing).canonicalFilePath();
+    if (canonical.isEmpty() || missing.isEmpty())
+        return canonical;
+    return QDir::cleanPath(canonical + QLatin1Char('/') + missing.join(QLatin1Char('/')));
+}
+
+bool isOutside(const QString& root, const QString& path)
+{
+    const QString rel = QDir(root).relativeFilePath(path);
+    return !root.isEmpty() && !path.isEmpty()
+           && (QDir::isAbsolutePath(rel) || rel == QStringLiteral("..") || rel.startsWith(QStringLiteral("../")));
+}
+
 // Why src cannot move to dst, or empty. On success parentOut is dst's (now existing) parent.
 QString moveRefusal(const QString& src, const QString& dst, QString* parentOut)
 {
@@ -247,13 +272,15 @@ QString moveRefusal(const QString& src, const QString& dst, QString* parentOut)
         || target.exists() || target.isSymLink())
         return QCoreApplication::translate("Core", "Missing source or destination already exists: %1").arg(dst);
     const QString root = source.canonicalFilePath();
+    const QString inside = QCoreApplication::translate("Core", "Destination is inside the source folder");
+    // Checked before creating anything, so a refused move leaves no folders behind.
+    if (!isOutside(root, canonicalPathSoFar(target.absolutePath())))
+        return inside;
     if (!QDir().mkpath(target.absolutePath()))
         return QCoreApplication::translate("Core", "Cannot create destination folder: %1").arg(dst);
     *parentOut = QFileInfo(target.absolutePath()).canonicalFilePath();
-    const QString rel = QDir(root).relativeFilePath(*parentOut);
-    if (root.isEmpty() || parentOut->isEmpty() || (!QDir::isAbsolutePath(rel)
-        && rel != QStringLiteral("..") && !rel.startsWith(QStringLiteral("../"))))
-        return QCoreApplication::translate("Core", "Destination is inside the source folder");
+    if (!isOutside(root, *parentOut))
+        return inside;
     return {};
 }
 } // namespace

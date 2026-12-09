@@ -56,16 +56,21 @@ void JobOrchestrator::reportPluginProgress(const QString& jobId,
     const bool paused = isJobPaused(job.status);
     const auto [downloaded, total] = pluginTransferBytes(jobId, progress);
     job.progress = pluginPercent(progress, downloaded, total, job.progress, job.bytesDownloaded);
-    job.bytesDownloaded = downloaded;
-    job.totalBytes = total;
+    // A status-only tick says nothing about bytes: keep the counts the job already has.
+    const bool hasBytes = downloaded > 0 || progress.percent > 0;
+    if (hasBytes)
+        job.bytesDownloaded = downloaded;
+    if (hasBytes || total > 0)
+        job.totalBytes = total;
     if (total > 0)
         m_pluginEstimatedTotal.insert(jobId, total);
 
     if (paused)
         m_pluginSpeed.remove(jobId);
     const int rate = paused ? 0 : samplePluginRate(jobId, downloaded, progress.downloadRateBps);
-    if (downloaded > 0 || total > 0)
-        job.detail = buildTransferDetail(downloaded, total, rate);
+    const bool knownBytes = job.bytesDownloaded > 0 || job.totalBytes > 0;
+    if (hasBytes ? downloaded > 0 || total > 0 : paused && knownBytes)
+        job.detail = buildTransferDetail(job.bytesDownloaded, job.totalBytes, rate);
     else if (paused)
         job.detail = QStringLiteral("Paused");
     else if (!progress.detail.isEmpty())
@@ -88,12 +93,9 @@ std::pair<qint64, qint64> JobOrchestrator::pluginTransferBytes(const QString& jo
         else
             total = m_pluginEstimatedTotal.value(jobId, total);
     }
+    // A cached total is only used with bytes worked out from it, so it cannot disagree with them.
     if (downloaded <= 0 && total > 0 && progress.percent > 0)
         downloaded = total * progress.percent / 100;
-    // Drop only *estimated* totals that disagree badly with bytes. Never discard
-    // an explicit plugin total (Steam ACF BytesToDownload is trusted).
-    if (progress.totalBytes <= 0 && total > 0 && downloaded > 0 && total > downloaded * 2)
-        total = 0;
     return {downloaded, total};
 }
 

@@ -222,8 +222,9 @@ private slots:
         QVERIFY(!movePathRecursive(src, src + "/nested/game", &error));
         QCOMPARE(error, QString("Destination is inside the source folder"));
         QCOMPARE(contents(src + "/save"), "progress");
-        // ODD: the refused destination's parent folder is still created inside the source.
-        QVERIFY(QFileInfo(src + "/nested").isDir());
+        QVERIFY(!QFileInfo::exists(src + "/nested"));
+        QVERIFY(!movePathRecursive(src, src + "/game2", &error));
+        QCOMPARE(error, QString("Destination is inside the source folder"));
         QVERIFY(!movePathRecursive(temp.filePath("absent"), temp.filePath("moved"), &error));
         QCOMPARE(error, "Missing source or destination already exists: " + temp.filePath("moved"));
         QVERIFY(!movePathRecursive(src, {}, &error));
