@@ -85,6 +85,14 @@ private:
     };
 
     void syncInstallSessionPhase(const QString& entryId, const QString& stepTitle = {});
+    bool advanceAfterGameCommit(const QString& entryId);
+    void installDownloadedAddons(const CatalogEntry& entry, const QString& sourceId, const QString& jobId);
+    void failGameInstall(const CatalogEntry& entry, const QString& jobId, const QString& error);
+    void offerManualInstall(const QString& jobId);
+    static QString installFailureDetail(const QString& error);
+    bool hasPendingAddonDownload(const QString& entryId, const QString& addonId) const;
+    void beginAddonJob(const QString& entryId, const QString& addonId, const QString& progressJobId);
+    void persistInstalledGame(LibraryGame& game);
     void clearSession(const QString& entryId);
     CatalogEntry catalogForCommit(const CatalogEntry& entryHint) const;
     void updateInstallLocation(LibraryGame& game, const QString& installPath) const;

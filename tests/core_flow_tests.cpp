@@ -30,6 +30,7 @@
 #include "wine_error_probe.h"
 #include "trailer_cache.h"
 
+#include <optional>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -107,6 +108,8 @@ private slots:
     void pollRunningGame();
     void downloadCompletion();
     void cancelledInstallDoesNotCommit();
+    void artifactInstall_data();
+    void artifactInstall();
     void ownedCompletionWithoutCatalog_data();
     void ownedCompletionWithoutCatalog();
     void completionUsesJobMarkers_data();
@@ -1988,6 +1991,183 @@ void CoreFlowTests::downloadCompletion()
     QCOMPARE(controller.m_jobStore.jobById(job.id)->detail, QStringLiteral("Installed"));
 }
 
+static void loadInstallPlugin(PluginHost* host, const QTemporaryDir& pluginDir)
+{
+    QVERIFY(pluginDir.isValid());
+    const QString pluginLibrary = QStringLiteral(CORE_FLOW_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id":"boundary-test","name":"Boundary Test","library":"core_flow_test_plugin","apiVersion":4})") > 0);
+    manifest.close();
+    host->scan();
+    QVERIFY2(host->hasPlugin("boundary-test"), qPrintable(host->lastLoadRejectReason()));
+}
+
+void CoreFlowTests::artifactInstall_data()
+{
+    QTest::addColumn<bool>("session");
+    QTest::addColumn<QString>("gameFile");
+    QTest::addColumn<QString>("addonFile");
+    QTest::newRow("standalone success") << false << QString("payload") << QString("addon");
+    QTest::newRow("session waits then succeeds") << true << QString("payload") << QString("addon");
+    QTest::newRow("terminal download without artifact") << true << QString("payload") << QString("missing");
+    QTest::newRow("addon without its own job") << false << QString("payload") << QString("untracked");
+    QTest::newRow("game failure") << true << QString("bad-game") << QString("addon");
+    QTest::newRow("session addon failure") << true << QString("payload") << QString("bad-addon");
+    QTest::newRow("standalone addon failure") << false << QString("payload") << QString("bad-addon");
+}
+
+void CoreFlowTests::artifactInstall()
+{
+    QFETCH(bool, session);
+    QFETCH(QString, gameFile);
+    QFETCH(QString, addonFile);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QString source = "boundary-test";
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("install-test-XXXXXX"));
+    CoreController core;
+    loadInstallPlugin(core.m_pluginHost, pluginDir);
+    core.m_settings.storageLibraries()->setLibraries({{"lib", "Test", files.path(), true}});
+    CatalogComponent addon;
+    addon.id = "extra";
+    addon.title = "Extra";
+    addon.downloadUrl = "https://example.invalid/addon.zip";
+    CatalogEntry entry;
+    entry.id = "artifact-game";
+    entry.title = "Game";
+    entry.version = "2";
+    entry.addons = {addon};
+    JobEntry base;
+    base.id = "base-job";
+    base.entryId = entry.id;
+    base.status = "completed";
+    base.expectedVersion = "1";
+    JobEntry child;
+    child.id = "addon-job";
+    child.entryId = addon.id;
+    child.parentEntryId = entry.id;
+    child.status = addonFile == "missing" ? "cancelled" : "paused";
+    if (addonFile == "untracked")
+        child.parentEntryId = "other-game";
+    core.m_jobStore.upsertJob(base);
+    core.m_jobStore.upsertJob(child);
+    core.m_jobs.setJobs({base, child});
+    core.m_libraryStore.setGames({});
+    const auto drain = [&] {
+        core.m_pluginHost->waitForInFlightPluginWorkers();
+        QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+    };
+    QStringList notices, manual, installed;
+    bool available = !session;
+    InstallSessionService::Hooks hooks;
+    hooks.showNotice = [&](const QString& text, bool visible) { QVERIFY(visible); notices << text; };
+    hooks.findCatalogEntry = [&](const QString&) { return &entry; };
+    hooks.findCatalogAddon = [&](const CatalogEntry&, const QString& id) {
+        return id == addon.id ? &addon : nullptr;
+    };
+    hooks.offerManualInstall = [&](const JobEntry& job) { manual << job.id; };
+    hooks.isAddonInstalled = [&](const QString&, const QString& id) { return installed.contains(id); };
+    hooks.addonArtifactPath = [&](const QString&, const QString&) {
+        return available ? files.filePath(addonFile) : QString();
+    };
+    hooks.markAddonInstalled = [&](const QString&, const QString& id, const QString&) { installed << id; };
+    hooks.sourceNameForId = [&](const QString&) { return source; };
+    hooks.metadataSteamAppIdForTitle = [](const QString&) { return QString("42"); };
+    hooks.findGameExecutable = [](const QString&, const QString&) { return QString(); };
+    hooks.fillProtonInstallFields = [](auto&&...) {};
+    hooks.syncCatalogInstallKind = [](auto&&...) {};
+    hooks.syncLibrary = hooks.recalculateLibraryUpdates = hooks.reconcileJobInstallState = [] {};
+    hooks.gameCommitted = [](const LibraryGame&) {};
+    auto makeService = [&](InstallAnalyzer* analyzer) {
+        return InstallSessionService(&core.m_settings, &core.m_libraryStore, &core.m_jobStore,
+            &core.m_jobs, core.m_jobOrchestrator, core.m_pluginHost, analyzer, core.m_protonManager,
+            nullptr, hooks);
+    };
+    auto unavailable = makeService(nullptr);
+    unavailable.startPluginInstall(entry, source, {}, JobKind::Download);
+    unavailable.startPluginInstall(entry, source, {}, JobKind::Download, {}, base.id);
+    unavailable.startPluginInstall(entry, source, {}, JobKind::Download, {}, "absent");
+    unavailable.startPluginAddonInstall(entry, addon, source, {});
+    QCOMPARE(manual, QStringList{base.id});
+    QCOMPARE(notices, (QStringList{"Can't install Game - install a plugin for this source", "Install the game first"}));
+    auto service = makeService(core.m_installAnalyzer);
+    if (session)
+        service.beginInstallSession(entry.id, base.id, source, {"bundled", addon.id});
+    service.advanceInstallSession(entry.id);
+    QVERIFY(installed.isEmpty());
+    const QString target = core.m_settings.gameDirFor("lib", entry.id);
+    QVERIFY(QDir().mkpath(target));
+    QFile payload(files.filePath(gameFile));
+    QVERIFY(payload.open(QIODevice::WriteOnly));
+    payload.close();
+    const auto start = [&] {
+        service.startPluginInstall(entry, source, payload.fileName(), session ? JobKind::Update : JobKind::Download, {}, base.id);
+    };
+    start();
+    QCOMPARE(core.m_jobStore.jobById(base.id)->detail, session ? "Installing (1/3) - Game" : "Installing…");
+    start();
+    QCOMPARE(notices.last(), "Installation of Game is already in progress");
+    drain();
+    if (gameFile == "bad-game") {
+        QCOMPARE(core.m_jobStore.jobById(base.id)->status, "failed");
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Install failed: broken game");
+        QCOMPARE(notices.last(), "Install failed for Game: broken game");
+        QCOMPARE(manual, (QStringList{base.id, base.id}));
+        QVERIFY(!core.m_libraryStore.gameById(entry.id));
+        return;
+    }
+    const auto* game = core.m_libraryStore.gameById(entry.id);
+    QVERIFY(game);
+    QCOMPARE(game->version, "1");
+    QCOMPARE(game->steamAppId, "42");
+    QVERIFY(hasInstallMarker(target));
+    QCOMPARE(notices.last(), session ? "Update installed: Game" : "Installed: Game");
+    if (addonFile == "missing") {
+        QCOMPARE(installed, QStringList{"bundled"});
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Installed");
+        QCOMPARE(core.m_jobStore.jobById(child.id)->status, "cancelled");
+        return;
+    }
+    if (session) {
+        QCOMPARE(installed, QStringList{"bundled"});
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Installing (3/3) - Extra");
+        available = true;
+        service.advanceInstallSession(entry.id);
+    }
+    if (addonFile == "untracked")
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Installed");
+    else
+        QCOMPARE(core.m_jobStore.jobById(child.id)->detail, "Installing add-on…");
+    service.startPluginAddonInstall(entry, addon, source, {});
+    QCOMPARE(notices.last(), "Add-on installation is already in progress");
+    drain();
+    const bool success = addonFile != "bad-addon";
+    QCOMPARE(installed.contains(addon.id), success);
+    QCOMPARE(notices.last(), success ? "Add-on installed: Extra" : "Add-on install failed for Extra: ");
+    // ODD: an add-on failure completes both jobs with an error detail.
+    for (const QString& id : {child.id, base.id}) {
+        if (id == child.id && addonFile == "untracked") {
+            QCOMPARE(core.m_jobStore.jobById(id)->status, "paused");
+            continue;
+        }
+        QCOMPARE(core.m_jobStore.jobById(id)->status, "completed");
+        QCOMPARE(core.m_jobStore.jobById(id)->detail, success ? "Installed" : "Install failed");
+    }
+    std::optional<bool> reported;
+    service.startPluginAddonInstall(entry, addon, source, files.filePath(addonFile), base.id,
+                                    [&](bool ok) { reported = ok; });
+    if (addonFile == "untracked")
+        QCOMPARE(core.m_jobStore.jobById(base.id)->detail, "Installing add-on…");
+    drain();
+    QCOMPARE(reported, std::optional<bool>(success));
+    service.startPluginAddonInstall(entry, addon, "absent", {});
+    QCOMPARE(notices.last(), "Plugin not found for absent - install it in Settings → Plugins");
+}
+
 void CoreFlowTests::cancelledInstallDoesNotCommit()
 {
     QTemporaryDir files;
@@ -1996,17 +2176,8 @@ void CoreFlowTests::cancelledInstallDoesNotCommit()
     const QString pluginsRoot = PluginHost::writablePluginsDir();
     QVERIFY(QDir().mkpath(pluginsRoot));
     QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("install-test-XXXXXX"));
-    QVERIFY(pluginDir.isValid());
     CoreController controller;
-    const QString pluginLibrary = QStringLiteral(CORE_FLOW_TEST_PLUGIN);
-    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
-    QFile manifest(pluginDir.filePath("plugin.json"));
-    QVERIFY(manifest.open(QIODevice::WriteOnly));
-    QVERIFY(manifest.write(R"({"id":"boundary-test","name":"Boundary Test","library":"core_flow_test_plugin","apiVersion":4})") > 0);
-    manifest.close();
-    controller.m_pluginHost->scan();
-    QVERIFY2(controller.m_pluginHost->hasPlugin(sourceId),
-             qPrintable(controller.m_pluginHost->lastLoadRejectReason()));
+    loadInstallPlugin(controller.m_pluginHost, pluginDir);
 
     JobEntry job;
     job.id = "cancelled-install";

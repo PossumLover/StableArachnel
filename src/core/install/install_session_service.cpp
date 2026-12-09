@@ -11,6 +11,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <algorithm>
 
 namespace arachnel::core {
 
@@ -65,15 +66,12 @@ void InstallSessionService::startPluginInstall(const CatalogEntry& entry, const 
 
     const InstallPlan plan = m_installAnalyzer ? m_installAnalyzer->resolveDownload(ctx) : InstallPlan{};
     if (!plan.installerPlugin) {
-        if (!jobId.isEmpty()) {
-            if (const JobEntry* job = m_jobStore->jobById(jobId))
-                m_hooks.offerManualInstall(*job);
-        } else {
+        if (!jobId.isEmpty())
+            offerManualInstall(jobId);
+        else
             m_hooks.showNotice(
                 QCoreApplication::translate("Core", "Can't install %1 - install a plugin for this source")
-                    .arg(entry.title),
-                true);
-        }
+                    .arg(entry.title), true);
         return;
     }
 
@@ -98,43 +96,14 @@ void InstallSessionService::startPluginInstall(const CatalogEntry& entry, const 
                 return;
             m_installingEntries.remove(entry.id);
             if (!result.success) {
-                const QString detail = result.error.isEmpty()
-                                           ? QStringLiteral("Install failed")
-                                           : QStringLiteral("Install failed: %1").arg(result.error);
-                if (!jobId.isEmpty())
-                    m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("failed"), detail);
-                clearSession(entry.id);
-                m_hooks.showNotice(QCoreApplication::translate("Core", "Install failed for %1: %2")
-                                       .arg(entry.title, result.error),
-                                   true);
-                if (!jobId.isEmpty()) {
-                    if (const JobEntry* job = m_jobStore->jobById(jobId))
-                        m_hooks.offerManualInstall(*job);
-                }
+                failGameInstall(entry, jobId, result.error);
                 return;
             }
 
             commitInstalledCatalogGame(entry, sourceId, savePath, libId, result.installPath,
                                        detectedKind, jobId);
-            if (GameInstallSession* session = m_installSessions.contains(entry.id)
-                                                  ? &m_installSessions[entry.id]
-                                                  : nullptr) {
-                session->gameInstallDone = true;
-                session->installStep = 1;
-                syncInstallSessionPhase(entry.id);
-                advanceInstallSession(entry.id);
-            } else {
-                for (const auto& addon : entry.addons) {
-                    if (!m_hooks.isAddonInstalled(entry.id, addon.id)) {
-                        const QString artifactPath = m_hooks.addonArtifactPath(entry.id, addon.id);
-                        if (!artifactPath.isEmpty())
-                            startPluginAddonInstall(entry, addon, sourceId, artifactPath, jobId);
-                    }
-                }
-                if (!jobId.isEmpty())
-                    m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"),
-                                                   QStringLiteral("Installed"));
-            }
+            if (!advanceAfterGameCommit(entry.id))
+                installDownloadedAddons(entry, sourceId, jobId);
             m_hooks.reconcileJobInstallState();
             m_hooks.showNotice(kind == JobKind::Update
                                    ? QCoreApplication::translate("Core", "Update installed: %1").arg(entry.title)
@@ -149,6 +118,41 @@ void InstallSessionService::beginInstallSession(const QString& entryId, const QS
     m_installSessions.insert(
         entryId, {gameJobId, sourceId, addonIds, 1, 1 + static_cast<int>(addonIds.size()), false});
     m_installSelectedAddons.insert(entryId, addonIds);
+}
+
+QString InstallSessionService::installFailureDetail(const QString& error)
+{
+    return error.isEmpty() ? QStringLiteral("Install failed") : QStringLiteral("Install failed: %1").arg(error);
+}
+
+void InstallSessionService::failGameInstall(const CatalogEntry& entry, const QString& jobId, const QString& error)
+{
+    if (!jobId.isEmpty())
+        m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("failed"), installFailureDetail(error));
+    clearSession(entry.id);
+    m_hooks.showNotice(QCoreApplication::translate("Core", "Install failed for %1: %2").arg(entry.title, error), true);
+    if (!jobId.isEmpty())
+        offerManualInstall(jobId);
+}
+
+void InstallSessionService::offerManualInstall(const QString& jobId)
+{
+    if (const JobEntry* job = m_jobStore->jobById(jobId))
+        m_hooks.offerManualInstall(*job);
+}
+
+void InstallSessionService::installDownloadedAddons(const CatalogEntry& entry, const QString& sourceId,
+                                                    const QString& jobId)
+{
+    for (const auto& addon : entry.addons) {
+        if (m_hooks.isAddonInstalled(entry.id, addon.id))
+            continue;
+        const QString path = m_hooks.addonArtifactPath(entry.id, addon.id);
+        if (!path.isEmpty())
+            startPluginAddonInstall(entry, addon, sourceId, path, jobId);
+    }
+    if (!jobId.isEmpty())
+        m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"), QStringLiteral("Installed"));
 }
 
 void InstallSessionService::syncInstallSessionPhase(const QString& entryId, const QString& stepTitle)
@@ -176,12 +180,8 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
         return;
     // Don't require isEntryPlayable here: job may still be settling, and Steam DLC
     // has no separate artifact - mark selected ids as soon as the game is committed.
-
-    int installedCount = 1;
-    for (const QString& addonId : it->selectedAddonIds) {
-        if (m_hooks.isAddonInstalled(entryId, addonId))
-            ++installedCount;
-    }
+    int installedCount = 1 + std::count_if(it->selectedAddonIds.cbegin(), it->selectedAddonIds.cend(),
+        [&](const QString& id) { return m_hooks.isAddonInstalled(entryId, id); });
     const CatalogEntry* parent = nullptr;
     for (const QString& addonId : it->selectedAddonIds) {
         if (m_hooks.isAddonInstalled(entryId, addonId))
@@ -208,15 +208,7 @@ void InstallSessionService::advanceInstallSession(const QString& entryId)
         }
         const QString artifactPath = m_hooks.addonArtifactPath(entryId, addonId);
         if (artifactPath.isEmpty()) {
-            bool addonJobActive = false;
-            for (const JobEntry& job : m_jobStore->jobs()) {
-                if (job.parentEntryId == entryId && job.entryId == addonId
-                    && !isJobTerminal(job.status)) {
-                    addonJobActive = true;
-                    break;
-                }
-            }
-            if (addonJobActive)
+            if (hasPendingAddonDownload(entryId, addonId))
                 return;
             // Stalled addon (no file, no job): its download failed or was cancelled.
             // Skip it so the parent job can finish, but leave it uninstalled - its
@@ -244,15 +236,28 @@ void InstallSessionService::completePluginDownload(const CatalogEntry& entry, co
 {
     commitInstalledCatalogGame(entry, sourceId, savePath, libraryId, artifactPath, entry.installKind,
                                jobId);
-    if (GameInstallSession* session = m_installSessions.contains(entry.id) ? &m_installSessions[entry.id]
-                                                                             : nullptr) {
-        session->gameInstallDone = true;
-        session->installStep = 1;
-        syncInstallSessionPhase(entry.id);
-        advanceInstallSession(entry.id);
-    } else {
+    if (!advanceAfterGameCommit(entry.id))
         m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("completed"), QStringLiteral("Installed"));
-    }
+}
+
+bool InstallSessionService::advanceAfterGameCommit(const QString& entryId)
+{
+    auto session = m_installSessions.find(entryId);
+    if (session == m_installSessions.end())
+        return false;
+    session->gameInstallDone = true;
+    session->installStep = 1;
+    syncInstallSessionPhase(entryId);
+    advanceInstallSession(entryId);
+    return true;
+}
+
+bool InstallSessionService::hasPendingAddonDownload(const QString& entryId, const QString& addonId) const
+{
+    const auto& jobs = m_jobStore->jobs();
+    return std::any_of(jobs.cbegin(), jobs.cend(), [&](const JobEntry& job) {
+        return job.parentEntryId == entryId && job.entryId == addonId && !isJobTerminal(job.status);
+    });
 }
 
 void InstallSessionService::cancelEntry(const QString& entryId)

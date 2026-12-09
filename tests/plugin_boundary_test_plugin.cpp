@@ -93,12 +93,16 @@ public:
 
     InstallResult installFromDownload(const InstallContext& ctx) const override
     {
+        if (ctx.downloadPath.endsWith(QStringLiteral("/bad-game")))
+            return {false, {}, QStringLiteral("broken game")};
         InstallResult installed = result();
         installed.installPath = ctx.targetPath;
         return installed;
     }
-    InstallResult installAddonFromDownload(const AddonInstallContext&) const override
+    InstallResult installAddonFromDownload(const AddonInstallContext& ctx) const override
     {
+        if (ctx.downloadPath.endsWith(QStringLiteral("/bad-addon")))
+            return {};
         return result();
     }
     InstallAnalysis analyzeDownload(const InstallContext&) const override { return analysis(); }

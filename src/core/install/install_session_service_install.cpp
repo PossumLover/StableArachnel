@@ -136,17 +136,7 @@ void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
     }
 
     m_installingAddons.insert(installKey);
-    const QVariantMap addonJobMap = m_jobs->jobForAddon(parent.id, addon.id);
-    const QString addonJobId = addonJobMap.value(QStringLiteral("jobId")).toString();
-    if (!addonJobId.isEmpty()) {
-        m_jobOrchestrator->setJobPhase(addonJobId, QStringLiteral("installing"),
-                                       QStringLiteral("Installing add-on…"));
-    } else if (!progressJobId.isEmpty() && !m_installSessions.contains(parent.id)) {
-        m_jobOrchestrator->setJobPhase(progressJobId, QStringLiteral("installing"),
-                                       QStringLiteral("Installing add-on…"));
-    }
-    if (m_installSessions.contains(parent.id))
-        syncInstallSessionPhase(parent.id);
+    beginAddonJob(parent.id, addon.id, progressJobId);
 
     AddonInstallContext ctx;
     ctx.parentEntryId = parent.id;
@@ -159,22 +149,20 @@ void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
         parent.id, m_settings->resolvedProtonId(QString(), *m_protonManager),
         &ctx.protonExecutable, &ctx.compatDataPath, &ctx.steamCompatClientPath);
 
-    const QString gameInstallPath = game->installPath;
-    const QString gameLibraryId = game->libraryId;
-
     m_pluginHost->runAddonInstallAsync(
         plugin, ctx,
-        [this, parent, addon, progressJobId, installKey, done, artifactPath, gameInstallPath,
-         gameLibraryId](const InstallResult& result) {
+        [this, parent, addon, progressJobId, installKey, done, artifactPath,
+         gameInstallPath = game->installPath, gameLibraryId = game->libraryId](const InstallResult& result) {
             m_installingAddons.remove(installKey);
+            if (result.success) {
+                m_hooks.markAddonInstalled(parent.id, addon.id, addon.uploadDate);
+                cleanupDownloadArtifact(artifactPath, gameInstallPath, gameLibraryId);
+            }
+            const QString detail = result.success ? QStringLiteral("Installed") : installFailureDetail(result.error);
+            const QString addonJobId = m_jobs->jobForAddon(parent.id, addon.id).value(QStringLiteral("jobId")).toString();
+            if (!addonJobId.isEmpty())
+                m_jobOrchestrator->setJobPhase(addonJobId, QStringLiteral("completed"), detail);
             if (!result.success) {
-                const QString detail = result.error.isEmpty()
-                                           ? QStringLiteral("Install failed")
-                                           : QStringLiteral("Install failed: %1").arg(result.error);
-                const QVariantMap addonJobMap = m_jobs->jobForAddon(parent.id, addon.id);
-                const QString addonJobId = addonJobMap.value(QStringLiteral("jobId")).toString();
-                if (!addonJobId.isEmpty())
-                    m_jobOrchestrator->setJobPhase(addonJobId, QStringLiteral("completed"), detail);
                 if (!progressJobId.isEmpty() && progressJobId != addonJobId)
                     m_jobOrchestrator->setJobPhase(progressJobId, QStringLiteral("completed"), detail);
                 clearSession(parent.id);
@@ -182,24 +170,24 @@ void InstallSessionService::startPluginAddonInstall(const CatalogEntry& parent,
                     QCoreApplication::translate("Core", "Add-on install failed for %1: %2")
                         .arg(addon.title, result.error),
                     true);
-                if (done)
-                    done(false);
-                return;
+            } else {
+                m_hooks.showNotice(QCoreApplication::translate("Core", "Add-on installed: %1").arg(addon.title), true);
             }
-
-            m_hooks.markAddonInstalled(parent.id, addon.id, addon.uploadDate);
-            cleanupDownloadArtifact(artifactPath, gameInstallPath, gameLibraryId);
-            const QVariantMap successJobMap = m_jobs->jobForAddon(parent.id, addon.id);
-            const QString successJobId = successJobMap.value(QStringLiteral("jobId")).toString();
-            if (!successJobId.isEmpty())
-                m_jobOrchestrator->setJobPhase(successJobId, QStringLiteral("completed"),
-                                               QStringLiteral("Installed"));
-            m_hooks.showNotice(QCoreApplication::translate("Core", "Add-on installed: %1")
-                                   .arg(addon.title),
-                               true);
             if (done)
-                done(true);
+                done(result.success);
         });
+}
+
+void InstallSessionService::beginAddonJob(const QString& entryId, const QString& addonId,
+                                          const QString& progressJobId)
+{
+    QString jobId = m_jobs->jobForAddon(entryId, addonId).value(QStringLiteral("jobId")).toString();
+    if (jobId.isEmpty() && !m_installSessions.contains(entryId))
+        jobId = progressJobId;
+    if (!jobId.isEmpty())
+        m_jobOrchestrator->setJobPhase(jobId, QStringLiteral("installing"), QStringLiteral("Installing add-on…"));
+    if (m_installSessions.contains(entryId))
+        syncInstallSessionPhase(entryId);
 }
 
 CatalogEntry InstallSessionService::catalogForCommit(const CatalogEntry& entryHint) const
@@ -393,15 +381,17 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
                       << "uploadDate" << previousUploadDate << "->" << game.uploadDate
                       << "steamAppId" << game.steamAppId;
 
+    persistInstalledGame(game);
+}
+
+void InstallSessionService::persistInstalledGame(LibraryGame& game)
+{
     if (!game.installPath.isEmpty() && QFileInfo::exists(game.installPath))
         writeInstallMarker(game.installPath, game.id, game.sourceId, game.version, game.uploadDate);
 
-    // Drop installer/torrent payload once the game is in the library.
-    cleanupDownloadArtifact(savePath, game.installPath, libId);
-    if (!savePath.isEmpty()
-        && QDir::cleanPath(savePath).compare(QDir::cleanPath(game.installPath),
-                                             Qt::CaseInsensitive)
-            != 0)
+    cleanupDownloadArtifact(game.downloadPath, game.installPath, game.libraryId);
+    if (!game.downloadPath.isEmpty() && QDir::cleanPath(game.downloadPath).compare(
+            QDir::cleanPath(game.installPath), Qt::CaseInsensitive) != 0)
         game.downloadPath.clear();
 
     m_libraryStore->upsertGame(game);
@@ -409,13 +399,11 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
     m_hooks.recalculateLibraryUpdates();
     m_hooks.gameCommitted(game);
 
-    // Apply Steamless to the freshly installed game (SteamStub DRM removal).
-    if (m_steamless && !game.installPath.isEmpty())
+    if (game.installPath.isEmpty())
+        return;
+    if (m_steamless)
         m_steamless->processInstall(game.installPath, game.title);
-
-    // Apply installscript.vdf registry entries for Ubisoft, EA, and Steam titles.
-    if (!game.installPath.isEmpty())
-        applyInstallScriptForGame(game.installPath);
+    applyInstallScriptForGame(game.installPath);
 }
 
 } // namespace arachnel::core
