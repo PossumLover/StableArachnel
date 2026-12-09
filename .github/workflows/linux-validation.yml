@@ -24,6 +24,8 @@ jobs:
           python scripts/ci/complexity_guard.py
       - name: Check QML uses only declared Core members
         run: python scripts/ci/qml_core_api_check.py
+      - name: Check the QML facades do not grow
+        run: python scripts/ci/facade_size_guard.py
 
   build-and-test:
     runs-on: ubuntu-24.04

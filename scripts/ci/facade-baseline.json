@@ -1,0 +1,22 @@
+{
+ "src/core/facade/core_controller.h": {
+  "invokables": 0,
+  "properties": 28
+ },
+ "src/core/facade/core_controller_api.h": {
+  "invokables": 45,
+  "properties": 0
+ },
+ "src/core/facade/catalog_facade.h": {
+  "invokables": 39,
+  "properties": 16
+ },
+ "src/core/facade/install_facade.h": {
+  "invokables": 35,
+  "properties": 0
+ },
+ "src/core/facade/library_facade.h": {
+  "invokables": 41,
+  "properties": 9
+ }
+}
