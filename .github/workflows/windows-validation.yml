@@ -1,0 +1,142 @@
+name: Windows validation
+
+# Builds the app and runs every test suite on Windows (MinGW), as the release workflow does,
+# but on each change: Windows-only bugs (file locks, path rules) show up before a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.11.1"
+  BUILD_TYPE: Release
+  ARACHNEL_FAST_BUILD: "0"
+  ARACHNEL_QT_KIT: mingw_64
+  SCCACHE_GHA_ENABLED: "true"
+  CMAKE_C_COMPILER_LAUNCHER: sccache
+  CMAKE_CXX_COMPILER_LAUNCHER: sccache
+
+jobs:
+  test-windows:
+    name: Windows tests
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Install Qt (MinGW)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_mingw
+          modules: qtshadertools qtmultimedia
+          tools: tools_mingw1310 tools_opensslv3_x64
+          cache: true
+          # aqtinstall 3.3.0 cannot resolve Qt 6.11+ Windows layout yet
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.10
+
+      # Ninja on Windows cannot CreateProcess("sccache") — needs full path to sccache.exe
+      - name: Resolve sccache path for CMake
+        shell: pwsh
+        run: |
+          $path = $env:SCCACHE_PATH
+          if ($path -and (Test-Path -LiteralPath "$path.exe")) { $path = "$path.exe" }
+          elseif (-not ($path -and (Test-Path -LiteralPath $path))) {
+            $cmd = Get-Command sccache -ErrorAction SilentlyContinue
+            if ($cmd) { $path = $cmd.Source }
+          }
+          if (-not $path) { throw "sccache not found" }
+          Write-Host "CMAKE_*_COMPILER_LAUNCHER=$path"
+          "CMAKE_C_COMPILER_LAUNCHER=$path" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CMAKE_CXX_COMPILER_LAUNCHER=$path" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Cache FetchContent (Boost / libtorrent / QmlMaterial)
+        uses: actions/cache@v4
+        with:
+          path: .cache/fetchcontent
+          key: fetchcontent-win-${{ hashFiles('cmake/ArachnelLibtorrent.cmake', 'CMakeLists.txt', 'cmake/patch-qml-material-win.cmake') }}
+          restore-keys: |
+            fetchcontent-win-
+
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress --allow-downgrade
+          if ($LASTEXITCODE -ne 0) { throw "choco install ninja failed" }
+
+      - name: Add MinGW to PATH
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "${env:IQTA_TOOLS}\mingw1310_64\bin",
+            "${env:QT_ROOT_DIR}\..\..\Tools\mingw1310_64\bin",
+            "${env:QT_ROOT_DIR}\..\Tools\mingw1310_64\bin"
+          )
+          $mingwBin = $candidates | Where-Object { Test-Path (Join-Path $_ 'g++.exe') } | Select-Object -First 1
+          if (-not $mingwBin) {
+            Get-ChildItem -Path "${env:RUNNER_WORKSPACE}","${env:QT_ROOT_DIR}" -Recurse -Filter 'g++.exe' -ErrorAction SilentlyContinue |
+              Select-Object -First 5 FullName
+            throw "MinGW g++.exe not found after Qt install"
+          }
+          Write-Host "MinGW: $mingwBin"
+          echo $mingwBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build app
+        shell: pwsh
+        env:
+          ARACHNEL_VERSION: "0.0.0-ci"
+          CMAKE_PREFIX_PATH: ${{ env.QT_ROOT_DIR }}
+          FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.cache/fetchcontent
+        run: |
+          git lfs install
+          # --package: configure + Release build + zip, without running the app or Inno Setup.
+          .\run.ps1 --package
+
+      - name: Run regression and QML interaction tests
+        shell: pwsh
+        run: |
+          cmake --build build-win --target torrent_shutdown_tests --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Shutdown test build failed" }
+          & ./build-win/torrent_shutdown_tests.exe -o shutdown-results.txt,txt
+          $shutdownResult = $LASTEXITCODE
+          Get-Content shutdown-results.txt
+          if ($shutdownResult -ne 0) { throw "Shutdown tests failed" }
+          cmake --build build-win --target core_flow_tests --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Core flow test build failed" }
+          & ./build-win/core_flow_tests.exe -o core-flow-results.txt,txt
+          $coreFlowResult = $LASTEXITCODE
+          Get-Content core-flow-results.txt
+          if ($coreFlowResult -ne 0) { throw "Core flow tests failed" }
+          cmake -S tests -B build-network-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { throw "Test configuration failed" }
+          cmake --build build-network-tests --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
+          ctest --test-dir build-network-tests --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Regression tests failed" }
+          cmake "-DSPROUT_BUILD_DIR=$PWD/build-win" "-DQT_BIN_DIR=$env:QT_ROOT_DIR/bin" -P tests/run-qml-tests.cmake
+          if ($LASTEXITCODE -ne 0) { throw "QML interaction tests failed" }
+
+      - name: sccache stats
+        if: always()
+        shell: pwsh
+        run: sccache --show-stats
+
+      - name: sccache stats
+        if: always()
+        shell: pwsh
+        run: sccache --show-stats
