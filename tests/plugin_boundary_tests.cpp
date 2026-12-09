@@ -17,6 +17,7 @@
 #include "crash_log.h"
 #include "library_store.h"
 #include "plugin_host.h"
+#include "plugin_version.h"
 
 namespace arachnel {
 void logDiagnostic(const QString&) {}
@@ -32,6 +33,38 @@ class PluginBoundaryTests : public QObject
 {
     Q_OBJECT
 private slots:
+    void officialPluginAutoUpdateDecision_data()
+    {
+        QTest::addColumn<QString>("catalog");
+        QTest::addColumn<QString>("local");
+        QTest::addColumn<bool>("loaded");
+        QTest::addColumn<bool>("files");
+        QTest::addColumn<bool>("appChanged");
+        QTest::addColumn<bool>("update");
+        QTest::newRow("not installed") << "1.0" << "" << false << false << true << false;
+        QTest::newRow("same version") << "1.0" << "1.0" << true << true << false << false;
+        QTest::newRow("newer in catalog") << "1.1" << "1.0" << true << true << false << true;
+        QTest::newRow("newer locally") << "1.0" << "1.1" << true << true << false << false;
+        QTest::newRow("app changed, same version") << "1.0" << "1.0" << true << true << true << true;
+        QTest::newRow("app changed, newer locally") << "1.0" << "1.1" << true << true << true << false;
+        QTest::newRow("files that never loaded") << "1.0" << "1.0" << false << true << false << true;
+        QTest::newRow("never loaded, dev build newer") << "0.4.9" << "0.4.9.1" << false << true << false << false;
+        QTest::newRow("loaded without files on disk") << "1.1" << "1.0" << true << false << false << true;
+        QTest::newRow("catalog has no version") << "" << "1.0" << true << true << false << false;
+        QTest::newRow("no version, app changed") << "" << "1.0" << true << true << true << true;
+        QTest::newRow("local has no version") << "1.0" << "" << true << true << false << true;
+        QTest::newRow("same version written differently") << "1.0.0" << "1.0" << true << true << false << false;
+    }
+    void officialPluginAutoUpdateDecision()
+    {
+        QFETCH(QString, catalog);
+        QFETCH(QString, local);
+        QFETCH(bool, loaded);
+        QFETCH(bool, files);
+        QFETCH(bool, appChanged);
+        QFETCH(bool, update);
+        QCOMPARE(officialPluginNeedsUpdate(catalog, local, loaded, files, appChanged), update);
+    }
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);

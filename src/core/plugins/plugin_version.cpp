@@ -74,4 +74,22 @@ int comparePluginVersions(const QString& left, const QString& right)
     return compareAppVersions(left, right);
 }
 
+bool officialPluginNeedsUpdate(const QString& catalogVersion, const QString& localVersion,
+                               bool loaded, bool filesOnDisk, bool forceAfterAppChange)
+{
+    if (!loaded && !filesOnDisk)
+        return false;
+    // Never replace a newer local/dev plugin with an older catalog build
+    // (e.g. keep steamidra 0.4.9.1 over store 0.4.9 after an Arachnel "dev" restart).
+    if (!catalogVersion.isEmpty() && !localVersion.isEmpty()
+        && comparePluginVersions(catalogVersion, localVersion) < 0) {
+        return false;
+    }
+    const bool unloaded = filesOnDisk && !loaded;
+    if (forceAfterAppChange || unloaded)
+        return true;
+    return !catalogVersion.isEmpty() && catalogVersion != localVersion
+        && comparePluginVersions(catalogVersion, localVersion) > 0;
+}
+
 } // namespace arachnel::core

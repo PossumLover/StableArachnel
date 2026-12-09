@@ -92,49 +92,73 @@ void AchievementService::refresh(const QString& gameId, const QString& appId, co
         state.fetchedAt = 0;
         state.generation = ++m_generation;
     }
+    const QStringList newUnlocks = scanLocalUnlocks(gameId, locations, notifyUnlocks);
+    for (const auto& name : newUnlocks)
+        emit unlocked(gameId, name, displayName(state, name));
+    if (state.loading || (!force && metadataIsFresh(state, lang))) {
+        emit changed(gameId);
+        return;
+    }
+    fetchMetadata(gameId, lang);
+}
+
+QStringList AchievementService::scanLocalUnlocks(const QString& gameId, const AchievementLocations& locations,
+                                                 bool notifyUnlocks)
+{
+    auto& state = m_states[gameId];
     bool unlocksChanged = false;
     QStringList newUnlocks;
     state.localFileFound = false;
-    state.checkedPaths = achievementFileCandidates(appId, locations);
+    state.checkedPaths = achievementFileCandidates(state.appId, locations);
     for (const auto& path : std::as_const(state.checkedPaths)) {
         bool valid = false;
         const auto unlocks = readAchievementUnlocks(path, &valid);
         state.localFileFound |= valid;
         for (auto it = unlocks.begin(); it != unlocks.end(); ++it) {
             const QString name = it.key().toUpper();
-            if (!state.unlocks.contains(name) || (state.unlocks.value(name) == 0 && it.value() > 0)) {
-                if (!state.unlocks.contains(name) && state.scanned && notifyUnlocks)
-                    newUnlocks.append(name);
-                state.unlocks.insert(name, it.value());
-                unlocksChanged = true;
-            }
+            const bool known = state.unlocks.contains(name);
+            // A save that now knows when an unlock happened fills in a missing date.
+            if (known && !(state.unlocks.value(name) == 0 && it.value() > 0))
+                continue;
+            // The first scan of a game only learns what was already unlocked: no notifications.
+            if (!known && state.scanned && notifyUnlocks)
+                newUnlocks.append(name);
+            state.unlocks.insert(name, it.value());
+            unlocksChanged = true;
         }
     }
     state.scanned = true;
     if (unlocksChanged)
         save(gameId);
-    for (const auto& name : newUnlocks) {
-        QString title = name;
-        for (const auto& value : state.metadata) {
-            const auto object = value.toObject();
-            if (object.value(QStringLiteral("name")).toString().toUpper() == name) {
-                title = object.value(QStringLiteral("displayName")).toString(name);
-                break;
-            }
-        }
-        emit unlocked(gameId, name, title);
+    return newUnlocks;
+}
+
+QString AchievementService::displayName(const State& state, const QString& name)
+{
+    for (const auto& value : state.metadata) {
+        const auto object = value.toObject();
+        if (object.value(QStringLiteral("name")).toString().toUpper() == name)
+            return object.value(QStringLiteral("displayName")).toString(name);
     }
+    return name;
+}
+
+// Metadata in this language fetched within a day, or a failed fetch still backing off.
+bool AchievementService::metadataIsFresh(const State& state, const QString& lang)
+{
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (state.loading || (!force && state.language == lang
-        && (now < state.retryAt || (state.fetchedAt > 0 && now - state.fetchedAt < 24 * 60 * 60 * 1000)))) {
-        emit changed(gameId);
-        return;
-    }
+    return state.language == lang
+        && (now < state.retryAt || (state.fetchedAt > 0 && now - state.fetchedAt < 24 * 60 * 60 * 1000));
+}
+
+void AchievementService::fetchMetadata(const QString& gameId, const QString& lang)
+{
+    auto& state = m_states[gameId];
     state.loading = true;
     state.language = lang;
     state.refreshFailed = false;
     const quint64 generation = state.generation = ++m_generation;
-    QUrl url(QStringLiteral("https://hydra-api-us-east-1.losbroxas.org/games/steam/%1/achievements").arg(appId));
+    QUrl url(QStringLiteral("https://hydra-api-us-east-1.losbroxas.org/games/steam/%1/achievements").arg(state.appId));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("language"), lang);
     url.setQuery(query);

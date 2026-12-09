@@ -38,6 +38,11 @@ private:
     QString cachePath(const QString& gameId) const;
     void save(const QString& gameId);
     void load(const QString& gameId);
+    // Reads the game's local save files into its unlocks; returns newly seen unlocks to announce.
+    QStringList scanLocalUnlocks(const QString& gameId, const AchievementLocations& locations, bool notifyUnlocks);
+    static QString displayName(const State& state, const QString& name);
+    static bool metadataIsFresh(const State& state, const QString& lang);
+    void fetchMetadata(const QString& gameId, const QString& lang);
     QNetworkAccessManager* m_network;
     QString m_cacheDirectory;
     QHash<QString, State> m_states;

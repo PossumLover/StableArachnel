@@ -312,27 +312,11 @@ void CoreController::runOfficialPluginAutoUpdate()
         if (id.isEmpty())
             continue;
 
-        const bool onDisk = m_pluginHost->hasPlugin(id) || m_pluginHost->hasPluginFilesOnDisk(id);
-        if (!onDisk)
-            continue;
-
-        const QString catalogVersion = row.value(QStringLiteral("version")).toString().trimmed();
-        const QString localVersion = m_pluginHost->pluginVersionOnDisk(id);
-        const bool unloaded = m_pluginHost->hasPluginFilesOnDisk(id) && !m_pluginHost->hasPlugin(id);
-
-        bool needsUpdate = forceAfterAppChange || unloaded;
-        if (!needsUpdate && !catalogVersion.isEmpty() && catalogVersion != localVersion) {
-            needsUpdate = comparePluginVersions(catalogVersion, localVersion) > 0;
-        }
-        // Never replace a newer local/dev plugin with an older catalog build
-        // (e.g. keep steamidra 0.4.9.1 over store 0.4.9 after an Arachnel "dev" restart).
-        if (needsUpdate && !catalogVersion.isEmpty() && !localVersion.isEmpty()
-            && comparePluginVersions(catalogVersion, localVersion) < 0) {
-            needsUpdate = false;
-        }
-
-        if (needsUpdate)
+        if (officialPluginNeedsUpdate(row.value(QStringLiteral("version")).toString().trimmed(),
+                                      m_pluginHost->pluginVersionOnDisk(id), m_pluginHost->hasPlugin(id),
+                                      m_pluginHost->hasPluginFilesOnDisk(id), forceAfterAppChange)) {
             toInstall.append(id);
+        }
     }
 
     if (toInstall.isEmpty()) {

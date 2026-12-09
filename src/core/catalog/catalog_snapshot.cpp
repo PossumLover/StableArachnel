@@ -1,5 +1,7 @@
 #include "catalog_snapshot.h"
 
+#include <algorithm>
+
 #include "catalog_disk_cache.h"
 
 #include <QCoreApplication>
@@ -255,6 +257,89 @@ struct BlockSpan
     QByteArray encoded; // filled by the encode pass
 };
 
+// One block of a mapped snapshot: where its entries go and where its bytes are.
+struct SnapshotBlock
+{
+    qsizetype first = 0;
+    quint32 count = 0;
+    const uchar* data = nullptr;
+    quint64 bytes = 0;
+    bool ok = false;
+};
+
+// A length-prefixed byte string of at most 256 bytes (build id, payload key).
+QByteArray readShortBytes(Reader& r)
+{
+    const quint32 len = r.get<quint32>();
+    if (!r.ok || len > 256 || static_cast<size_t>(r.end - r.p) < len) {
+        r.ok = false;
+        return {};
+    }
+    const QByteArray bytes(reinterpret_cast<const char*>(r.p), static_cast<qsizetype>(len));
+    r.p += len;
+    return bytes;
+}
+
+// Reads the header and block table. Returns the entry count, or 0 when the file was not
+// written by this build for this payload, or does not add up.
+quint32 readHeader(Reader& r, const QByteArray& payloadKey, QVector<SnapshotBlock>* blocks)
+{
+    if (r.get<quint32>() != kMagic || r.get<quint32>() != kFormatVersion
+        || r.get<quint64>() != static_cast<quint64>(sizeof(CatalogEntry))) {
+        return 0;
+    }
+    const QByteArray build = readShortBytes(r);
+    const QByteArray key = readShortBytes(r);
+    const quint32 count = r.get<quint32>();
+    const quint32 blockCount = r.get<quint32>();
+    if (!r.ok || build != buildIdentity() || key != payloadKey || count == 0
+        || count > 5000000u || blockCount == 0 || blockCount > 256) {
+        return 0;
+    }
+    blocks->resize(static_cast<qsizetype>(blockCount));
+    quint64 declaredEntries = 0;
+    for (SnapshotBlock& b : *blocks) {
+        b.count = r.get<quint32>();
+        b.bytes = r.get<quint64>();
+        b.first = static_cast<qsizetype>(declaredEntries);
+        declaredEntries += b.count;
+    }
+    return r.ok && declaredEntries == count ? count : 0;
+}
+
+// Points each block at its bytes. False unless they all fit and the end marker follows.
+bool locateBlocks(const Reader& r, QVector<SnapshotBlock>& blocks)
+{
+    const uchar* cursor = r.p;
+    for (SnapshotBlock& b : blocks) {
+        if (static_cast<quint64>(r.end - cursor) < b.bytes)
+            return false;
+        b.data = cursor;
+        cursor += b.bytes;
+    }
+    if (static_cast<size_t>(r.end - cursor) < sizeof(quint32))
+        return false;
+    quint32 marker = 0;
+    memcpy(&marker, cursor, sizeof(marker));
+    return marker == kEndMarker;
+}
+
+// Decodes every block in parallel into dst. False if any block is malformed.
+bool decodeBlocks(QVector<SnapshotBlock>& blocks, CatalogEntry* dst)
+{
+    QtConcurrent::blockingMap(blocks, [dst](SnapshotBlock& b) {
+        Reader br;
+        br.p = b.data;
+        br.end = b.data + b.bytes;
+        b.ok = true;
+        for (quint32 i = 0; i < b.count && b.ok; ++i)
+            b.ok = readEntry(br, dst[b.first + i]);
+        // A block must be consumed exactly: leftover bytes mean a layout mismatch.
+        b.ok = b.ok && br.p == br.end;
+    });
+    return std::all_of(blocks.cbegin(), blocks.cend(), [](const SnapshotBlock& b) { return b.ok; });
+}
+
 } // namespace
 
 bool save(const QString& sourceId, const QByteArray& payloadKey,
@@ -334,57 +419,9 @@ bool load(const QString& sourceId, const QByteArray& payloadKey, QVector<Catalog
     Reader r;
     r.p = mapped;
     r.end = mapped + size;
-    if (r.get<quint32>() != kMagic || r.get<quint32>() != kFormatVersion
-        || r.get<quint64>() != static_cast<quint64>(sizeof(CatalogEntry))) {
-        return false;
-    }
-    const quint32 buildLen = r.get<quint32>();
-    if (!r.ok || buildLen > 256 || static_cast<size_t>(r.end - r.p) < buildLen)
-        return false;
-    const QByteArray build(reinterpret_cast<const char*>(r.p), static_cast<qsizetype>(buildLen));
-    r.p += buildLen;
-    const quint32 keyLen = r.get<quint32>();
-    if (!r.ok || keyLen > 256 || static_cast<size_t>(r.end - r.p) < keyLen)
-        return false;
-    const QByteArray key(reinterpret_cast<const char*>(r.p), static_cast<qsizetype>(keyLen));
-    r.p += keyLen;
-    const quint32 count = r.get<quint32>();
-    const quint32 blockCount = r.get<quint32>();
-    if (!r.ok || build != buildIdentity() || key != payloadKey || count == 0
-        || count > 5000000u || blockCount == 0 || blockCount > 256) {
-        return false;
-    }
-
-    struct Block
-    {
-        qsizetype first = 0;
-        quint32 count = 0;
-        const uchar* data = nullptr;
-        quint64 bytes = 0;
-        bool ok = false;
-    };
-    QVector<Block> blocks(static_cast<qsizetype>(blockCount));
-    quint64 declaredEntries = 0;
-    for (Block& b : blocks) {
-        b.count = r.get<quint32>();
-        b.bytes = r.get<quint64>();
-        b.first = static_cast<qsizetype>(declaredEntries);
-        declaredEntries += b.count;
-    }
-    if (!r.ok || declaredEntries != count)
-        return false;
-    const uchar* cursor = r.p;
-    for (Block& b : blocks) {
-        if (static_cast<quint64>(r.end - cursor) < b.bytes)
-            return false;
-        b.data = cursor;
-        cursor += b.bytes;
-    }
-    if (static_cast<size_t>(r.end - cursor) < sizeof(quint32))
-        return false;
-    quint32 marker = 0;
-    memcpy(&marker, cursor, sizeof(marker));
-    if (marker != kEndMarker)
+    QVector<SnapshotBlock> blocks;
+    const quint32 count = readHeader(r, payloadKey, &blocks);
+    if (count == 0 || !locateBlocks(r, blocks))
         return false;
 
     QVector<CatalogEntry> entries;
@@ -392,22 +429,8 @@ bool load(const QString& sourceId, const QByteArray& payloadKey, QVector<Catalog
     // the rows (64 MB of structs for a 35 MB catalog) for as long as the catalog lives.
     entries.reserve(static_cast<qsizetype>(count));
     entries.resize(static_cast<qsizetype>(count));
-    CatalogEntry* dst = entries.data();
-    QtConcurrent::blockingMap(blocks, [dst](Block& b) {
-        Reader br;
-        br.p = b.data;
-        br.end = b.data + b.bytes;
-        b.ok = true;
-        for (quint32 i = 0; i < b.count && b.ok; ++i)
-            b.ok = readEntry(br, dst[b.first + i]);
-        // A block must be consumed exactly: leftover bytes mean a layout mismatch.
-        b.ok = b.ok && br.p == br.end;
-    });
-    for (const Block& b : std::as_const(blocks)) {
-        if (!b.ok)
-            return false;
-    }
-
+    if (!decodeBlocks(blocks, entries.data()))
+        return false;
     *out = std::move(entries);
     return true;
 }

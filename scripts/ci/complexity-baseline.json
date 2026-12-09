@@ -1,11 +1,8 @@
 {
  "src/app/main.cpp::main( int argc , char * argv [ ])": 31,
  "src/core/catalog/catalog_cover_coordinator.cpp::arachnel::core::CatalogCoverCoordinator::requestCatalogCover( const QString & entryId , CoverFetchPriority priority)": 28,
- "src/core/catalog/catalog_snapshot.cpp::arachnel::core::CatalogSnapshot::load( const QString & sourceId , const QByteArray & payloadKey , QVector<CatalogEntry> * out)": 35,
  "src/core/catalog/game_metadata_service.cpp::arachnel::core::GameMetadataService::queueFetch( const QString & entryId , const QString & title , MetadataFetchMode mode , const QString & languageCode , const QString & knownSteamAppId)": 37,
  "src/core/jobs/job_model.cpp::arachnel::core::JobModel::data( const QModelIndex & index , int role) const": 27,
- "src/core/library/achievement_service.cpp::arachnel::core::AchievementService::refresh( const QString & gameId , const QString & appId , const QString & language , const AchievementLocations & locations , bool force , bool notifyUnlocks)": 28,
- "src/core/plugins/plugin_facade.cpp::arachnel::core::CoreController::runOfficialPluginAutoUpdate()": 32,
  "src/core/runtime/runtime_dependency_service_install.cpp::arachnel::core::RuntimeDependencyService::installDepotIntoContainer( const RuntimeDepotRef & depot , const RuntimeEnsureRequest & request , const std :: function<void(const QString&)> & onStatus , QString * errorOut) const": 34,
  "src/core/torrent/torrent_session_poll.cpp::TorrentSession::pollAlerts()": 36
 }

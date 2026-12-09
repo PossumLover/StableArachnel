@@ -75,6 +75,15 @@ target_include_directories(catalog_search_tests PRIVATE ${core}/catalog ${core}/
 target_link_libraries(catalog_search_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
 add_test(NAME catalog_search_tests COMMAND catalog_search_tests)
 
+add_executable(catalog_snapshot_tests catalog_snapshot_tests.cpp
+    ${core}/catalog/catalog_snapshot.cpp ${core}/catalog/catalog_disk_cache.cpp ${core}/catalog/catalog_types.cpp
+    ${core}/catalog/catalog_genre_normalize.cpp
+    ${core}/install/install_kind.cpp)
+target_include_directories(catalog_snapshot_tests PRIVATE ${core}/catalog ${core}/install
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_link_libraries(catalog_snapshot_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME catalog_snapshot_tests COMMAND catalog_snapshot_tests)
+
 add_executable(parser_tests parser_tests.cpp
     ${core}/platform/steam_shortcuts_vdf.cpp ${core}/runtime/installscript_vdf.cpp
     ${core}/library/achievement_files.cpp)

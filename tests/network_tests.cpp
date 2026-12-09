@@ -829,6 +829,49 @@ private slots:
         QCOMPARE(notifications.count(), 0);
         QVERIFY(network.requests.isEmpty());
     }
+    void achievementRefreshRules()
+    {
+        QTemporaryDir dir;
+        FakeNetwork network;
+        // Russian replies finish at once, English ones 20 ms later, so a stale English reply can
+        // arrive after the Russian one that replaced it.
+        network.handler = [](const QNetworkRequest& req, const QByteArray&) {
+            const bool ru = req.url().query().contains(QStringLiteral("language=ru"));
+            const QByteArray body = "[{\"name\":\"A\",\"displayName\":\"" + QByteArray(ru ? "Russian" : "English") + "\"}]";
+            Response response{body};
+            response.chunks = ru ? 1 : 0;
+            return response;
+        };
+        AchievementLocations locations;
+        locations.installPath = dir.path();
+        auto writeSave = [&](qint64 earnedTime) {
+            QFile file(dir.path() + QStringLiteral("/achievements.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("{\"A\":{\"earned\":true,\"earned_time\":" + QByteArray::number(earnedTime) + "}}");
+        };
+        AchievementService service(nullptr, &network, dir.path() + QStringLiteral("/cache"));
+        const auto first = [&]() { return service.info(QStringLiteral("g")).value(QStringLiteral("rows")).toList().first().toMap(); };
+        writeSave(0);
+        service.refresh(QStringLiteral("g"), QStringLiteral("7"), QStringLiteral("en"), locations);
+        QTRY_VERIFY(!service.info(QStringLiteral("g")).value(QStringLiteral("loading")).toBool());
+        QCOMPARE(first().value(QStringLiteral("unlockedAt")).toLongLong(), 0);
+        // A later save that knows the unlock time fills it in.
+        writeSave(1700000000);
+        service.refresh(QStringLiteral("g"), QStringLiteral("7"), QStringLiteral("en"), locations);
+        QCOMPARE(first().value(QStringLiteral("unlockedAt")).toLongLong(), 1700000000000LL);
+        QCOMPARE(network.requests.size(), 1); // metadata is fresh for a day
+        service.refresh(QStringLiteral("g"), QStringLiteral("7"), QStringLiteral("en"), locations, true);
+        QCOMPARE(network.requests.size(), 2); // force always fetches
+        QTRY_VERIFY(!service.info(QStringLiteral("g")).value(QStringLiteral("loading")).toBool());
+        // Switching language fetches again even though English is fresh, and an English reply
+        // still in flight must not overwrite the Russian names.
+        service.refresh(QStringLiteral("g"), QStringLiteral("7"), QStringLiteral("en"), locations, true);
+        service.refresh(QStringLiteral("g"), QStringLiteral("7"), QStringLiteral("ru"), locations);
+        QCOMPARE(network.requests.size(), 4);
+        QTRY_VERIFY(!service.info(QStringLiteral("g")).value(QStringLiteral("loading")).toBool());
+        QTest::qWait(60);
+        QCOMPARE(first().value(QStringLiteral("title")).toString(), QStringLiteral("Russian"));
+    }
     void achievementMetadataCachingAndFailures()
     {
         QTemporaryDir dir;
