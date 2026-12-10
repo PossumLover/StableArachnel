@@ -34,6 +34,7 @@
 #include <QUrlQuery>
 #include <QWaitCondition>
 
+#include <algorithm>
 #include <memory>
 
 #if defined(Q_OS_WIN)

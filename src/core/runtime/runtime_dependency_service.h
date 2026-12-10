@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include <functional>
 
+class CoreFlowTests;
 class QNetworkAccessManager;
 
 namespace arachnel::core {
@@ -32,6 +33,7 @@ public:
     QVariantMap containerInfoForGame(const RuntimeEnsureRequest& request) const;
 
 private:
+    friend class ::CoreFlowTests;
     mutable QNetworkAccessManager* m_network = nullptr;
 
     QNetworkAccessManager* network() const;

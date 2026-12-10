@@ -56,6 +56,8 @@ class CoreFlowTests : public QObject
 {
     Q_OBJECT
 
+    struct RuntimeFixture; // core_flow_tests_runtime.cpp
+
 private slots:
     void detectVrGameMetadata();
     void detectVrGameFiles_data();
@@ -86,6 +88,19 @@ private slots:
     void resolveProtonLaunch();
 #ifdef Q_OS_WIN
     void steamShimBypassesWrapper();
+#endif
+#ifdef Q_OS_LINUX
+    void runtimeDepotInstall_data();
+    void runtimeDepotInstall();
+    void runtimeDepotFailure();
+    void runtimeDownloadThatIsNotAnInstaller();
+    void runtimeVcDetection_data();
+    void runtimeVcDetection();
+    void runtimeSteamInstaller();
+    void runtimeOldSteamVcFallsBackToDownload();
+    void runtimeEnsureForLaunch();
+    void runtimeOptionalInstallerRunsOnce();
+    void runtimeInstallCancelled();
 #endif
     void refuseDifferentGameWhileRunning();
     void launchLogTextBeforeLaunch();

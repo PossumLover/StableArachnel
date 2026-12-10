@@ -162,17 +162,15 @@ bool prefixHasRunKey(const QString& prefixDir, const QString& hasRunKey)
 
     // Steam HasRunKey looks like:
     // HKEY_LOCAL_MACHINE\\Software\\Valve\\Steam\\Apps\\228980\\DirectX
-    // Wine dumps as [Software\\Valve\\Steam\\Apps\\228980\\DirectX] in system.reg
+    // Wine dumps as [Software\\Valve\\Steam\\Apps\\228980\\DirectX] in system.reg, with both
+    // backslashes in the file. The parsed key has single ones.
     QString needle = hasRunKey;
     needle.replace(QStringLiteral("HKEY_LOCAL_MACHINE\\"), QString(), Qt::CaseInsensitive);
     needle.replace(QStringLiteral("HKEY_CURRENT_USER\\"), QString(), Qt::CaseInsensitive);
     needle.replace(QLatin1Char('/'), QLatin1Char('\\'));
-    while (needle.startsWith(QLatin1Char('\\')))
-        needle.remove(0, 1);
-
-    // Bracket form in Wine registry files
-    const QString bracket = QLatin1Char('[') + needle + QLatin1Char(']');
-    const QString bracketLower = bracket.toLower();
+    needle = needle.split(QLatin1Char('\\'), Qt::SkipEmptyParts).join(QStringLiteral("\\\\"));
+    if (needle.isEmpty())
+        return false;
 
     for (const QString& regName :
          {QStringLiteral("system.reg"), QStringLiteral("user.reg")}) {
@@ -180,9 +178,7 @@ bool prefixHasRunKey(const QString& prefixDir, const QString& hasRunKey)
         if (!file.open(QIODevice::ReadOnly))
             continue;
         const QString text = QString::fromUtf8(file.readAll());
-        if (text.contains(bracket, Qt::CaseInsensitive) || text.contains(needle, Qt::CaseInsensitive))
-            return true;
-        if (text.toLower().contains(bracketLower))
+        if (text.contains(needle, Qt::CaseInsensitive))
             return true;
     }
     return false;

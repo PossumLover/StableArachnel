@@ -1642,6 +1642,10 @@
         <translation>Online Fix отказался запускать эту игру (ошибка самозащиты 4). Положите набор SteamFix (SteamFix64.dll и его winmm.dll) в %1, и Sprout сам переключит игру на него.</translation>
     </message>
     <message>
+        <source>The download from %1 is not an installer. Check your internet connection and try again.</source>
+        <translation>Загруженный с %1 файл не является установщиком. Проверьте подключение к интернету и попробуйте ещё раз.</translation>
+    </message>
+    <message>
         <source>Could not find %1 in the game folder. The executable was not changed.</source>
         <translation>Не удалось найти %1 в папке игры. Исполняемый файл не изменён.</translation>
     </message>

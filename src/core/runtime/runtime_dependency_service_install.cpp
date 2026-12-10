@@ -36,6 +36,7 @@
 #include <QUrlQuery>
 #include <QWaitCondition>
 
+#include <algorithm>
 #include <memory>
 
 #if defined(Q_OS_WIN)
@@ -119,11 +120,11 @@ bool appendCdnVcSteps(QNetworkAccessManager* network, const QString& cacheDir,
     const QStringList packages =
         wantBothArches
             ? QStringList{QStringLiteral("vc_redist.x64.exe"), QStringLiteral("vc_redist.x86.exe")}
-            : installerNamesForDepot(depot.depotId);
+            : QStringList{installerNamesForDepot(depot.depotId).constFirst()};
 
     for (const QString& name : packages) {
         const QString cdnPath = cacheDir + QLatin1Char('/') + name;
-        if (!QFileInfo::exists(cdnPath)) {
+        if (!isWindowsProgram(cdnPath)) {
             if (onStatus) {
                 onStatus(QCoreApplication::translate("Core", "Downloading runtime: %1")
                              .arg(depot.label));
@@ -146,11 +147,13 @@ bool appendCdnVcSteps(QNetworkAccessManager* network, const QString& cacheDir,
     return !steps->isEmpty();
 }
 
+/** True when at least one installer ran and all that ran succeeded. */
 bool runProtonInstallerSteps(const QVector<RedistInstallStep>& steps, const QString& cacheDir,
                              const QString& depotId, const QString& protonExecutable,
                              const QProcessEnvironment& env, const std::atomic_bool* cancelled)
 {
     bool ranAny = false;
+    bool allOk = true;
     for (const RedistInstallStep& step : steps) {
         if (cancelled && cancelled->load()) return false;
         if (step.processPath.isEmpty() || !QFileInfo::exists(step.processPath))
@@ -169,23 +172,19 @@ bool runProtonInstallerSteps(const QVector<RedistInstallStep>& steps, const QStr
             continue;
         }
 
-        int exitCode = -1;
-        QString stepError;
 #if defined(Q_OS_LINUX)
         QStringList args = {QStringLiteral("run"), staged};
         args += silentArgs;
-        runSilentInstaller(protonExecutable, args, QFileInfo(staged).absolutePath(), env,
-                           &exitCode, &stepError, staged, cancelled);
+        allOk &= runSilentInstaller(protonExecutable, args, QFileInfo(staged).absolutePath(), env,
+                                    nullptr, nullptr, staged, cancelled);
 #else
         Q_UNUSED(protonExecutable);
-        runSilentInstaller(staged, silentArgs, QFileInfo(staged).absolutePath(), env, &exitCode,
-                           &stepError, staged, cancelled);
+        allOk &= runSilentInstaller(staged, silentArgs, QFileInfo(staged).absolutePath(), env,
+                                    nullptr, nullptr, staged, cancelled);
 #endif
         ranAny = true;
-        Q_UNUSED(exitCode);
-        Q_UNUSED(stepError);
     }
-    return ranAny;
+    return ranAny && allOk;
 }
 
 } // namespace
@@ -262,7 +261,8 @@ bool RuntimeDependencyService::installDepotIntoContainer(
     const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
 #endif
 
-    runProtonInstallerSteps(steps, cacheDir, depot.depotId, protonExecutable, env, request.cancelled.get());
+    const bool installersOk = runProtonInstallerSteps(steps, cacheDir, depot.depotId, protonExecutable,
+                                                      env, request.cancelled.get());
     if (request.cancelled && request.cancelled->load()) return false;
 
     auto markOk = [&]() {
@@ -303,6 +303,12 @@ bool RuntimeDependencyService::installDepotIntoContainer(
     // Optional shared redists (OpenAL / XNA / DX without content): don't block Play.
     if (!RuntimeDepotCatalog::isVcDepotId(depot.depotId)
         && !depotHasCdnFallback(depot.depotId)) {
+        // Some leave nothing to look for (XNA). Remember them, or they run at every launch.
+        if (installersOk) {
+            QFile marker(depotMarkerInPrefix(depot.depotId, prefixDir));
+            if (QDir().mkpath(QFileInfo(marker).path()) && marker.open(QIODevice::WriteOnly))
+                return markOk();
+        }
         return true;
     }
 

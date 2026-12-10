@@ -39,12 +39,25 @@ QByteArray httpGetBlocking(QNetworkAccessManager* network, const QUrl& url, int 
     return {};
 }
 
-bool downloadFileBlocking(QNetworkAccessManager* network, const QUrl& url,
-                          const QString& destination, QString* errorOut, const std::atomic_bool* cancelled)
+/** Windows programs start with "MZ"; a login or error page saved under an .exe name does not. */
+bool isWindowsProgram(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) && file.read(2) == "MZ";
+}
+
+bool downloadInstallerBlocking(QNetworkAccessManager* network, const QUrl& url,
+                               const QString& destination, QString* errorOut, const std::atomic_bool* cancelled)
 {
     const QByteArray body = httpGetBlocking(network, url, 120000, errorOut, cancelled);
     if (body.isEmpty())
         return false;
+    if (!body.startsWith("MZ")) {
+        if (errorOut)
+            *errorOut = QCoreApplication::translate("Core", "The download from %1 is not an installer. Check your "
+                                                            "internet connection and try again.").arg(url.host());
+        return false;
+    }
 
     QSaveFile file(destination);
     if (!file.open(QIODevice::WriteOnly) || file.write(body) != body.size() || !file.commit()) {
@@ -187,7 +200,7 @@ bool downloadCdnFallbackInstaller(QNetworkAccessManager* network, const QString&
     else
         return false;
 
-    return downloadFileBlocking(network, url, destination, errorOut, cancelled);
+    return downloadInstallerBlocking(network, url, destination, errorOut, cancelled);
 }
 
 QProcessEnvironment protonEnvForGame(ProtonManager* protonManager, SettingsStore* settings,
@@ -331,28 +344,25 @@ bool prefixFileExists(const QString& prefixDir, const QString& wineRelativePath)
 bool prefixHasRealCrtDll(const QString& prefixDir, const QString& wineRelativePath)
 {
     constexpr qint64 kMinRealCrtBytes = 40 * 1024;
-    const QString base = prefixDir + QStringLiteral("/drive_c/");
-    const QStringList candidates = {
-        base + wineRelativePath,
-        base + wineRelativePath.toLower(),
-    };
-    for (const QString& path : candidates) {
+    // Only this folder counts: the 32-bit and 64-bit DLLs share their names, and programs bring
+    // copies of their own. Its case varies.
+    QStringList paths{prefixDir + QStringLiteral("/drive_c")};
+    for (const QString& part : wineRelativePath.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        QStringList next;
+        for (const QString& path : std::as_const(paths)) {
+            const QStringList names = QDir(path).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
+                                                           | QDir::NoDotAndDotDot);
+            for (const QString& name : names) {
+                if (name.compare(part, Qt::CaseInsensitive) == 0)
+                    next.append(path + QLatin1Char('/') + name);
+            }
+        }
+        paths = next;
+    }
+    return std::any_of(paths.cbegin(), paths.cend(), [](const QString& path) {
         const QFileInfo info(path);
-        if (info.isFile() && info.size() >= kMinRealCrtBytes)
-            return true;
-    }
-
-    const QString fileName = QFileInfo(wineRelativePath).fileName();
-    if (fileName.isEmpty())
-        return false;
-    QDirIterator it(prefixDir + QStringLiteral("/drive_c"), {fileName}, QDir::Files,
-                    QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QFileInfo info(it.next());
-        if (info.isFile() && info.size() >= kMinRealCrtBytes)
-            return true;
-    }
-    return false;
+        return info.isFile() && info.size() >= kMinRealCrtBytes;
+    });
 }
 
 bool isVcRedist2015InstalledInPrefix(const QString& prefixDir, bool wantX64)
@@ -446,6 +456,13 @@ bool isDepotSatisfiedByHasRunKey(const QString& depotId, const QString& prefixDi
     return false;
 }
 
+/** Present once the depot's installers have succeeded in this prefix. It is kept inside the prefix
+ *  so that it disappears along with what they installed. */
+QString depotMarkerInPrefix(const QString& depotId, const QString& prefixDir)
+{
+    return prefixDir + QStringLiteral("/.sprout-runtimes/") + depotId;
+}
+
 bool isDepotInstalledInPrefix(const RuntimeDepotRef& depot, const QString& prefixDir)
 {
     if (RuntimeDepotCatalog::isVcDepotId(depot.depotId))
@@ -455,6 +472,8 @@ bool isDepotInstalledInPrefix(const RuntimeDepotRef& depot, const QString& prefi
         return isDirectXRedistInstalledInPrefix(prefixDir);
     if (RuntimeDepotCatalog::isDotNetDepotId(depot.depotId))
         return isDotNetInstalledInPrefix(prefixDir);
+    if (QFileInfo::exists(depotMarkerInPrefix(depot.depotId, prefixDir)))
+        return true;
     if (RuntimeDepotCatalog::isOpenALDepotId(depot.depotId))
         return isOpenALInstalledInPrefix(prefixDir)
                || isDepotSatisfiedByHasRunKey(depot.depotId, prefixDir);

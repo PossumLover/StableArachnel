@@ -327,7 +327,8 @@ if(TARGET Qt6::Test)
 
     add_executable(core_flow_tests tests/core_flow_tests.h tests/core_flow_tests.cpp
         tests/core_flow_tests_launch.cpp tests/core_flow_tests_install.cpp
-        tests/core_flow_tests_jobs.cpp tests/core_flow_tests_catalog.cpp)
+        tests/core_flow_tests_jobs.cpp tests/core_flow_tests_catalog.cpp
+        tests/core_flow_tests_runtime.cpp)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
     add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)
     target_include_directories(core_flow_test_plugin PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})

@@ -74,6 +74,26 @@ class ParserTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void runKeyInWineRegistry()
+    {
+        // Wine doubles every backslash in its registry files.
+        QTemporaryDir prefix;
+        QVERIFY(prefix.isValid());
+        QFile reg(prefix.filePath("system.reg"));
+        QVERIFY(reg.open(QIODevice::WriteOnly));
+        reg.write("WINE REGISTRY Version 2\n\n[Software\\\\Valve\\\\Steam\\\\Apps\\\\CommonRedist\\\\OpenAL] 1700000000\n"
+                  "\"2.0.7.0\"=dword:00000001\n");
+        reg.close();
+        const auto steps = parseInstallScriptRunProcess(
+            "\"Run Process\" { \"OpenAL\" { \"HasRunKey\" \"HKEY_LOCAL_MACHINE\\\\Software\\\\Valve\\\\Steam"
+            "\\\\Apps\\\\CommonRedist\\\\OpenAL\" \"process 1\" \"%INSTALLDIR%\\\\oalinst.exe\" } }");
+        QCOMPARE(steps.size(), 1);
+        QVERIFY(prefixHasRunKey(prefix.path(), steps.first().hasRunKey));
+        QVERIFY(prefixHasRunKey(prefix.path(), steps.first().hasRunKey.toUpper()));
+        QVERIFY(!prefixHasRunKey(prefix.path(), QString(steps.first().hasRunKey).replace("OpenAL", "XNA")));
+        QVERIFY(!prefixHasRunKey(prefix.path(), QString()));
+    }
+
     void shortcutsRoundTrip()
     {
         ShortcutEntry a;
