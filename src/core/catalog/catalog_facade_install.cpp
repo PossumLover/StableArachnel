@@ -634,7 +634,7 @@ void CoreController::prepareShutdown()
     m_catalogFacade->cancelValidation();
 
     m_installFacade->shutdownDownloads();
-    // The event loop is over. Leave a busy module mapped until main's _Exit;
+    // The event loop is over. Leave a busy module mapped until main's leaveProcess();
     // neither blocking forever nor unloading under a running worker is safe.
     if (m_pluginHost && !m_pluginHost->hasInFlightPluginWorkers()
         && !m_catalogFacade->hasInFlightCatalogAddonEnrich()

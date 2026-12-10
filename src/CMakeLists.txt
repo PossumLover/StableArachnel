@@ -4,6 +4,7 @@
 set(ARACHNEL_APP_SOURCES
     src/app/main.cpp
     src/app/settings_identity.cpp
+    src/app/process_exit.cpp
     src/app/window_frame.cpp
     src/app/snap_layouts_filter.cpp
     src/core/i18n/translation_service.cpp

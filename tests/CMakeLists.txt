@@ -212,3 +212,9 @@ target_include_directories(launch_plan_tests PRIVATE
     ${core}/settings ${core}/platform ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
 target_link_libraries(launch_plan_tests PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME launch_plan_tests COMMAND launch_plan_tests)
+
+add_executable(process_exit_tests process_exit_tests.cpp ../src/app/process_exit.cpp)
+target_include_directories(process_exit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
+target_link_libraries(process_exit_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME process_exit_tests COMMAND process_exit_tests -o -,txt)
+set_tests_properties(process_exit_tests PROPERTIES TIMEOUT 60)

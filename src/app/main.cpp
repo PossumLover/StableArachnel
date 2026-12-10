@@ -41,6 +41,7 @@
 #include "core/i18n/translation_service.h"
 #include "crash_log.h"
 #include "deep_link.h"
+#include "process_exit.h"
 #include "settings_identity.h"
 #include "window_frame.h"
 #include "snap_layouts_filter.h"
@@ -431,7 +432,6 @@ int main(int argc, char* argv[])
         // ordering the teardown alone did not fix it. Every close was a crash (and, with
         // core dumps armed, a 294 MB core). This is the only way out of main().
         arachnel::logRunFinished(exitCode);
-        std::fflush(nullptr);
-        std::_Exit(exitCode);
+        arachnel::leaveProcess(exitCode);
     }
 }
