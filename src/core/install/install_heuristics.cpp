@@ -175,7 +175,7 @@ QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitl
 {
     const QString title = lettersAndDigits(gameTitle);
     QString bestPath;
-    qint64 bestScore = -1;
+    qint64 bestScore = 0;
 
     // Bounded callers must count all entries, including directories without executables.
     const auto filters = entryLimit < 0 ? QDir::Filters(QDir::Files)
@@ -190,12 +190,52 @@ QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitl
         if (isExcludedGameExecutable(info.fileName()))
             continue;
         const qint64 score = scoreGameExecutable(info, rootDir, title);
-        if (score > bestScore) {
+        // Small games in subfolders score below zero and still beat finding nothing.
+        if (bestPath.isEmpty() || score > bestScore) {
             bestScore = score;
             bestPath = info.filePath();
         }
     }
     return bestPath;
+}
+
+QString resolveTypedExecutable(const QString& installPath, const QString& typed)
+{
+    QString path = typed.trimmed();
+    // Windows' "Copy as path" wraps the path in quotes.
+    if (path.size() > 1 && path.startsWith(QLatin1Char('"')) && path.endsWith(QLatin1Char('"')))
+        path = path.mid(1, path.size() - 2).trimmed();
+    if (path.isEmpty())
+        return {};
+    if (QDir::isAbsolutePath(path))
+        return QFileInfo(path).isFile() ? path : QString();
+    if (installPath.isEmpty())
+        return {};
+
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    const QFileInfo inside(QDir(installPath).absoluteFilePath(path));
+    if (inside.isFile())
+        return inside.absoluteFilePath();
+    if (path.contains(QLatin1Char('/')))
+        return {};
+
+    const QString withSuffix = path + QStringLiteral(".exe");
+    QString best;
+    qsizetype bestDepth = 0;
+    QDirIterator it(installPath, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString candidate = it.next();
+        const QString name = it.fileName();
+        if (name.compare(path, Qt::CaseInsensitive) != 0
+            && name.compare(withSuffix, Qt::CaseInsensitive) != 0)
+            continue;
+        const qsizetype depth = candidate.count(QLatin1Char('/'));
+        if (best.isEmpty() || depth < bestDepth) {
+            best = candidate;
+            bestDepth = depth;
+        }
+    }
+    return best;
 }
 
 QString findSetupExecutableInTree(const QString& rootDir)

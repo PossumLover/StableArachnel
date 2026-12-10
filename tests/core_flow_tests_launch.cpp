@@ -369,6 +369,95 @@ void CoreFlowTests::normaliseExecutableOverride()
     QCOMPARE(game.executableOverride, executableExists ? executablePath : QString());
 }
 
+void CoreFlowTests::setExecutableByName_data()
+{
+    // %1 is the install folder; expected is relative to it.
+    QTest::addColumn<QString>("typed");
+    QTest::addColumn<QString>("expected");
+    QTest::addColumn<bool>("notice");
+    QTest::newRow("file name") << "Game.exe" << "Game.exe" << false;
+    QTest::newRow("file name in a subfolder") << "Shipping.exe" << "bin/Win64/Shipping.exe" << false;
+    QTest::newRow("closest to the top wins") << "Twice.exe" << "bin/Twice.exe" << false;
+    QTest::newRow("different case") << " shipping.EXE " << "bin/Win64/Shipping.exe" << false;
+    QTest::newRow("without .exe") << "Shipping" << "bin/Win64/Shipping.exe" << false;
+    QTest::newRow("relative path") << "bin/Win64/Shipping.exe" << "bin/Win64/Shipping.exe" << false;
+    QTest::newRow("relative path, backslashes") << "bin\\Win64\\Shipping.exe" << "bin/Win64/Shipping.exe" << false;
+    QTest::newRow("full path") << "%1/Game.exe" << "Game.exe" << false;
+    QTest::newRow("full path in quotes") << "\"%1/Game.exe\"" << "Game.exe" << false;
+    QTest::newRow("unknown name") << "Nope.exe" << "bin/Old.exe" << true;
+    QTest::newRow("unknown full path") << "%1/Nope.exe" << "bin/Old.exe" << true;
+    QTest::newRow("folder") << "bin" << "bin/Old.exe" << true;
+    QTest::newRow("cleared") << "" << "" << false;
+}
+
+static void createFiles(const QDir& root, const QStringList& paths)
+{
+    for (const QString& path : paths) {
+        QVERIFY(root.mkpath(QFileInfo(path).path()));
+        QFile file(root.filePath(path));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+}
+
+void CoreFlowTests::setExecutableByName()
+{
+    QFETCH(QString, typed);
+    QFETCH(QString, expected);
+    QFETCH(bool, notice);
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    createFiles(QDir(install.path()), {"Game.exe", "bin/Old.exe", "bin/Win64/Shipping.exe",
+                                       "bin/Twice.exe", "a/b/Twice.exe"});
+    CoreController controller;
+    LibraryGame game;
+    game.id = "executable-name";
+    game.title = "Fixture";
+    game.installPath = install.path();
+    game.executableOverride = install.filePath("bin/Old.exe");
+    controller.m_libraryStore.upsertGame(game);
+    const int notices = controller.userNoticeSerial();
+
+    controller.libraryFacade()->setGameExecutableOverride(
+        game.id, typed.contains("%1") ? typed.arg(install.path()) : typed);
+
+    QCOMPARE(controller.m_libraryStore.gameById(game.id)->executableOverride,
+             expected.isEmpty() ? QString() : install.filePath(expected));
+    QCOMPARE(controller.userNoticeSerial() > notices, notice);
+    // Not playable is what brings the Install button back.
+    QVERIFY(controller.libraryFacade()->isEntryPlayable(game.id));
+}
+
+void CoreFlowTests::savedExecutableNameIsRepaired()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    createFiles(QDir(install.path()), {"bin/Game.exe"});
+    CoreController controller;
+    LibraryGame game;
+    game.title = "Fixture";
+    game.installPath = install.path();
+    game.id = "saved-name";
+    game.executableOverride = "Game.exe";
+    controller.m_libraryStore.upsertGame(game);
+    game.id = "saved-unknown-name";
+    game.executableOverride = "Nope.exe";
+    controller.m_libraryStore.upsertGame(game);
+    game.id = "saved-name-drive-missing";
+    game.installPath = install.filePath("not-mounted");
+    controller.m_libraryStore.upsertGame(game);
+
+    controller.libraryFacade()->syncLibraryFromStore();
+
+    const auto saved = [&](const char* id) {
+        return controller.m_libraryStore.gameById(id)->executableOverride;
+    };
+    QCOMPARE(saved("saved-name"), install.filePath("bin/Game.exe"));
+    QCOMPARE(saved("saved-unknown-name"), QString());
+    QCOMPARE(saved("saved-name-drive-missing"), QStringLiteral("Nope.exe"));
+    QVERIFY(controller.libraryFacade()->isEntryPlayable("saved-name"));
+    QVERIFY(controller.libraryFacade()->isEntryPlayable("saved-unknown-name"));
+}
+
 void CoreFlowTests::detailsUseStoredLaunchOption_data()
 {
     QTest::addColumn<QString>("selectedName");

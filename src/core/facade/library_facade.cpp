@@ -7,6 +7,7 @@
 #include "library_store.h"
 #include "runtime_dependency_service.h"
 
+#include <QDir>
 #include <QFileInfo>
 
 namespace arachnel::core {
@@ -30,6 +31,13 @@ void LibraryFacade::syncLibraryFromStore()
         if (!game.executableOverride.isEmpty()
             && isExcludedGameExecutable(QFileInfo(game.executableOverride).fileName())) {
             game.executableOverride.clear();
+            m_services.libraryStore.upsertGame(game);
+            storeDirty = true;
+        }
+        // Older versions saved a typed file name as it was, which made the game look uninstalled.
+        if (!game.executableOverride.isEmpty() && QDir::isRelativePath(game.executableOverride)
+            && QFileInfo(game.installPath).isDir()) {
+            game.executableOverride = resolveTypedExecutable(game.installPath, game.executableOverride);
             m_services.libraryStore.upsertGame(game);
             storeDirty = true;
         }

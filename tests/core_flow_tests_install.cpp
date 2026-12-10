@@ -702,6 +702,9 @@ void CoreFlowTests::gameExecutableScoring_data()
     QTest::newRow("vr build when title says vr") << QStringList{"GameVR.exe:1", "Game.exe:200"} << QString("Game VR") << QString("GameVR.exe");
     QTest::newRow("vr build ignored otherwise") << QStringList{"GameVR.exe:1", "Other.exe:20"} << QString() << QString("Other.exe");
     QTest::newRow("launcher penalty") << QStringList{"GameLauncher.exe:60", "Game.exe:20"} << QString() << QString("Game.exe");
+    QTest::newRow("small game in a subfolder") << QStringList{"bin/Game.exe:1"} << QString() << QString("bin/Game.exe");
+    QTest::newRow("best of several small ones") << QStringList{"a/b/Tool.exe:3", "bin/Game.exe:1"} << QString() << QString("bin/Game.exe");
+    QTest::newRow("small launcher on its own") << QStringList{"Launcher.exe:1"} << QString() << QString("Launcher.exe");
     QTest::newRow("first of a tie stays") << QStringList{"a.exe:5", "b.exe:5"} << QString() << QString("a.exe");
 }
 

@@ -93,6 +93,9 @@ private slots:
     void launchLogTextWithGameDiagnostics();
     void normaliseExecutableOverride_data();
     void normaliseExecutableOverride();
+    void setExecutableByName_data();
+    void setExecutableByName();
+    void savedExecutableNameIsRepaired();
     void detailsUseStoredLaunchOption_data();
     void detailsUseStoredLaunchOption();
     void detailsUsePluginLaunchOption_data();

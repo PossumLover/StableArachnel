@@ -427,6 +427,19 @@ void LibraryController::setGameExecutableOverride(const QString& entryId, const 
     }
     if (existing->executableOverride == cleaned)
         return;
+    if (!cleaned.isEmpty()) {
+        // A path that does not exist would make the game look uninstalled.
+        const QString resolved = resolveTypedExecutable(existing->installPath, cleaned);
+        if (resolved.isEmpty()) {
+            if (m_hooks.notice) {
+                m_hooks.notice(QCoreApplication::translate(
+                    "Core", "Could not find %1 in the game folder. The executable was not changed.")
+                                   .arg(cleaned));
+            }
+            return;
+        }
+        cleaned = resolved;
+    }
     LibraryGame game = *existing;
     game.executableOverride = cleaned;
     m_store->upsertGame(game);

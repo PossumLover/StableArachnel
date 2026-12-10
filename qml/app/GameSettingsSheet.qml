@@ -136,6 +136,13 @@ MD.BottomSheet {
         open()
     }
 
+    function applyExecutable(path) {
+        LibraryFacade.setGameExecutableOverride(root.gameId, path)
+        // Show what was saved: the full path, or the previous one if the file was not found.
+        root.detailsRevision++
+        exeField.text = root.info?.executableOverride ?? ""
+    }
+
     function confirmVerify(id, hasUpdate) {
         verifyDialog.entryId = id
         verifyDialog.withUpdate = hasUpdate
@@ -284,7 +291,7 @@ MD.BottomSheet {
                     placeholderText: (root.info.defaultExecutableName ?? "").length > 0
                                      ? qsTr("Default: %1").arg(root.info.defaultExecutableName)
                                      : qsTr("Custom executable (optional)")
-                    onEditingFinished: LibraryFacade.setGameExecutableOverride(root.gameId, text)
+                    onEditingFinished: root.applyExecutable(text)
                 }
 
                 MD.IconButton {
@@ -295,10 +302,8 @@ MD.BottomSheet {
                     onClicked: {
                         const path = LibraryFacade.browseGameExecutable(
                             exeField.text, root.info.installPath || "")
-                        if (path.length) {
-                            exeField.text = path
-                            LibraryFacade.setGameExecutableOverride(root.gameId, path)
-                        }
+                        if (path.length)
+                            root.applyExecutable(path)
                     }
                 }
             }

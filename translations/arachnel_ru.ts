@@ -1642,6 +1642,10 @@
         <translation>Online Fix отказался запускать эту игру (ошибка самозащиты 4). Положите набор SteamFix (SteamFix64.dll и его winmm.dll) в %1, и Sprout сам переключит игру на него.</translation>
     </message>
     <message>
+        <source>Could not find %1 in the game folder. The executable was not changed.</source>
+        <translation>Не удалось найти %1 в папке игры. Исполняемый файл не изменён.</translation>
+    </message>
+    <message>
         <location line="+26"/>
         <source>Could not switch to SteamFix: %1</source>
         <translation>Не удалось переключиться на SteamFix: %1</translation>
