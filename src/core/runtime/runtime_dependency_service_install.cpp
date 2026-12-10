@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 #if defined(Q_OS_WIN)
 #include <qt_windows.h>
@@ -187,6 +188,44 @@ bool runProtonInstallerSteps(const QVector<RedistInstallStep>& steps, const QStr
     return ranAny && allOk;
 }
 
+/** The installers to run for a depot; empty when none can be found. Nothing when the download of a
+ *  required one failed. */
+std::optional<QVector<RedistInstallStep>> findInstallSteps(
+    QNetworkAccessManager* network, const QString& cacheDir, const RuntimeDepotRef& depot,
+    const std::function<void(const QString&)>& onStatus, QString* errorOut, const std::atomic_bool* cancelled)
+{
+    QVector<RedistInstallStep> steps;
+    // Modern Steamworks VC packages are stale; always use aka.ms (both arches).
+    if (!RuntimeDepotCatalog::isModernVcDepotId(depot.depotId))
+        steps = buildRedistInstallPlan(depot.depotId).steps;
+    if (!steps.isEmpty())
+        return steps;
+
+    if (depotHasCdnFallback(depot.depotId)) {
+        if (!appendCdnVcSteps(network, cacheDir, depot, onStatus, &steps, errorOut, cancelled))
+            return std::nullopt;
+        return steps;
+    }
+
+    // Secondary: tree-walk cache / local _CommonRedist by exe name.
+    QString installerPath = findInstallerInTree(cacheDir, depot.depotId);
+    if (installerPath.isEmpty())
+        installerPath = findSteamCommonRedistInstaller(depot.depotId);
+    if (!installerPath.isEmpty()) {
+        RedistInstallStep step;
+        step.processPath = installerPath;
+        step.arguments = silentArgsForInstaller(installerPath);
+        steps.append(step);
+    }
+    return steps;
+}
+
+bool writeDepotMarker(const QString& depotId, const QString& prefixDir)
+{
+    QFile marker(depotMarkerInPrefix(depotId, prefixDir));
+    return QDir().mkpath(QFileInfo(marker).path()) && marker.open(QIODevice::WriteOnly);
+}
+
 } // namespace
 
 bool RuntimeDependencyService::installDepotIntoContainer(
@@ -208,43 +247,22 @@ bool RuntimeDependencyService::installDepotIntoContainer(
     QDir().mkpath(cacheDir);
 
     const QString prefixDir = containers.prefixDirForGame(request.gameId);
-    if (isDepotInstalledInPrefix(depot, prefixDir)) {
+    const auto markOk = [&] {
         containers.markDepotInstalled(request.gameId, request.steamAppId, depot.depotId);
         return true;
-    }
+    };
+    if (isDepotInstalledInPrefix(depot, prefixDir))
+        return markOk();
 
-    RedistInstallPlan plan = buildRedistInstallPlan(depot.depotId);
-    QVector<RedistInstallStep> steps = plan.steps;
-
-    // Modern Steamworks VC packages are stale; always use aka.ms (both arches).
-    if (RuntimeDepotCatalog::isModernVcDepotId(depot.depotId))
-        steps.clear();
-
-    if (steps.isEmpty() && depotHasCdnFallback(depot.depotId)) {
-        if (!appendCdnVcSteps(network(), cacheDir, depot, onStatus, &steps, errorOut, request.cancelled.get()))
-            return false;
-    }
-
-    // Secondary: tree-walk cache / local _CommonRedist by exe name.
-    if (steps.isEmpty()) {
-        QString installerPath = findInstallerInTree(cacheDir, depot.depotId);
-        if (installerPath.isEmpty())
-            installerPath = findSteamCommonRedistInstaller(depot.depotId);
-        if (!installerPath.isEmpty()) {
-            RedistInstallStep step;
-            step.processPath = installerPath;
-            step.arguments = silentArgsForInstaller(installerPath);
-            steps.append(step);
-        }
-    }
+    const std::atomic_bool* cancelled = request.cancelled.get();
+    const auto found = findInstallSteps(network(), cacheDir, depot, onStatus, errorOut, cancelled);
+    if (!found)
+        return false;
+    const QVector<RedistInstallStep>& steps = *found;
 
     // Soft-skip when no installer content (OpenAL / XNA / unknown without Steamworks Shared).
     if (steps.isEmpty())
         return true;
-
-    if (onStatus) {
-        onStatus(QCoreApplication::translate("Core", "Installing runtime: %1").arg(depot.label));
-    }
 
 #if defined(Q_OS_LINUX)
     const QString protonExecutable = request.protonExecutable;
@@ -261,55 +279,35 @@ bool RuntimeDependencyService::installDepotIntoContainer(
     const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
 #endif
 
-    const bool installersOk = runProtonInstallerSteps(steps, cacheDir, depot.depotId, protonExecutable,
-                                                      env, request.cancelled.get());
-    if (request.cancelled && request.cancelled->load()) return false;
-
-    auto markOk = [&]() {
-        containers.markDepotInstalled(request.gameId, request.steamAppId, depot.depotId);
-        return true;
+    const auto run = [&](const QVector<RedistInstallStep>& installers) {
+        if (onStatus)
+            onStatus(QCoreApplication::translate("Core", "Installing runtime: %1").arg(depot.label));
+        return runProtonInstallerSteps(installers, cacheDir, depot.depotId, protonExecutable, env, cancelled);
     };
 
-    auto probeOk = [&]() {
-        if (isDepotInstalledInPrefix(depot, prefixDir))
-            return true;
-        for (const RedistInstallStep& step : steps) {
-            if (!step.hasRunKey.isEmpty() && prefixHasRunKey(prefixDir, step.hasRunKey))
-                return true;
-        }
+    const bool installersOk = run(steps);
+    if (cancelled && cancelled->load())
         return false;
-    };
-
-    if (probeOk())
+    if (isDepotInstalledInPrefix(depot, prefixDir))
         return markOk();
 
-    // Steam VC script ran but CRT still stub/missing → retry Microsoft CDN.
-    if (RuntimeDepotCatalog::isVcDepotId(depot.depotId)
-        && !RuntimeDepotCatalog::isModernVcDepotId(depot.depotId)) {
-        QVector<RedistInstallStep> cdnSteps;
-        QString cdnError;
-        if (appendCdnVcSteps(network(), cacheDir, depot, onStatus, &cdnSteps, &cdnError, request.cancelled.get())
-            && !cdnSteps.isEmpty()) {
-            if (onStatus) {
-                onStatus(QCoreApplication::translate("Core", "Installing runtime: %1")
-                             .arg(depot.label));
-            }
-            runProtonInstallerSteps(cdnSteps, cacheDir, depot.depotId, protonExecutable, env, request.cancelled.get());
-            if (probeOk())
-                return markOk();
-        }
+    // Optional shared redists (OpenAL / XNA / DX without content): don't block Play. Some leave
+    // nothing to look for (XNA). Remember them, or they run at every launch.
+    if (!RuntimeDepotCatalog::isVcDepotId(depot.depotId)) {
+        if (installersOk && writeDepotMarker(depot.depotId, prefixDir))
+            markOk();
+        return true;
     }
 
-    // Optional shared redists (OpenAL / XNA / DX without content): don't block Play.
-    if (!RuntimeDepotCatalog::isVcDepotId(depot.depotId)
-        && !depotHasCdnFallback(depot.depotId)) {
-        // Some leave nothing to look for (XNA). Remember them, or they run at every launch.
-        if (installersOk) {
-            QFile marker(depotMarkerInPrefix(depot.depotId, prefixDir));
-            if (QDir().mkpath(QFileInfo(marker).path()) && marker.open(QIODevice::WriteOnly))
+    // Steam VC script ran but CRT still stub/missing → retry Microsoft CDN.
+    if (!RuntimeDepotCatalog::isModernVcDepotId(depot.depotId)) {
+        QVector<RedistInstallStep> cdnSteps;
+        QString cdnError;
+        if (appendCdnVcSteps(network(), cacheDir, depot, onStatus, &cdnSteps, &cdnError, cancelled)) {
+            run(cdnSteps);
+            if (isDepotInstalledInPrefix(depot, prefixDir))
                 return markOk();
         }
-        return true;
     }
 
     if (errorOut && errorOut->isEmpty()) {
