@@ -130,7 +130,7 @@ void CatalogFeedLoader::parsePayload(const QString& sourceId, const QByteArray& 
     const bool countOnly = sourceId.startsWith(QStringLiteral("count:"));
     const quint64 capturedSerial = serial;
 
-    (void)QtConcurrent::run([this, sourceId, payload, etag, countOnly, capturedSerial]() {
+    (void)QtConcurrent::run(m_jobs.wrap([this, sourceId, payload, etag, countOnly, capturedSerial]() {
         if (countOnly) {
             const int count = catalogFeedQuickCount(payload);
             QTimer::singleShot(0, this, [this, sourceId, count, capturedSerial]() {
@@ -180,7 +180,7 @@ void CatalogFeedLoader::parsePayload(const QString& sourceId, const QByteArray& 
                                }
                                emit feedLoaded(sourceId, std::move(entries), sha);
                            });
-    });
+    }));
 }
 
 } // namespace arachnel::core

@@ -4,6 +4,9 @@
 // Include the implementation to compare its private character predicate over the entire BMP.
 #include "catalog_search_utils.cpp"
 
+#include <memory>
+#include <QSemaphore>
+#include <QReadWriteLock>
 #include <QDate>
 #include <QTest>
 #include <QSignalSpy>
@@ -248,6 +251,33 @@ private slots:
         for (int i = 0; i < model.count(); ++i)
             visible += model.data(model.index(i), CatalogModel::EntryIdRole).toString();
         QCOMPARE(visible, ids);
+    }
+
+    void queuedFilterJobSkipsDestroyedService()
+    {
+        QThreadPool* pool = QThreadPool::globalInstance();
+        const int threads = pool->maxThreadCount();
+        pool->setMaxThreadCount(1);
+        QSemaphore busy;
+        pool->start([&busy]() { busy.acquire(); });
+
+        QVector<CatalogEntry> entries(1);
+        QReadWriteLock lock;
+        CatalogModel model;
+        auto filter = std::make_unique<CatalogFilterService>(&model);
+        filter->setCache(&entries);
+        filter->setCacheLock(&lock);
+        filter->applyFilter({});
+        filter.reset();
+
+        // The job reads the catalog under this lock, so it can only finish now by not touching it.
+        lock.lockForWrite();
+        busy.release();
+        const bool skipped = pool->waitForDone(2000);
+        lock.unlock();
+        pool->waitForDone();
+        pool->setMaxThreadCount(threads);
+        QVERIFY(skipped);
     }
 
     void merge_data()

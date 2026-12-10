@@ -108,6 +108,12 @@ void CatalogFacade::invalidateFilterTable()
         m_catalogFilters->invalidateTable();
 }
 
+void CatalogFacade::stopFiltering()
+{
+    if (m_catalogFilters)
+        m_catalogFilters->stop();
+}
+
 void CatalogFacade::cancelValidation()
 {
     if (m_catalogValidateLoader)

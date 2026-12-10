@@ -138,6 +138,12 @@ CoreController& CoreController::instance()
     return controller;
 }
 
+CoreController::~CoreController()
+{
+    // The catalog cache is a member and goes before the child objects that filter it.
+    m_catalogFacade->stopFiltering();
+}
+
 bool CoreController::gamingMode() const
 {
     static const bool value = detectSteamGamingMode();

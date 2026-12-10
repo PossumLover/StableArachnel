@@ -67,6 +67,7 @@ public:
     void refreshDiscovery();
     void invalidateFilterTable();
     void cancelValidation();
+    void stopFiltering();
     bool catalogLoading() const;
     bool catalogPartial() const;
     /**

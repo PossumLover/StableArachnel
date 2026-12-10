@@ -2,6 +2,7 @@
 
 #include "catalog_model.h"
 #include "catalog_types.h"
+#include "job_gate.h"
 
 #include <QObject>
 #include <QReadWriteLock>
@@ -27,6 +28,9 @@ class CatalogFilterService : public QObject
     Q_OBJECT
 public:
     explicit CatalogFilterService(CatalogModel* model, QObject* parent = nullptr);
+
+    /** Call before the cache or its lock is destroyed; later filter requests do nothing. */
+    void stop();
 
     void setCache(QVector<CatalogEntry>* cache) { m_cache = cache; }
     /** Shared with CatalogController: write on merge/clear, read while snapshotting for filter. */
@@ -140,6 +144,8 @@ private:
 
     CatalogFilterRow rowForEntry(const CatalogEntry& entry, quint8 sourceSlot) const;
     QSet<quint32> adultSnapshot() const;
+
+    JobGate m_jobs; // last: closes before the members its jobs read
 };
 
 } // namespace arachnel::core

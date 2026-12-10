@@ -95,6 +95,7 @@ class CoreController : public QObject
     Q_PROPERTY(QString pendingDeepLinkGameId READ pendingDeepLinkGameId NOTIFY pendingDeepLinkChanged)
 
 public:
+    ~CoreController() override;
     static CoreController* create(QQmlEngine*, QJSEngine*);
     static CoreController& instance();
     static void setCrashReporterMode(bool);

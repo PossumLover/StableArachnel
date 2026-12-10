@@ -1,6 +1,7 @@
 #pragma once
 
 #include "catalog_types.h"
+#include "job_gate.h"
 
 #include <QByteArray>
 #include <QObject>
@@ -40,6 +41,7 @@ private:
     HydraCatalogClient* m_hydra = nullptr;
     QString m_hydraSourceId;
     quint64 m_requestSerial = 0;
+    JobGate m_jobs; // last: closes before the members its jobs read
 };
 
 } // namespace arachnel::core

@@ -33,6 +33,12 @@ CatalogFilterService::CatalogFilterService(CatalogModel* model, QObject* parent)
     connect(m_refilterTimer, &QTimer::timeout, this, [this]() { applyFilter(m_activeQuery); });
 }
 
+void CatalogFilterService::stop()
+{
+    ++m_filterGeneration; // a running job gives up at its next check
+    m_jobs.close();
+}
+
 int CatalogFilterService::normalizePlayModeFilter(int filter)
 {
     if (filter <= 0)
@@ -691,14 +697,14 @@ void CatalogFilterService::applyFilter(const QString& query)
     const auto revision = m_facetRevision;
     const bool countGenres = needRebuild || revision != m_publishedRevision;
 
-    QThreadPool::globalInstance()->start(
+    QThreadPool::globalInstance()->start(m_jobs.wrap(
         [this, generation, snap, cachePtr, lock, needRebuild, hiddenIds, adult, tableEpoch,
          revision, countGenres]() {
             QElapsedTimer timer;
             timer.start();
             FilterWorker{this, generation, snap, cachePtr, lock, needRebuild, hiddenIds, adult,
                          tableEpoch, revision, countGenres}.run(timer);
-        });
+        }));
 }
 
 void CatalogFilterService::scheduleRefilter()
