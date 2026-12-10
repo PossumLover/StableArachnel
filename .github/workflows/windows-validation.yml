@@ -131,10 +131,9 @@ jobs:
           cmake "-DSPROUT_BUILD_DIR=$PWD/build-win" "-DQT_BIN_DIR=$env:QT_ROOT_DIR/bin" -P tests/run-qml-tests.cmake
           if ($LASTEXITCODE -ne 0) { throw "QML interaction tests failed" }
 
-      - name: sccache stats
-        if: always()
+      - name: Run the suites again with page heap
         shell: pwsh
-        run: sccache --show-stats
+        run: ./scripts/ci/page_heap_tests.ps1
 
       - name: sccache stats
         if: always()
