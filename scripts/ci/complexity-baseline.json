@@ -1,7 +1,5 @@
 {
  "src/app/main.cpp::main( int argc , char * argv [ ])": 31,
- "src/core/catalog/catalog_cover_coordinator.cpp::arachnel::core::CatalogCoverCoordinator::requestCatalogCover( const QString & entryId , CoverFetchPriority priority)": 28,
  "src/core/jobs/job_model.cpp::arachnel::core::JobModel::data( const QModelIndex & index , int role) const": 27,
- "src/core/runtime/runtime_dependency_service_install.cpp::arachnel::core::RuntimeDependencyService::installDepotIntoContainer( const RuntimeDepotRef & depot , const RuntimeEnsureRequest & request , const std :: function<void(const QString&)> & onStatus , QString * errorOut) const": 34,
- "src/core/torrent/torrent_session_poll.cpp::TorrentSession::pollAlerts()": 36
+ "src/core/runtime/runtime_dependency_service_install.cpp::arachnel::core::RuntimeDependencyService::installDepotIntoContainer( const RuntimeDepotRef & depot , const RuntimeEnsureRequest & request , const std :: function<void(const QString&)> & onStatus , QString * errorOut) const": 34
 }

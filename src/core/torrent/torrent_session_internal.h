@@ -89,6 +89,16 @@ struct TorrentSession::Impl
         }
     };
     QHash<QString, ProgressSnapshot> lastProgress;
+
+    // Alert and tick handling for TorrentSession::pollAlerts (torrent_session_poll.cpp).
+    QString jobFor(const lt::torrent_handle& handle) const;
+    void forget(const QString& jobId);
+    void handleAlert(TorrentSession& owner, lt::alert* alert);
+    // One poll tick for a tracked handle: reports progress and keeps peers coming.
+    // Returns true when the download is complete.
+    bool tick(TorrentSession& owner, const QString& jobId, const lt::torrent_handle& handle);
+    void reportProgress(TorrentSession& owner, const QString& jobId,
+                        const lt::torrent_status& status, bool paused);
 };
 
 namespace {

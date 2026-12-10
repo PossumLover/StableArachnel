@@ -224,10 +224,18 @@ private slots:
         QTemporaryDir downloads;
         TorrentSession session;
         session.m_impl = std::make_unique<TorrentSession::Impl>(LocalSeed::localSettings());
+        // A resume file left by an interrupted run would replace the magnet (and its seed peer).
+        session.removeResumeFile(QStringLiteral("job"));
         QSignalSpy progress(&session, &TorrentSession::torrentProgress);
         QSignalSpy finished(&session, &TorrentSession::torrentFinished);
         QSignalSpy failed(&session, &TorrentSession::torrentFailed);
         QVERIFY(session.addJob(QStringLiteral("job"), seed.magnet(), downloads.path()));
+        {
+            // Stands in for a resume file saved mid-download; finishing must delete it.
+            QFile resume(TorrentSession::resumeDirectory() + QStringLiteral("/job.resume"));
+            QVERIFY(resume.open(QIODevice::WriteOnly));
+            resume.write("stale");
+        }
         QTRY_VERIFY_WITH_TIMEOUT(finished.size() == 1 || failed.size() > 0, 60000);
         QCOMPARE(failed.size(), 0);
         QCOMPARE(finished.first().at(0).toString(), QStringLiteral("job"));
@@ -251,6 +259,8 @@ private slots:
         QTemporaryDir downloads;
         TorrentSession session;
         session.m_impl = std::make_unique<TorrentSession::Impl>(LocalSeed::localSettings());
+        // A resume file left by an interrupted run would replace the magnet (and its seed peer).
+        session.removeResumeFile(QStringLiteral("job"));
         QSignalSpy progress(&session, &TorrentSession::torrentProgress);
         QSignalSpy finished(&session, &TorrentSession::torrentFinished);
         QVERIFY(session.addJob(QStringLiteral("job"), seed.magnet(), downloads.path()));
@@ -258,8 +268,11 @@ private slots:
         QVERIFY(session.isPaused(QStringLiteral("job")));
         QTRY_VERIFY_WITH_TIMEOUT(!progress.isEmpty() && progress.last().at(6).toString() == QStringLiteral("paused"), 10000);
         QCOMPARE(progress.last().at(4).toInt(), 0); // no download rate while paused
+        const qsizetype reports = progress.size();
         QTest::qWait(1500);
         QCOMPARE(finished.size(), 0);
+        // Polls while paused change nothing, so nothing more is reported.
+        QCOMPARE(progress.size(), reports);
         session.setPaused(QStringLiteral("job"), false);
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 60000);
         session.shutdown();
