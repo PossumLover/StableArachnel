@@ -465,6 +465,10 @@ QString depotMarkerInPrefix(const QString& depotId, const QString& prefixDir)
 
 bool isDepotInstalledInPrefix(const RuntimeDepotRef& depot, const QString& prefixDir)
 {
+    // Steam's own record. Modern VC++ is installed from Microsoft instead, so it has to be looked for.
+    if (!RuntimeDepotCatalog::isModernVcDepotId(depot.depotId)
+        && isDepotSatisfiedByHasRunKey(depot.depotId, prefixDir))
+        return true;
     if (RuntimeDepotCatalog::isVcDepotId(depot.depotId))
         return isVcRedist2015InstalledInPrefix(prefixDir,
                                                RuntimeDepotCatalog::isX64VcDepotId(depot.depotId));
@@ -475,11 +479,7 @@ bool isDepotInstalledInPrefix(const RuntimeDepotRef& depot, const QString& prefi
     if (QFileInfo::exists(depotMarkerInPrefix(depot.depotId, prefixDir)))
         return true;
     if (RuntimeDepotCatalog::isOpenALDepotId(depot.depotId))
-        return isOpenALInstalledInPrefix(prefixDir)
-               || isDepotSatisfiedByHasRunKey(depot.depotId, prefixDir);
-    // Other Steamworks Shared depots: Steam HasRunKey when present.
-    if (RuntimeDepotCatalog::isSteamworksSharedDepot(depot.depotId))
-        return isDepotSatisfiedByHasRunKey(depot.depotId, prefixDir);
+        return isOpenALInstalledInPrefix(prefixDir);
     return false;
 }
 

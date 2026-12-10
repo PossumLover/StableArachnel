@@ -317,6 +317,32 @@ void CoreFlowTests::runtimeOldSteamVcFallsBackToDownload()
     QCOMPARE(fixture.runs(), (QStringList{"vcredist_x86.exe /q", "vc_redist.x86.exe" + kSilent}));
 }
 
+void CoreFlowTests::runtimeRecordedBySteam_data()
+{
+    QTest::addColumn<QString>("folder");
+    QTest::addColumn<QString>("depotId");
+    QTest::newRow("older VC++") << "vcredist/2013" << "228985";
+    QTest::newRow("DirectX") << "DirectX/Jun2010" << "228990";
+    QTest::newRow("OpenAL") << "OpenAL/2.0.7.0" << "229020";
+    QTest::newRow("XNA") << "XNA/4.0" << "229012";
+}
+
+void CoreFlowTests::runtimeRecordedBySteam()
+{
+    QFETCH(QString, folder);
+    QFETCH(QString, depotId);
+    RuntimeFixture fixture;
+    QVERIFY(fixture.ready);
+    QVERIFY(fixture.addSteamInstaller(folder, "installer.exe", "/q"));
+    QVERIFY(writeTestFile(fixture.containers.prefixDirForGame(fixture.request.gameId) + "/system.reg",
+                          "[Software\\\\Valve\\\\Steam\\\\Apps\\\\CommonRedist\\\\x] 1700000000\n"));
+    const auto result = fixture.install(depotId);
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QCOMPARE(result.urls, QStringList());
+    QCOMPARE(fixture.runs(), QStringList());
+    QVERIFY(fixture.isMarked(depotId));
+}
+
 void CoreFlowTests::runtimeEnsureForLaunch()
 {
     RuntimeFixture fixture;

@@ -98,6 +98,8 @@ private slots:
     void runtimeVcDetection();
     void runtimeSteamInstaller();
     void runtimeOldSteamVcFallsBackToDownload();
+    void runtimeRecordedBySteam_data();
+    void runtimeRecordedBySteam();
     void runtimeEnsureForLaunch();
     void runtimeOptionalInstallerRunsOnce();
     void runtimeInstallCancelled();
