@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QThreadStorage>
 
 namespace arachnel::core {
 
@@ -225,7 +226,10 @@ quint32 genreBitsFromTokens(const QStringList& rawTokens)
 {
     // Same few hundred tags across the whole catalog: canonicalize each distinct token once
     // per thread (-1 = not a curated genre).
-    thread_local QHash<QString, int> cache;
+    // QThreadStorage, not thread_local: MinGW frees thread_local memory before running its
+    // destructor, so a retiring worker thread corrupted the heap.
+    static QThreadStorage<QHash<QString, int>> storage;
+    QHash<QString, int>& cache = storage.localData();
     constexpr int kMaxCached = 8192;
     quint32 bits = 0;
     for (const QString& raw : rawTokens) {

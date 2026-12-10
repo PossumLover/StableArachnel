@@ -150,6 +150,13 @@ function(arachnel_setup_libtorrent target)
             GIT_SHALLOW TRUE
         )
         FetchContent_MakeAvailable(libtorrent)
+        if(MINGW)
+            execute_process(
+                COMMAND ${CMAKE_COMMAND} -DSRC=${libtorrent_SOURCE_DIR}
+                        -P ${CMAKE_SOURCE_DIR}/cmake/patch-libtorrent-mingw.cmake
+                COMMAND_ERROR_IS_FATAL ANY
+            )
+        endif()
     endif()
 
     if(NOT TARGET torrent-rasterbar)
@@ -158,6 +165,11 @@ function(arachnel_setup_libtorrent target)
 
     if(MINGW)
         target_compile_options(torrent-rasterbar PRIVATE "-Wa,-mbig-obj")
+        # Asio picks POSIX or Windows threads by whether <pthread.h> was already included, so on
+        # MinGW the choice differed between source files. A thread created as one type and joined
+        # as the other was never waited for, and kept using its io_context after it was freed.
+        # PUBLIC: code that includes libtorrent's headers must make the same choice.
+        target_compile_definitions(torrent-rasterbar PUBLIC BOOST_ASIO_HAS_PTHREADS=1)
     endif()
 
     target_link_libraries(${target} PRIVATE torrent-rasterbar)

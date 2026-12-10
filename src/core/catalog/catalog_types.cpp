@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QtMath>
+#include <QThreadStorage>
 
 namespace arachnel::core {
 
@@ -125,7 +126,10 @@ quint8 playModeMaskFromEntry(const QStringList& genreTokens, InstallKind install
     Q_UNUSED(installKind);
     // A 125k-row catalog repeats the same few hundred tags: the substring checks run once per
     // distinct token instead of once per occurrence. Per-thread cache, so no locking.
-    thread_local QHash<QString, quint8> cache;
+    // QThreadStorage, not thread_local: MinGW frees thread_local memory before running its
+    // destructor, so a retiring worker thread corrupted the heap.
+    static QThreadStorage<QHash<QString, quint8>> storage;
+    QHash<QString, quint8>& cache = storage.localData();
     constexpr int kMaxCached = 8192;
     quint8 mask = 0;
     for (const QString& raw : genreTokens) {
@@ -183,7 +187,10 @@ qint64 parseSizeLabelBytes(const QString& label)
     if (label.isEmpty())
         return 0;
     // Size labels repeat heavily ("12.4 GB"): parse each distinct label once per thread.
-    thread_local QHash<QString, qint64> cache;
+    // QThreadStorage, not thread_local: MinGW frees thread_local memory before running its
+    // destructor, so a retiring worker thread corrupted the heap.
+    static QThreadStorage<QHash<QString, qint64>> storage;
+    QHash<QString, qint64>& cache = storage.localData();
     constexpr int kMaxCached = 8192;
     const auto cached = cache.constFind(label);
     if (cached != cache.cend())
