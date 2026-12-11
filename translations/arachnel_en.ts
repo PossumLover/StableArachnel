@@ -4311,6 +4311,26 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Choose a custom Offline Mode DLL</source>
+        <translation>Choose a custom Offline Mode DLL</translation>
+    </message>
+    <message>
+        <source>Offline Mode</source>
+        <translation>Offline Mode</translation>
+    </message>
+    <message>
+        <source>Use the included Steam API DLL. Turning this off restores the previous files.</source>
+        <translation>Use the included Steam API DLL. Turning this off restores the previous files.</translation>
+    </message>
+    <message>
+        <source>Choose a Steam API DLL</source>
+        <translation>Choose a Steam API DLL</translation>
+    </message>
+    <message>
+        <source>Steam API DLLs (steam_api.dll steam_api64.dll)</source>
+        <translation>Steam API DLLs (steam_api.dll steam_api64.dll)</translation>
+    </message>
+    <message>
         <location filename="../qml/app/GameSettingsSheet.qml" line="+195"/>
         <source>Open game folder</source>
         <translation>Open game folder</translation>
@@ -7166,6 +7186,77 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <location line="+14"/>
         <source>Sort: %1</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>OfflineMode</name>
+    <message>
+        <source>A Steam API DLL is unavailable for this executable.</source>
+        <translation>A Steam API DLL is unavailable for this executable.</translation>
+    </message>
+    <message>
+        <source>The original Steam API DLL backup is unavailable.</source>
+        <translation>The original Steam API DLL backup is unavailable.</translation>
+    </message>
+    <message>
+        <source>Could not restore the original Steam API DLL.</source>
+        <translation>Could not restore the original Steam API DLL.</translation>
+    </message>
+    <message>
+        <source>Could not restore the previous Steam app ID file.</source>
+        <translation>Could not restore the previous Steam app ID file.</translation>
+    </message>
+    <message>
+        <source>Could not remove the Offline Mode Steam app ID file.</source>
+        <translation>Could not remove the Offline Mode Steam app ID file.</translation>
+    </message>
+    <message>
+        <source>Could not clear the Offline Mode settings.</source>
+        <translation>Could not clear the Offline Mode settings.</translation>
+    </message>
+    <message>
+        <source>The game installation is unavailable.</source>
+        <translation>The game installation is unavailable.</translation>
+    </message>
+    <message>
+        <source>Offline Mode is already being changed for this game.</source>
+        <translation>Offline Mode is already being changed for this game.</translation>
+    </message>
+    <message>
+        <source>Turn off Offline Mode before choosing another DLL.</source>
+        <translation>Turn off Offline Mode before choosing another DLL.</translation>
+    </message>
+    <message>
+        <source>Choose a Steam API DLL that matches the game's Windows executable.</source>
+        <translation>Choose a Steam API DLL that matches the game's Windows executable.</translation>
+    </message>
+    <message>
+        <source>Turn off Unsteam before enabling Offline Mode.</source>
+        <translation>Turn off Unsteam before enabling Offline Mode.</translation>
+    </message>
+    <message>
+        <source>Could not safely back up the game's existing Steam API files.</source>
+        <translation>Could not safely back up the game's existing Steam API files.</translation>
+    </message>
+    <message>
+        <source>Could not back up the original Steam API DLL.</source>
+        <translation>Could not back up the original Steam API DLL.</translation>
+    </message>
+    <message>
+        <source>Could not save the Offline Mode settings.</source>
+        <translation>Could not save the Offline Mode settings.</translation>
+    </message>
+    <message>
+        <source>Could not install the Offline Mode DLL.</source>
+        <translation>Could not install the Offline Mode DLL.</translation>
+    </message>
+    <message>
+        <source>Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.</source>
+        <translation>Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.</translation>
+    </message>
+    <message>
+        <source>Launching in Offline Mode.</source>
+        <translation>Launching in Offline Mode.</translation>
     </message>
 </context>
 </TS>

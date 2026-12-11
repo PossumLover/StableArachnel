@@ -325,10 +325,56 @@ MD.BottomSheet {
             Layout.fillWidth: true
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Compatibility") }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.installed && ((root.info.steamAppId ?? "").length > 0
+                                            || /^steam-[0-9]+$/.test(root.gameId))
+                spacing: MD.Token.spacing.medium
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    MD.Label {
+                        text: qsTr("Offline Mode")
+                        typescale: MD.Token.typescale.body_large
+                    }
+                    MD.Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Use the included Steam API DLL. Turning this off restores the previous files.")
+                        color: MD.Token.color.on_surface_variant
+                        typescale: MD.Token.typescale.body_small
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                MD.Switch {
+                    Accessible.name: qsTr("Offline Mode")
+                    checked: !!root.info.offlineMode
+                    enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
+                    onToggled: {
+                        LibraryFacade.setGameOfflineMode(root.gameId, checked)
+                        root.detailsRevision++
+                        checked = Qt.binding(function() { return !!root.info.offlineMode })
+                    }
+                }
+            }
+
+            MD.Button {
+                visible: root.installed && !root.info.offlineMode
+                         && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
+                enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
+                mdState.type: MD.Enum.BtText
+                text: qsTr("Choose a custom Offline Mode DLL")
+                onClicked: {
+                    offlineDllPicker.entryId = root.gameId
+                    offlineDllPicker.open()
+                }
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !!(root.info.onlineFixCanToggle)
+                visible: root.installed && !root.info.offlineMode && !!(root.info.onlineFixCanToggle)
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -365,7 +411,7 @@ MD.BottomSheet {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !!(root.info.canSwitchToSteamFix)
+                visible: root.installed && !root.info.offlineMode && !!(root.info.canSwitchToSteamFix)
 
                 MD.Label {
                     Layout.fillWidth: true
@@ -387,7 +433,7 @@ MD.BottomSheet {
 
             MD.Button {
                 mdState.type: MD.Enum.BtFilledTonal
-                visible: root.installed
+                visible: root.installed && !root.info.offlineMode
                 enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
                 text: root.info.onlineFixPackageBackup ? qsTr("Restore pre-import files")
                                                        : qsTr("Import Online Fix package")
@@ -668,6 +714,17 @@ MD.BottomSheet {
             }
         }
         Item { Layout.preferredHeight: MD.Token.spacing.extra_small }
+    }
+
+    Dialogs.FileDialog {
+        id: offlineDllPicker
+        property string entryId
+        title: qsTr("Choose a Steam API DLL")
+        nameFilters: [qsTr("Steam API DLLs (steam_api.dll steam_api64.dll)")]
+        onAccepted: {
+            LibraryFacade.setGameOfflineMode(entryId, true, selectedFile)
+            root.detailsRevision++
+        }
     }
 
     Dialogs.FolderDialog {

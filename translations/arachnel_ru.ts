@@ -4339,6 +4339,26 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Choose a custom Offline Mode DLL</source>
+        <translation>Выберите другую DLL для автономного режима</translation>
+    </message>
+    <message>
+        <source>Offline Mode</source>
+        <translation>Автономный режим</translation>
+    </message>
+    <message>
+        <source>Use the included Steam API DLL. Turning this off restores the previous files.</source>
+        <translation>Использовать встроенную DLL Steam API. При выключении восстанавливаются прежние файлы.</translation>
+    </message>
+    <message>
+        <source>Choose a Steam API DLL</source>
+        <translation>Выберите DLL Steam API</translation>
+    </message>
+    <message>
+        <source>Steam API DLLs (steam_api.dll steam_api64.dll)</source>
+        <translation>DLL Steam API (steam_api.dll steam_api64.dll)</translation>
+    </message>
+    <message>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
@@ -7366,6 +7386,77 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <location line="+14"/>
         <source>Sort: %1</source>
         <translation>Сортировка: %1</translation>
+    </message>
+</context>
+<context>
+    <name>OfflineMode</name>
+    <message>
+        <source>A Steam API DLL is unavailable for this executable.</source>
+        <translation>Для этого исполняемого файла нет DLL Steam API.</translation>
+    </message>
+    <message>
+        <source>The original Steam API DLL backup is unavailable.</source>
+        <translation>Резервная копия исходной DLL Steam API недоступна.</translation>
+    </message>
+    <message>
+        <source>Could not restore the original Steam API DLL.</source>
+        <translation>Не удалось восстановить исходную DLL Steam API.</translation>
+    </message>
+    <message>
+        <source>Could not restore the previous Steam app ID file.</source>
+        <translation>Не удалось восстановить прежний файл идентификатора приложения Steam.</translation>
+    </message>
+    <message>
+        <source>Could not remove the Offline Mode Steam app ID file.</source>
+        <translation>Не удалось удалить файл идентификатора приложения Steam для автономного режима.</translation>
+    </message>
+    <message>
+        <source>Could not clear the Offline Mode settings.</source>
+        <translation>Не удалось очистить настройки автономного режима.</translation>
+    </message>
+    <message>
+        <source>The game installation is unavailable.</source>
+        <translation>Установленная игра недоступна.</translation>
+    </message>
+    <message>
+        <source>Offline Mode is already being changed for this game.</source>
+        <translation>Автономный режим для этой игры уже меняется.</translation>
+    </message>
+    <message>
+        <source>Turn off Offline Mode before choosing another DLL.</source>
+        <translation>Выключите автономный режим перед выбором другой DLL.</translation>
+    </message>
+    <message>
+        <source>Choose a Steam API DLL that matches the game's Windows executable.</source>
+        <translation>Выберите DLL Steam API, соответствующую исполняемому файлу игры для Windows.</translation>
+    </message>
+    <message>
+        <source>Turn off Unsteam before enabling Offline Mode.</source>
+        <translation>Выключите Unsteam перед включением автономного режима.</translation>
+    </message>
+    <message>
+        <source>Could not safely back up the game's existing Steam API files.</source>
+        <translation>Не удалось безопасно создать резервную копию существующих файлов Steam API игры.</translation>
+    </message>
+    <message>
+        <source>Could not back up the original Steam API DLL.</source>
+        <translation>Не удалось создать резервную копию исходной DLL Steam API.</translation>
+    </message>
+    <message>
+        <source>Could not save the Offline Mode settings.</source>
+        <translation>Не удалось сохранить настройки автономного режима.</translation>
+    </message>
+    <message>
+        <source>Could not install the Offline Mode DLL.</source>
+        <translation>Не удалось установить DLL автономного режима.</translation>
+    </message>
+    <message>
+        <source>Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.</source>
+        <translation>Файлы автономного режима изменились. Выключите автономный режим перед изменением настроек совместимости или исполняемого файла.</translation>
+    </message>
+    <message>
+        <source>Launching in Offline Mode.</source>
+        <translation>Запуск в автономном режиме.</translation>
     </message>
 </context>
 </TS>

@@ -1,4 +1,5 @@
 #include "launch_controller.h"
+#include "offline_mode.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -985,15 +986,20 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 
     FixLayoutScan fixLayout = scanFixLayout(gameCopy.installPath);
     const OnlineFixOverlayState overlayBefore = detectOnlineFixOverlay(fixLayout);
-    const bool watchOnlineFix = overlayBefore.enabled && !m_onlineFixFallbackUsed;
-    const WineErrorWatchHints watchHints =
-        prepareOnlineFix(gameCopy, *info, fixLayout, overlayBefore);
-    startSteamIfFixNeedsIt(gameCopy, *info, fixLayout);
-    if (!watchHints.executablePath.isEmpty()) {
-        const QString provisionSummary =
-            ensureSteamApiDllForExecutable(gameCopy.installPath, watchHints.executablePath);
-        if (!provisionSummary.isEmpty())
-            logLine(provisionSummary);
+    const bool offline = offlineModeEnabled(gameCopy.installPath);
+    const bool watchOnlineFix = !offline && overlayBefore.enabled && !m_onlineFixFallbackUsed;
+    WineErrorWatchHints watchHints;
+    if (offline) {
+        if (!prepareOfflineLaunch(gameCopy, *info, overlayBefore))
+            return;
+    } else {
+        watchHints = prepareOnlineFix(gameCopy, *info, fixLayout, overlayBefore);
+        startSteamIfFixNeedsIt(gameCopy, *info, fixLayout);
+        if (!watchHints.executablePath.isEmpty()) {
+            const QString summary = ensureSteamApiDllForExecutable(gameCopy.installPath, watchHints.executablePath);
+            if (!summary.isEmpty())
+                logLine(summary);
+        }
     }
     applyVrLaunchMode(gameCopy, *info);
 
@@ -1013,6 +1019,31 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
     }
     logLaunchSummary(gameCopy, resolved, fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
+}
+
+bool LaunchController::prepareOfflineLaunch(const LibraryGame& game, LaunchInfo& info,
+                                            const OnlineFixOverlayState& overlay)
+{
+    const QString executable = chooseLaunchExecutable(info, game);
+    if (overlay.enabled || detectUnsteamOverlay(game.installPath).enabled
+        || activeOfflineDll(game.installPath, executable).isEmpty()) {
+        const QString error = QCoreApplication::translate("OfflineMode",
+            "Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.");
+        logLine(error);
+        if (m_hooks.notice)
+            m_hooks.notice(error);
+        return false;
+    }
+
+    const QString appId = realSteamAppId(game);
+    info.environmentExtras.remove(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
+    info.environmentExtras.remove(QStringLiteral("LD_PRELOAD"));
+    info.environmentExtras.remove(QStringLiteral("WINEDLLOVERRIDES"));
+    info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
+    info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
+    info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
+    logLine(QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
+    return true;
 }
 
 void LaunchController::runSteamless(const LibraryGame& game)
@@ -1040,7 +1071,8 @@ std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& g
     LaunchInfo info;
     if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
         // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
-        syncLaunchDlc(*plugin, game, m_hooks);
+        if (!offlineModeEnabled(game.installPath))
+            syncLaunchDlc(*plugin, game, m_hooks);
         info = plugin->launchInfo(game);
     }
     if (!game.selectedLaunchOptionId.isEmpty() && !hasUsableExecutable(info))

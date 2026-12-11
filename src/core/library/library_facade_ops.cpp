@@ -1,5 +1,6 @@
 #include "catalog_facade.h"
 #include "library_facade.h"
+#include "offline_mode.h"
 
 #include "job_store.h"
 #include "desktop_shortcut_service.h"
@@ -434,6 +435,39 @@ void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
         m_services.libraryController->setGameUnsteamEnabled(entryId, enabled);
         queueLibraryHealthRefresh(entryId);
     }
+}
+
+void LibraryFacade::setGameOfflineMode(const QString& entryId, bool enabled, const QUrl& dll)
+{
+    const auto* game = m_services.libraryStore.gameById(entryId);
+    if (!game || !m_services.libraryController || (!dll.isEmpty() && !dll.isLocalFile()))
+        return;
+    if (runningGameId() == entryId || runtimeSetupGameId() == entryId
+        || m_services.jobStore.entryHasActiveJob(entryId)) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController",
+            "Close the game and wait for its current task to finish."));
+        return;
+    }
+    const auto details = m_services.libraryController->entryDetails(entryId);
+    QString executable = game->executableOverride.isEmpty()
+        ? details.value(QStringLiteral("defaultExecutable")).toString() : game->executableOverride;
+    if (!executable.isEmpty() && QDir::isRelativePath(executable))
+        executable = QDir(game->installPath).filePath(executable);
+    QString replacement;
+    if (enabled) {
+        replacement = dll.isEmpty() ? bundledOfflineDll(executable) : dll.toLocalFile();
+        if (replacement.isEmpty() || !QFileInfo(replacement).isFile()) {
+            emit noticeRequested(QCoreApplication::translate("OfflineMode",
+                "A Steam API DLL is unavailable for this executable."));
+            return;
+        }
+    }
+    const QString error = changeOfflineMode(game->installPath, executable,
+                                           realSteamAppId(*game), replacement);
+    m_services.libraryController->invalidateInstallProbe(entryId);
+    queueLibraryHealthRefresh(entryId);
+    if (!error.isEmpty())
+        emit noticeRequested(error);
 }
 
 void LibraryFacade::setGameOnlineFixEnabled(const QString& entryId, bool enabled)

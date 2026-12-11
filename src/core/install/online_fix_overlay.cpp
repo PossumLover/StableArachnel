@@ -341,8 +341,8 @@ bool unsteamIsLiveIn(const QDir& dir)
 }
 
 /**
- * Add RealAppId to an OnlineFix/SteamFix ini that lacks it, leaving everything else in
- * the file alone. Without it the layer has no real id to hand the game.
+ * Set the real game ID in generic compatibility INIs. An Online Fix package with
+ * hashes supplies its own configuration as a pair with its DLL.
  */
 void ensureRealAppIdInIni(const QString& overlayDir, const QString& realAppId)
 {
@@ -354,6 +354,9 @@ void ensureRealAppIdInIni(const QString& overlayDir, const QString& realAppId)
         if (!QFileInfo::exists(path))
             continue;
         QSettings ini(path, QSettings::IniFormat);
+        if (name == QStringLiteral("OnlineFix.ini")
+            && ini.childGroups().contains(QStringLiteral("Hashes"), Qt::CaseInsensitive))
+            continue;
         const QString existing = ini.value(QStringLiteral("Main/RealAppId")).toString().trimmed();
         if (existing == realAppId)
             continue;

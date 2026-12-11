@@ -85,6 +85,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/install/install_heuristics.cpp
     src/core/install/online_fix_overlay.cpp
     src/core/install/online_fix_package.cpp
+    src/core/install/offline_mode.cpp
     src/core/install/unsteam_overlay.cpp
     src/core/install/steam_api_provision.cpp
     src/core/install/install_marker.cpp

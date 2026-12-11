@@ -2,6 +2,7 @@
 
 #include "install_heuristics.h"
 #include "library_model.h"
+#include "offline_mode.h"
 #include "online_fix_overlay.h"
 
 #include <QDir>
@@ -234,7 +235,8 @@ struct InventoryScan {
     bool wrongSize = false;
 };
 
-InventoryScan scanInventory(const QDir& root, const QJsonValue& depots, const QStringList& pakDirs)
+InventoryScan scanInventory(const QDir& root, const QJsonValue& depots, const QStringList& pakDirs,
+                            const QString& offlineDll)
 {
     InventoryScan scan;
     int sizesLeft = kSizeBudget;
@@ -259,7 +261,8 @@ InventoryScan scanInventory(const QDir& root, const QJsonValue& depots, const QS
                 // depots the user deselected (DLC) and files Online Fix removes on purpose.
                 const QFileInfo actual(root.filePath(path));
                 scan.wrongSize = actual.isFile() && !actual.isSymLink() && actual.size() != expected
-                    && !hasSteamStubBackup(actual.filePath(), expected);
+                    && !hasSteamStubBackup(actual.filePath(), expected)
+                    && (offlineDll.isEmpty() || actual.canonicalFilePath() != offlineDll);
             }
             if (pakDirs.isEmpty() && (scan.wrongSize || sizesLeft == 0))
                 break;
@@ -360,7 +363,7 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
     if (!hasInventory)
         return result;
 
-    const auto scanned = scanInventory(root, depots, pakDirs);
+    const auto scanned = scanInventory(root, depots, pakDirs, activeOfflineDll(input.installPath, executable));
     if (scanned.wrongSize)
         addIssue(result.issues, QStringLiteral("wrong-size"));
     checkStalePackages(root, pakDirs, scanned, result.issues);

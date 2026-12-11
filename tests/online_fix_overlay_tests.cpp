@@ -383,6 +383,26 @@ private slots:
         QVERIFY(!QDir(install.filePath("FreeTP")).exists());
     }
 
+    void hashedOnlineFixIniSurvivesLaunchPreparation()
+    {
+        QTemporaryDir install;
+        QVERIFY(install.isValid());
+        const QString executable = install.filePath("Game.exe");
+        const QString iniPath = install.filePath("OnlineFix.ini");
+        QVERIFY(putFile(executable, peHeader(64)));
+        QVERIFY(putFile(install.filePath("OnlineFix64.dll")));
+
+        for (const QByteArray& appId : {QByteArray("RealAppId=42\n"), QByteArray()}) {
+            const QByteArray ini = "[Main]\nFakeAppId=480\n" + appId
+                + "\n[Hashes]\n0=package-supplied\n";
+            QVERIFY(putFile(iniPath, ini));
+            auto info = launchInfo(executable, install.path());
+            applyOnlineFixLaunchInfo(install.path(), &info, QStringLiteral("123"));
+            QCOMPARE(readFile(iniPath), ini);
+            QVERIFY(QFile::exists(install.filePath("steam_appid.txt")));
+        }
+    }
+
     void steamFixLaunchUsesOverrideForIdButNotArchitecture()
     {
         QTemporaryDir install;

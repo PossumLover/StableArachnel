@@ -76,17 +76,17 @@ It is tied to the per-game `[Hashes]` entry in `OnlineFix.ini`:
 
 - Removing `[Hashes]` from a **working** game (How to Fish) reproduces the dialog
   exactly, and Unity never starts.
-- The value is per game (How to Fish and Machine Party run the same 13,401,600-byte
-  DLL with different hashes) and is **not derivable**: no match across 337 install
-  files x SHA-512 / SHA3-512 / BLAKE2b-512, nor 132 derivations from app ids and
-  titles. Best guess, unconfirmed because the DLL is packed: an authorization token
-  Online Fix issues per game, checked for titles the DLL was not built to accept.
+- Debugger traces reproduced several supplied hashes. Their inputs vary with
+  the game, DLL build and startup check, and some include the CPU brand string.
+  A matching digest does not establish how a different DLL will select its input.
+- Keep the INI and DLL from the same per-game package. Launch preparation leaves
+  an Online Fix INI with a `[Hashes]` section untouched, including its `RealAppId`.
 - **A missing hash does not by itself mean error 4.** Teardown, Satisfactory, BOKURA,
   Far Far West, Core Keeper and Enshrouded all run with Online Fix and no hash,
   multiplayer included. Never act on "no hash"; act on the error.
 
-The only place the real value exists is the game's own Online Fix release (archive
-password `online-fix.me`, per SOFL's extractor).
+For a package rejected with error 4, check the DLL and INI together against the
+game's own Online Fix release.
 
 ## SteamFix: the fallback when Online Fix refuses a game
 

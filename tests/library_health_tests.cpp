@@ -1,5 +1,6 @@
 #include "library_health.h"
 #include "library_model.h"
+#include "offline_mode.h"
 
 #include <QDir>
 #include <QFile>
@@ -248,6 +249,37 @@ private slots:
         QVERIFY(QFile::remove(exe + QStringLiteral(".steamstub-bak")));
         QVERIFY(writeFile(exe + QStringLiteral(".steamstub.bak"), "abcde"));
         QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+    }
+
+    void offlineDllIsNotWrongSizeUntilItChanges()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString exe = root.filePath("Game.exe");
+        const QString dll = root.filePath("steam_api64.dll");
+        const QString replacement = root.filePath("replacement.dll");
+        const QString inventory = root.filePath(".arachnel-steamidra-files");
+        const auto pe = peHeader();
+        QVERIFY(writeFile(exe, pe));
+        QVERIFY(writeFile(dll, pe));
+        QVERIFY(writeFile(dll + ".sprout-offline-original", pe));
+        QVERIFY(writeFile(replacement, pe + "replacement"));
+        QVERIFY(writeFile(inventory,
+            R"({"version":1,"depots":[{"files":[{"path":"steam_api64.dll","size":70}]}]})"));
+
+        const LibraryHealthInput input{root.path(), {}, exe, {}, {}};
+        const QString code = QStringLiteral("wrong-size");
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+        QCOMPARE(changeOfflineMode(root.path(), exe, "123", replacement), QString());
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+
+        QVERIFY(writeFile(dll, pe + "changed DLL"));
+        QVERIFY(hasIssue(checkLibraryHealth(input), code));
+        QCOMPARE(changeOfflineMode(root.path(), {}, {}, {}), QString());
+        QFile updated(dll);
+        QVERIFY(updated.open(QIODevice::ReadOnly));
+        QCOMPARE(updated.readAll(), pe + "changed DLL");
+        QVERIFY(!offlineModeEnabled(root.path()));
     }
 
     void stalePaks()

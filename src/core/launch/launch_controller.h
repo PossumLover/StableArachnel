@@ -76,6 +76,8 @@ private:
     bool rejectLaunchWhileRunning(const QString& gameId) const;
     void prepareInstallForLaunch(LibraryGame& gameCopy);
     void launchAfterRuntime(const LibraryGame& gameCopy);
+    bool prepareOfflineLaunch(const LibraryGame& game, LaunchInfo& info,
+                              const OnlineFixOverlayState& overlay);
     void runSteamless(const LibraryGame& game);
     /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
     std::optional<LaunchInfo> buildLaunchInfo(const LibraryGame& game);
