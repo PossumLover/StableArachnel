@@ -2,7 +2,7 @@
 
 #include "install_heuristics.h"
 #include "library_model.h"
-#include "offline_mode.h"
+#include "steam_api_mode.h"
 #include "online_fix_overlay.h"
 
 #include <QDir>
@@ -363,7 +363,7 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
     if (!hasInventory)
         return result;
 
-    const auto scanned = scanInventory(root, depots, pakDirs, activeOfflineDll(input.installPath, executable));
+    const auto scanned = scanInventory(root, depots, pakDirs, activeSteamApiDll(input.installPath, executable));
     if (scanned.wrongSize)
         addIssue(result.issues, QStringLiteral("wrong-size"));
     checkStalePackages(root, pakDirs, scanned, result.issues);

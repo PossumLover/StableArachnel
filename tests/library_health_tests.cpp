@@ -1,6 +1,6 @@
 #include "library_health.h"
 #include "library_model.h"
-#include "offline_mode.h"
+#include "steam_api_mode.h"
 
 #include <QDir>
 #include <QFile>
@@ -270,16 +270,55 @@ private slots:
         const LibraryHealthInput input{root.path(), {}, exe, {}, {}};
         const QString code = QStringLiteral("wrong-size");
         QVERIFY(!hasIssue(checkLibraryHealth(input), code));
-        QCOMPARE(changeOfflineMode(root.path(), exe, "123", replacement), QString());
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::Offline), QString());
         QVERIFY(!hasIssue(checkLibraryHealth(input), code));
 
         QVERIFY(writeFile(dll, pe + "changed DLL"));
         QVERIFY(hasIssue(checkLibraryHealth(input), code));
-        QCOMPARE(changeOfflineMode(root.path(), {}, {}, {}), QString());
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
         QFile updated(dll);
         QVERIFY(updated.open(QIODevice::ReadOnly));
         QCOMPARE(updated.readAll(), pe + "changed DLL");
-        QVERIFY(!offlineModeEnabled(root.path()));
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Original);
+    }
+
+    void ucOnline2RestoresThePreviousConfig()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString exe = root.filePath("Game.exe");
+        const QString dll = root.filePath("steam_api64.dll");
+        const QString replacement = root.filePath("replacement.dll");
+        const QString config = root.filePath("union-crax.ini");
+        const auto original = peHeader();
+        const QByteArray originalConfig = "[Settings]\nAppId=42\n";
+        QVERIFY(writeFile(exe, original));
+        QVERIFY(writeFile(dll, original));
+        QVERIFY(writeFile(replacement, original + "replacement"));
+        QVERIFY(writeFile(config, originalConfig));
+
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::Offline), QString());
+        QVERIFY(!changeSteamApiMode(root.path(), exe, "123", config, SteamApiMode::UcOnline2).isEmpty());
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Offline);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::UcOnline2), QString());
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::UcOnline2);
+        QVERIFY(!activeSteamApiDll(root.path(), exe).isEmpty());
+
+        QFile file(config);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray configured = file.readAll();
+        file.close();
+        QVERIFY(configured.contains("AppId=123\n"));
+        QVERIFY(configured.contains("ForceOwnership=false\n"));
+        QVERIFY(configured.contains("EmulateTicket=false\n"));
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Original);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), originalConfig);
+        QFile originalDll(dll);
+        QVERIFY(originalDll.open(QIODevice::ReadOnly));
+        QCOMPARE(originalDll.readAll(), original);
     }
 
     void stalePaks()

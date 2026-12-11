@@ -1,6 +1,6 @@
 #include "catalog_facade.h"
 #include "library_facade.h"
-#include "offline_mode.h"
+#include "steam_api_mode.h"
 
 #include "job_store.h"
 #include "desktop_shortcut_service.h"
@@ -10,6 +10,7 @@
 #include "launch_resolver.h"
 #include "library_controller.h"
 #include "library_store.h"
+#include "online_fix_overlay.h"
 #include "online_fix_package.h"
 #include "plugin_host.h"
 #include "runtime_dependency_service.h"
@@ -437,7 +438,7 @@ void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
     }
 }
 
-void LibraryFacade::setGameOfflineMode(const QString& entryId, bool enabled, const QUrl& dll)
+void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QString& mode, const QUrl& dll)
 {
     const auto* game = m_services.libraryStore.gameById(entryId);
     if (!game || !m_services.libraryController || (!dll.isEmpty() && !dll.isLocalFile()))
@@ -448,22 +449,26 @@ void LibraryFacade::setGameOfflineMode(const QString& entryId, bool enabled, con
             "Close the game and wait for its current task to finish."));
         return;
     }
+
     const auto details = m_services.libraryController->entryDetails(entryId);
+    if (details.value(QStringLiteral("compatibilityMode")).toString() == mode && dll.isEmpty())
+        return;
+    const QString installPath = game->installPath;
     QString executable = game->executableOverride.isEmpty()
         ? details.value(QStringLiteral("defaultExecutable")).toString() : game->executableOverride;
     if (!executable.isEmpty() && QDir::isRelativePath(executable))
-        executable = QDir(game->installPath).filePath(executable);
-    QString replacement;
-    if (enabled) {
-        replacement = dll.isEmpty() ? bundledOfflineDll(executable) : dll.toLocalFile();
-        if (replacement.isEmpty() || !QFileInfo(replacement).isFile()) {
-            emit noticeRequested(QCoreApplication::translate("OfflineMode",
-                "A Steam API DLL is unavailable for this executable."));
-            return;
-        }
+        executable = QDir(installPath).filePath(executable);
+    const auto target = mode == QStringLiteral("uc-online2") ? SteamApiMode::UcOnline2
+        : mode == QStringLiteral("offline") ? SteamApiMode::Offline : SteamApiMode::Original;
+    const QString replacement = dll.isEmpty() ? bundledSteamApiDll(target, executable) : dll.toLocalFile();
+    const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
+                                             replacement, target);
+    if (error.isEmpty() && target == SteamApiMode::Original) {
+        const auto overlay = detectOnlineFixOverlay(installPath);
+        const bool enableOnlineFix = mode == QStringLiteral("online-fix");
+        if (overlay.present && overlay.enabled != enableOnlineFix)
+            m_services.libraryController->setGameOnlineFixEnabled(entryId, enableOnlineFix);
     }
-    const QString error = changeOfflineMode(game->installPath, executable,
-                                           realSteamAppId(*game), replacement);
     m_services.libraryController->invalidateInstallProbe(entryId);
     queueLibraryHealthRefresh(entryId);
     if (!error.isEmpty())

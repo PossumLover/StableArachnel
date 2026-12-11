@@ -1,5 +1,5 @@
 #include "launch_controller.h"
-#include "offline_mode.h"
+#include "steam_api_mode.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -986,11 +986,12 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 
     FixLayoutScan fixLayout = scanFixLayout(gameCopy.installPath);
     const OnlineFixOverlayState overlayBefore = detectOnlineFixOverlay(fixLayout);
-    const bool offline = offlineModeEnabled(gameCopy.installPath);
-    const bool watchOnlineFix = !offline && overlayBefore.enabled && !m_onlineFixFallbackUsed;
+    const auto mode = installedSteamApiMode(gameCopy.installPath);
+    const bool managed = mode != SteamApiMode::Original;
+    const bool watchOnlineFix = !managed && overlayBefore.enabled && !m_onlineFixFallbackUsed;
     WineErrorWatchHints watchHints;
-    if (offline) {
-        if (!prepareOfflineLaunch(gameCopy, *info, overlayBefore))
+    if (managed) {
+        if (!prepareSteamApiLaunch(gameCopy, *info, overlayBefore, mode))
             return;
     } else {
         watchHints = prepareOnlineFix(gameCopy, *info, fixLayout, overlayBefore);
@@ -1021,28 +1022,41 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
 }
 
-bool LaunchController::prepareOfflineLaunch(const LibraryGame& game, LaunchInfo& info,
-                                            const OnlineFixOverlayState& overlay)
+bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,
+                                            const OnlineFixOverlayState& overlay, SteamApiMode mode)
 {
     const QString executable = chooseLaunchExecutable(info, game);
     if (overlay.enabled || detectUnsteamOverlay(game.installPath).enabled
-        || activeOfflineDll(game.installPath, executable).isEmpty()) {
+        || activeSteamApiDll(game.installPath, executable).isEmpty()) {
         const QString error = QCoreApplication::translate("OfflineMode",
-            "Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.");
+            "The compatibility files have changed. Select Original files before changing the executable or compatibility files.");
         logLine(error);
         if (m_hooks.notice)
             m_hooks.notice(error);
         return false;
     }
 
+    const bool ucOnline = mode == SteamApiMode::UcOnline2;
+    if (ucOnline && !isSteamClientRunning()) {
+        const QString error = QCoreApplication::translate("OfflineMode",
+            "Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.");
+        logLine(error);
+        if (m_hooks.notice)
+            m_hooks.notice(error);
+        return false;
+    }
     const QString appId = realSteamAppId(game);
-    info.environmentExtras.remove(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
+    if (ucOnline)
+        info.environmentExtras.insert(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"), QStringLiteral("1"));
+    else
+        info.environmentExtras.remove(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
     info.environmentExtras.remove(QStringLiteral("LD_PRELOAD"));
     info.environmentExtras.remove(QStringLiteral("WINEDLLOVERRIDES"));
     info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
     info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
     info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
-    logLine(QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
+    logLine(ucOnline ? QCoreApplication::translate("OfflineMode", "Launching with UC-ONLINE2.")
+                     : QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
     return true;
 }
 
@@ -1071,7 +1085,7 @@ std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& g
     LaunchInfo info;
     if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
         // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
-        if (!offlineModeEnabled(game.installPath))
+        if (installedSteamApiMode(game.installPath) == SteamApiMode::Original)
             syncLaunchDlc(*plugin, game, m_hooks);
         info = plugin->launchInfo(game);
     }

@@ -4311,6 +4311,14 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Compatibility mode</source>
+        <translation>Compatibility mode</translation>
+    </message>
+    <message>
+        <source>Original files</source>
+        <translation>Original files</translation>
+    </message>
+    <message>
         <source>Choose a custom Offline Mode DLL</source>
         <translation>Choose a custom Offline Mode DLL</translation>
     </message>
@@ -7191,6 +7199,26 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>OfflineMode</name>
     <message>
+        <source>Launching with UC-ONLINE2.</source>
+        <translation>Launching with UC-ONLINE2.</translation>
+    </message>
+    <message>
+        <source>Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.</source>
+        <translation>Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.</translation>
+    </message>
+    <message>
+        <source>The compatibility files have changed. Select Original files before changing the executable or compatibility files.</source>
+        <translation>The compatibility files have changed. Select Original files before changing the executable or compatibility files.</translation>
+    </message>
+    <message>
+        <source>Could not back up the existing UC-ONLINE2 configuration.</source>
+        <translation>Could not back up the existing UC-ONLINE2 configuration.</translation>
+    </message>
+    <message>
+        <source>Could not restore the previous UC-ONLINE2 configuration.</source>
+        <translation>Could not restore the previous UC-ONLINE2 configuration.</translation>
+    </message>
+    <message>
         <source>A Steam API DLL is unavailable for this executable.</source>
         <translation>A Steam API DLL is unavailable for this executable.</translation>
     </message>
@@ -7231,8 +7259,8 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>Choose a Steam API DLL that matches the game's Windows executable.</translation>
     </message>
     <message>
-        <source>Turn off Unsteam before enabling Offline Mode.</source>
-        <translation>Turn off Unsteam before enabling Offline Mode.</translation>
+        <source>Turn off Unsteam before changing the compatibility mode.</source>
+        <translation>Turn off Unsteam before changing the compatibility mode.</translation>
     </message>
     <message>
         <source>Could not safely back up the game's existing Steam API files.</source>

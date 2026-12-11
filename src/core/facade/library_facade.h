@@ -100,7 +100,7 @@ public:
     Q_INVOKABLE void setGameLaunchArgs(const QString& entryId, const QString& args);
     Q_INVOKABLE void setGameExecutableOverride(const QString& entryId, const QString& path);
     Q_INVOKABLE void setGameProtonId(const QString& entryId, const QString& protonId);
-    Q_INVOKABLE void setGameOfflineMode(const QString& entryId, bool enabled, const QUrl& dll = {});
+    Q_INVOKABLE void setGameCompatibilityMode(const QString& entryId, const QString& mode, const QUrl& dll = {});
     Q_INVOKABLE void setGameOnlineFixEnabled(const QString& entryId, bool enabled);
     Q_INVOKABLE void importGameOnlineFixPackage(const QString& entryId, const QUrl& folder);
     Q_INVOKABLE void restoreGameOnlineFixPackage(const QString& entryId);

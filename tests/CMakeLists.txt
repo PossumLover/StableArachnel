@@ -119,7 +119,7 @@ add_test(NAME reliability_tests COMMAND reliability_tests)
 
 add_executable(library_health_tests library_health_tests.cpp
     ${core}/library/library_health.cpp
-    ${core}/install/offline_mode.cpp
+    ${core}/install/steam_api_mode.cpp
     ${core}/install/online_fix_overlay.cpp
     ${core}/install/unsteam_overlay.cpp
     ${core}/install/install_heuristics.cpp

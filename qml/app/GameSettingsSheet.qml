@@ -326,43 +326,52 @@ MD.BottomSheet {
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Compatibility") }
 
+            readonly property bool hasWindowsSteamGame: root.installed
+                && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
+            readonly property bool canChangeMode: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
+            readonly property var modes: {
+                const values = [{ label: qsTr("Original files"), value: "original" }]
+                if (root.info.onlineFixCanToggle)
+                    values.push({ label: qsTr("Online Fix"), value: "online-fix" })
+                if (hasWindowsSteamGame || root.info.managedSteamApi) {
+                    values.push({ label: qsTr("Offline Mode"), value: "offline" })
+                    values.push({ label: "UC-ONLINE2", value: "uc-online2" })
+                }
+                return values
+            }
+
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.installed && ((root.info.steamAppId ?? "").length > 0
-                                            || /^steam-[0-9]+$/.test(root.gameId))
+                visible: root.installed && compatibility.modes.length > 1
                 spacing: MD.Token.spacing.medium
 
-                ColumnLayout {
+                MD.Label {
                     Layout.fillWidth: true
-                    MD.Label {
-                        text: qsTr("Offline Mode")
-                        typescale: MD.Token.typescale.body_large
-                    }
-                    MD.Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Use the included Steam API DLL. Turning this off restores the previous files.")
-                        color: MD.Token.color.on_surface_variant
-                        typescale: MD.Token.typescale.body_small
-                        wrapMode: Text.WordWrap
-                    }
+                    text: qsTr("Compatibility mode")
+                    typescale: MD.Token.typescale.body_large
                 }
 
-                MD.Switch {
-                    Accessible.name: qsTr("Offline Mode")
-                    checked: !!root.info.offlineMode
-                    enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
-                    onToggled: {
-                        LibraryFacade.setGameOfflineMode(root.gameId, checked)
+                MD.ComboBox {
+                    id: compatibilitySelector
+                    Accessible.name: qsTr("Compatibility mode")
+                    enabled: compatibility.canChangeMode
+                    model: compatibility.modes
+                    textRole: "label"
+                    valueRole: "value"
+                    currentIndex: compatibility.modes.findIndex(mode => mode.value === root.info.compatibilityMode)
+                    onActivated: function(index) {
+                        LibraryFacade.setGameCompatibilityMode(root.gameId, compatibility.modes[index].value)
                         root.detailsRevision++
-                        checked = Qt.binding(function() { return !!root.info.offlineMode })
+                        currentIndex = Qt.binding(function() {
+                            return compatibility.modes.findIndex(mode => mode.value === root.info.compatibilityMode)
+                        })
                     }
                 }
             }
 
             MD.Button {
-                visible: root.installed && !root.info.offlineMode
-                         && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
-                enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
+                visible: compatibility.hasWindowsSteamGame && root.info.compatibilityMode !== "uc-online2"
+                enabled: compatibility.canChangeMode
                 mdState.type: MD.Enum.BtText
                 text: qsTr("Choose a custom Offline Mode DLL")
                 onClicked: {
@@ -374,44 +383,7 @@ MD.BottomSheet {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !root.info.offlineMode && !!(root.info.onlineFixCanToggle)
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: MD.Token.spacing.extra_small
-
-                    MD.Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Online Fix for this game")
-                        typescale: MD.Token.typescale.body_large
-                    }
-
-                    MD.Label {
-                        Layout.fillWidth: true
-                        text: root.info.onlineFixKind === "steamfix"
-                              ? qsTr("Using SteamFix.")
-                              : root.info.onlineFixKind === "onlinefix" ? qsTr("Using Online Fix.")
-                              : qsTr("Runs without a Steam license.")
-                        color: MD.Token.color.on_surface_variant
-                        typescale: MD.Token.typescale.body_small
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                MD.Switch {
-                    Accessible.name: qsTr("Online Fix for this game")
-                    checked: !!(root.info.onlineFixEnabled)
-                    onToggled: {
-                        LibraryFacade.setGameOnlineFixEnabled(root.gameId, checked)
-                        root.detailsRevision++
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: MD.Token.spacing.medium
-                visible: root.installed && !root.info.offlineMode && !!(root.info.canSwitchToSteamFix)
+                visible: root.installed && !root.info.managedSteamApi && !!(root.info.canSwitchToSteamFix)
 
                 MD.Label {
                     Layout.fillWidth: true
@@ -433,7 +405,7 @@ MD.BottomSheet {
 
             MD.Button {
                 mdState.type: MD.Enum.BtFilledTonal
-                visible: root.installed && !root.info.offlineMode
+                visible: root.installed && !root.info.managedSteamApi
                 enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
                 text: root.info.onlineFixPackageBackup ? qsTr("Restore pre-import files")
                                                        : qsTr("Import Online Fix package")
@@ -722,7 +694,7 @@ MD.BottomSheet {
         title: qsTr("Choose a Steam API DLL")
         nameFilters: [qsTr("Steam API DLLs (steam_api.dll steam_api64.dll)")]
         onAccepted: {
-            LibraryFacade.setGameOfflineMode(entryId, true, selectedFile)
+            LibraryFacade.setGameCompatibilityMode(entryId, "offline", selectedFile)
             root.detailsRevision++
         }
     }

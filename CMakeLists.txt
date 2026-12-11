@@ -268,6 +268,16 @@ qt_add_resources(arachnel_app "arachnel_offline_mode"
         resources/offline-mode/README.md
 )
 
+qt_add_resources(arachnel_app "arachnel_uc_online2"
+    PREFIX "/uc-online2"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/uc-online2"
+    FILES
+        resources/uc-online2/x86/steam_api.dll
+        resources/uc-online2/x64/steam_api64.dll
+        resources/uc-online2/LICENSE.md
+        resources/uc-online2/README.md
+)
+
 file(GLOB_RECURSE ARACHNEL_QML_FILES CONFIGURE_DEPENDS
      RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
      "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml")

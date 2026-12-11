@@ -1,5 +1,5 @@
 #include "library_controller.h"
-#include "offline_mode.h"
+#include "steam_api_mode.h"
 
 #include "catalog_genre_normalize.h"
 #include "catalog_model.h"
@@ -368,7 +368,6 @@ void LibraryController::addInstallDetails(QVariantMap& info, const QString& entr
             info.insert(QStringLiteral("downloadPath"), job->savePath);
     }
     info.insert(QStringLiteral("installed"), isEntryPlayable(entryId));
-    info.insert(QStringLiteral("offlineMode"), offlineModeEnabled(info.value(QStringLiteral("installPath")).toString()));
 
     const QString installPath = info.value(QStringLiteral("installPath")).toString();
     const LibraryGame* libraryGame = m_store ? m_store->gameById(entryId) : nullptr;
@@ -377,6 +376,15 @@ void LibraryController::addInstallDetails(QVariantMap& info, const QString& entr
     const FsProbe& probe = fsProbeFor(entryId, installPath, libraryGame);
     for (auto it = probe.fixInfo.constBegin(); it != probe.fixInfo.constEnd(); ++it)
         info.insert(it.key(), it.value());
+    const auto steamApiMode = installedSteamApiMode(installPath);
+    const bool managed = steamApiMode != SteamApiMode::Original;
+    info.insert(QStringLiteral("managedSteamApi"), managed);
+    QString compatibility = info.value(QStringLiteral("onlineFixEnabled")).toBool()
+        ? QStringLiteral("online-fix") : QStringLiteral("original");
+    if (managed)
+        compatibility = steamApiMode == SteamApiMode::UcOnline2
+            ? QStringLiteral("uc-online2") : QStringLiteral("offline");
+    info.insert(QStringLiteral("compatibilityMode"), compatibility);
     const int installKind = info.value(QStringLiteral("installKind")).toInt();
     const bool catalogWantsFix = installKind == static_cast<int>(InstallKind::BundledFix)
         || installKind == static_cast<int>(InstallKind::FixDownload);
