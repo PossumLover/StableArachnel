@@ -731,6 +731,33 @@ void CoreFlowTests::gameExecutableScoring()
     QCOMPARE(QDir(root.path()).relativeFilePath(found), winner);
 }
 
+void CoreFlowTests::downloadWithSmallExecutable_data()
+{
+    // "name:MiB" as in gameExecutableScoring.
+    QTest::addColumn<QStringList>("files");
+    QTest::addColumn<QString>("method");
+    QTest::newRow("tool beside an archive") << QStringList{"Game.part1.rar:1", "Tools/QuickSFV.exe:1"} << QString("portable-archive");
+    QTest::newRow("game beside an archive") << QStringList{"Game.part1.rar:1", "Game.exe:1"} << QString("portable-ready");
+    QTest::newRow("big game in a subfolder") << QStringList{"Game.part1.rar:1", "bin/Game.exe:40"} << QString("portable-ready");
+}
+
+void CoreFlowTests::downloadWithSmallExecutable()
+{
+    QFETCH(QStringList, files);
+    QFETCH(QString, method);
+    QTemporaryDir root;
+    QVERIFY(root.isValid());
+    for (const QString& spec : files) {
+        const QString path = root.filePath(spec.section(QLatin1Char(':'), 0, 0));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(spec.section(QLatin1Char(':'), 1).toLongLong() * 1024 * 1024));
+    }
+    // An archive that counted as an installed game would never be extracted.
+    QCOMPARE(analyzeDownloadPath(root.path()).methodId, method);
+}
+
 void CoreFlowTests::gameExecutableEntryLimit()
 {
     QTemporaryDir root;

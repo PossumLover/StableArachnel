@@ -171,7 +171,15 @@ bool isExcludedGameExecutable(const QString& fileName)
         || matchesAny(names.stemContains, [&](const QString& s) { return stem.contains(s); });
 }
 
-QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitle, int entryLimit)
+namespace {
+
+struct ScoredExecutable {
+    QString path;
+    qint64 score = 0;
+};
+
+ScoredExecutable bestGameExecutableInTree(const QString& rootDir, const QString& gameTitle,
+                                          int entryLimit)
 {
     const QString title = lettersAndDigits(gameTitle);
     QString bestPath;
@@ -196,7 +204,22 @@ QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitl
             bestPath = info.filePath();
         }
     }
-    return bestPath;
+    return {bestPath, bestScore};
+}
+
+/** Whether a download already holds its game. A small exe in a subfolder is more likely a tool
+ *  beside an archive, so only a score of zero or more counts here. */
+bool hasConfidentGameExecutable(const QString& rootDir)
+{
+    const ScoredExecutable best = bestGameExecutableInTree(rootDir, {}, -1);
+    return !best.path.isEmpty() && best.score >= 0;
+}
+
+} // namespace
+
+QString findGameExecutableInTree(const QString& rootDir, const QString& gameTitle, int entryLimit)
+{
+    return bestGameExecutableInTree(rootDir, gameTitle, entryLimit).path;
 }
 
 QString resolveTypedExecutable(const QString& installPath, const QString& typed)
@@ -285,7 +308,7 @@ QString findDownloadContentRoot(const QString& downloadPath)
     if (!dir.exists())
         return {};
 
-    if (!findGameExecutableInTree(downloadPath).isEmpty())
+    if (hasConfidentGameExecutable(downloadPath))
         return downloadPath;
 
     if (pathHasArchive(downloadPath))
@@ -317,7 +340,7 @@ InstallAnalysis analyzeDownloadPath(const QString& downloadPath)
                                    QStringLiteral("Setup executable found"), false);
     }
 
-    if (!findGameExecutableInTree(contentRoot).isEmpty()) {
+    if (hasConfidentGameExecutable(contentRoot)) {
         return makeInstallAnalysis(InstallKind::PortableArchive, QStringLiteral("portable-ready"),
                                    90, QStringLiteral("Game executable already present"), true);
     }

@@ -391,6 +391,19 @@ void CoreFlowTests::runtimeOptionalInstallerRunsOnce()
     QCOMPARE(fixture.runs(), (QStringList{run, run, run}));
 }
 
+void CoreFlowTests::runtimeDirectXInstallerRunsOnce()
+{
+    // A game's own DirectX subset can leave no d3dx9_43.dll, which is what Sprout looks for.
+    RuntimeFixture fixture;
+    QVERIFY(fixture.ready);
+    QVERIFY(fixture.addSteamInstaller("DirectX/Jun2010", "DXSETUP.exe", "/silent"));
+    const QString run = "DXSETUP.exe /silent";
+    QVERIFY(fixture.ensure({"228990"}).success);
+    QCOMPARE(fixture.runs(), QStringList{run});
+    QVERIFY(fixture.ensure({"228990"}).success);
+    QCOMPARE(fixture.runs(), QStringList{run});
+}
+
 void CoreFlowTests::runtimeInstallCancelled()
 {
     RuntimeFixture fixture;
