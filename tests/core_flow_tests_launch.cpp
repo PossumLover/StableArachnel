@@ -452,7 +452,9 @@ void CoreFlowTests::switchCompatibilityModes()
     QVERIFY(!QFileInfo::exists(install.filePath("OnlineFix64.dll")));
     library->setGameCompatibilityMode(game.id, "online-fix");
     QVERIFY(!details().value("steamOverlayCanToggle").toBool());
-    QVERIFY(!details().contains("photonComponents"));
+    QCOMPARE(details().value("gameEngine").toString(), "Unity");
+    QCOMPARE(details().value("windowsBits").toInt(), 64);
+    QCOMPARE(details().value("photonComponents").toStringList(), QStringList({"Realtime", "Voice"}));
     QCOMPARE(mode(), "online-fix");
     QVERIFY(!QFileInfo::exists(install.filePath("union-crax.ini")));
     library->setGameCompatibilityMode(game.id, "offline", QUrl::fromLocalFile(option.executable));

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QString>
-#include <QStringList>
 #include <optional>
 
 namespace arachnel::core {
@@ -13,7 +12,6 @@ enum class SteamApiMode { Original, Offline, UcOnline2 };
 SteamApiMode installedSteamApiMode(const QString& installPath);
 std::optional<bool> ucSteamOverlay(const QString& installPath);
 bool setUcSteamOverlay(const QString& installPath, bool enabled);
-QStringList photonComponents(const QString& executable);
 QString managedSteamAppIdFile(const QString& installPath);
 QString managedSteamExecutable(const QString& installPath);
 QString bundledSteamApiDll(SteamApiMode mode, const QString& executable);

@@ -398,31 +398,6 @@ bool setUcSteamOverlay(const QString& installPath, bool enabled)
     return ucOverlaySetting(installPath, enabled).has_value();
 }
 
-QStringList photonComponents(const QString& executable)
-{
-    const QFileInfo exe(executable);
-    if (!exe.isFile())
-        return {};
-    // Only inspect the selected game's managed assemblies. A package in a
-    // sibling game or another launcher's tools does not identify its backend.
-    const QDir managed(exe.dir().filePath(exe.completeBaseName() + QStringLiteral("_Data/Managed")));
-    const auto assemblies = managed.entryList({QStringLiteral("*.dll")}, QDir::Files | QDir::NoSymLinks);
-    const auto has = [&](const char* name) {
-        return assemblies.contains(QString::fromLatin1(name), Qt::CaseInsensitive);
-    };
-    QStringList components;
-    if (has("PhotonUnityNetworking.dll") || has("Photon.Pun.dll"))
-        components << QStringLiteral("PUN");
-    else if (has("PhotonRealtime.dll") || has("Photon.Realtime.dll"))
-        components << QStringLiteral("Realtime");
-    if (has("Fusion.Runtime.dll") || has("PhotonFusion.dll"))
-        components << QStringLiteral("Fusion");
-    if (has("PhotonVoice.dll") || has("PhotonVoice.API.dll") || has("PhotonVoice.PUN.dll")
-        || has("PhotonVoice.Unity.dll"))
-        components << QStringLiteral("Voice");
-    return components;
-}
-
 QString managedSteamAppIdFile(const QString& installPath)
 {
     if (installPath.isEmpty() || !QDir(installPath).exists(QLatin1String(kSteamApiModeState)))

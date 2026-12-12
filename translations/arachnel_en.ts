@@ -4309,6 +4309,21 @@
     </message>
 </context>
 <context>
+    <name>GameDetectionSummary</name>
+    <message>
+        <source>Windows %1-bit</source>
+        <translation>Windows %1-bit</translation>
+    </message>
+    <message>
+        <source>Linux %1-bit</source>
+        <translation>Linux %1-bit</translation>
+    </message>
+    <message>
+        <source>Detected %1</source>
+        <translation>Detected %1</translation>
+    </message>
+</context>
+<context>
     <name>GameSettingsSheet</name>
     <message>
         <source>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</source>
@@ -4397,8 +4412,24 @@
         <translation>Enable the overlay in Steam too. If the game freezes at startup, try turning this off.</translation>
     </message>
     <message>
-        <source>Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.</source>
-        <translation>Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.</translation>
+        <source>The game keeps its own Photon service. Test a private room to confirm multiplayer.</source>
+        <translation>The game keeps its own Photon service. Test a private room to confirm multiplayer.</translation>
+    </message>
+    <message>
+        <source>Game engine</source>
+        <translation>Game engine</translation>
+    </message>
+    <message>
+        <source>Executable type</source>
+        <translation>Executable type</translation>
+    </message>
+    <message>
+        <source>Multiplayer components</source>
+        <translation>Multiplayer components</translation>
+    </message>
+    <message>
+        <source>Steam API files</source>
+        <translation>Steam API files</translation>
     </message>
     <message>
         <location line="+80"/>

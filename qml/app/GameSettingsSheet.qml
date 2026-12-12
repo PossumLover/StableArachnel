@@ -334,6 +334,13 @@ MD.BottomSheet {
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Compatibility") }
 
+            GameDetectionSummary {
+                id: detection
+                Layout.fillWidth: true
+                details: root.info
+                visible: root.installed && text.length > 0
+            }
+
             readonly property bool hasWindowsSteamGame: root.installed && !!root.info.windowsExecutable
                 && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
             readonly property bool canChangeMode: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
@@ -412,8 +419,7 @@ MD.BottomSheet {
             MD.Label {
                 Layout.fillWidth: true
                 visible: root.info.compatibilityMode === "uc-online2" && (root.info.photonComponents ?? []).length > 0
-                text: qsTr("Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.")
-                      .arg((root.info.photonComponents ?? []).join(", "))
+                text: qsTr("The game keeps its own Photon service. Test a private room to confirm multiplayer.")
                 color: MD.Token.color.on_surface_variant
                 typescale: MD.Token.typescale.body_small
                 wrapMode: Text.WordWrap
@@ -605,6 +611,10 @@ MD.BottomSheet {
                                    : qsTr("None")
                         },
                         { label: qsTr("Install type"), value: root.info.installKindLabel ?? "" },
+                        { label: qsTr("Game engine"), value: detection.engine },
+                        { label: qsTr("Executable type"), value: detection.platform },
+                        { label: qsTr("Multiplayer components"), value: detection.components },
+                        { label: qsTr("Steam API files"), value: (root.info.steamApiPaths ?? []).join("\n") },
                         {
                             label: qsTr("Compatibility mode"),
                             value: compatibilitySelector.currentText || root.info.compatibilityMode || qsTr("Original files")

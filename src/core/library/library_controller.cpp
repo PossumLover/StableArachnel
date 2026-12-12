@@ -1,5 +1,6 @@
 #include "library_controller.h"
 #include "steam_api_mode.h"
+#include "game_detection.h"
 
 #include "catalog_genre_normalize.h"
 #include "catalog_model.h"
@@ -255,11 +256,17 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             const auto overlay = ucSteamOverlay(installPath);
             probe.fixInfo.insert(QStringLiteral("steamOverlayCanToggle"), overlay.has_value());
             probe.fixInfo.insert(QStringLiteral("steamOverlayForced"), overlay.value_or(false));
-            probe.fixInfo.insert(QStringLiteral("photonComponents"),
-                                 photonComponents(QDir(installPath).absoluteFilePath(exe)));
         }
-        probe.fixInfo.insert(QStringLiteral("windowsExecutable"),
-                             !exe.isEmpty() && peImageBits(QDir(installPath).absoluteFilePath(exe)) != 0);
+        const GameDetection detected = detectGameComponents(installPath, exe);
+        auto& info = probe.fixInfo;
+        info.insert(QStringLiteral("windowsExecutable"), detected.windowsBits != 0);
+        info.insert(QStringLiteral("windowsBits"), detected.windowsBits);
+        info.insert(QStringLiteral("elfBits"), detected.elfBits);
+        info.insert(QStringLiteral("gameEngine"), detected.engine);
+        info.insert(QStringLiteral("engineRuntime"), detected.runtime);
+        info.insert(QStringLiteral("photonComponents"), detected.photon);
+        info.insert(QStringLiteral("multiplayerComponents"), detected.services);
+        info.insert(QStringLiteral("steamApiPaths"), detected.steamLibraries);
     }
     return *m_fsProbe.insert(entryId, probe);
 }

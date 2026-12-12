@@ -21,7 +21,13 @@ This mode targets Steam multiplayer in Windows games. It requests genuine Steam 
 
 **Steam overlay (Shift+Tab)** starts enabled each time you select UC-ONLINE2. Enable it in Steam as well. Close the game before changing the switch. Sprout remembers it for this installation while UC-ONLINE2 is active. Turn it off and retry if startup hangs. Steam can use a different shortcut if you customized it.
 
-For Unity games, Sprout looks for Photon PUN, Realtime, Fusion and Voice assemblies in the selected game's `_Data/Managed` directory. A label identifies installed components. Games with compiled or renamed assemblies can use Photon without displaying a label. Sprout leaves the game's existing Photon service and region settings alone. Both players should use the same game build and region.
+### What Sprout detects
+
+Before choosing a mode, check **Compatibility** for the engine, executable type and multiplayer components found for the selected game. Expand **Installation details** to see the Steam API paths relative to the game folder.
+
+Sprout checks for Unity (including Mono and IL2CPP), Unreal Engine and Godot. It recognizes common Steamworks locations and Unity assembly names for Photon PUN, Realtime, Fusion, Voice, PlayFab, coherence, Mirror and Unity Netcode. For compiled Unity games it also reads the assembly list when present. Sprout leaves the game's Photon service and region settings alone.
+
+Detection is local and read-only. A game may ship a component it never uses. A missing label can mean files were renamed, packed, or stored in an unusual location. Sprout keeps your selected mode. Test multiplayer with the same game build and region.
 
 Use the [private multiplayer playtest](uc-playtest.md) to check overlay, invites, joining, voice and restoration separately.
 

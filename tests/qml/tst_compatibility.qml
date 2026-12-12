@@ -16,9 +16,29 @@ MD.Pane {
                 installedMode = mode
         }
     }
+    GameDetectionSummary {
+        id: detection
+        y: 100
+        width: 300
+        details: ({})
+    }
     TestCase {
         name: "CompatibilitySelector"
         when: windowShown
+
+        function test_detectionFollowsSelection() {
+            compare(detection.text, "")
+            detection.details = {gameEngine: "Unity", engineRuntime: "IL2CPP", windowsBits: 64,
+                                 multiplayerComponents: ["Steamworks", "Photon (PUN)"]}
+            compare(detection.engine, "Unity IL2CPP")
+            compare(detection.platform, "Windows 64-bit")
+            compare(detection.components, "Steamworks, Photon (PUN)")
+            verify(detection.text.includes("Photon (PUN)"))
+            detection.details = {elfBits: 32}
+            compare(detection.text, "Linux 32-bit")
+            detection.details = {}
+            compare(detection.text, "")
+        }
 
         function test_switchAndReject() {
             compare(selector.count, 4)

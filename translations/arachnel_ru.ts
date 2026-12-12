@@ -4337,6 +4337,21 @@
     </message>
 </context>
 <context>
+    <name>GameDetectionSummary</name>
+    <message>
+        <source>Windows %1-bit</source>
+        <translation>Windows, %1 бит</translation>
+    </message>
+    <message>
+        <source>Linux %1-bit</source>
+        <translation>Linux, %1 бит</translation>
+    </message>
+    <message>
+        <source>Detected %1</source>
+        <translation>Обнаружено %1</translation>
+    </message>
+</context>
+<context>
     <name>GameSettingsSheet</name>
     <message>
         <source>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</source>
@@ -4565,8 +4580,24 @@
         <translation>Включите оверлей и в Steam. Если игра зависает при запуске, попробуйте отключить эту настройку.</translation>
     </message>
     <message>
-        <source>Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.</source>
-        <translation>Обнаружены компоненты Photon (%1). Игра использует свой сервис. Проверьте сетевую игру в закрытой комнате.</translation>
+        <source>The game keeps its own Photon service. Test a private room to confirm multiplayer.</source>
+        <translation>Игра использует свой сервис Photon. Проверьте сетевую игру в закрытой комнате.</translation>
+    </message>
+    <message>
+        <source>Game engine</source>
+        <translation>Игровой движок</translation>
+    </message>
+    <message>
+        <source>Executable type</source>
+        <translation>Тип исполняемого файла</translation>
+    </message>
+    <message>
+        <source>Multiplayer components</source>
+        <translation>Компоненты сетевой игры</translation>
+    </message>
+    <message>
+        <source>Steam API files</source>
+        <translation>Файлы Steam API</translation>
     </message>
     <message>
         <location line="+80"/>

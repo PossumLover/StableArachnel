@@ -1,6 +1,7 @@
 #include "library_health.h"
 #include "library_model.h"
 #include "steam_api_mode.h"
+#include "game_detection.h"
 #include "online_fix_overlay.h"
 
 #include <QCryptographicHash>
@@ -371,12 +372,83 @@ private slots:
         QVERIFY(writeFile(exe, peHeader()));
         QVERIFY(QDir(root.path()).mkpath("Other_Data/Managed"));
         QVERIFY(writeFile(root.filePath("Other_Data/Managed/PhotonVoice.dll"), "other"));
-        QVERIFY(photonComponents(exe).isEmpty());
+        QVERIFY(detectGameComponents(root.path(), exe).photon.isEmpty());
         QVERIFY(QDir(root.path()).mkpath("Game_Data/Managed"));
         for (const auto name : {"PhotonUnityNetworking.dll", "PhotonRealtime.dll", "Fusion.Runtime.dll"}) {
             QVERIFY(writeFile(root.filePath(QStringLiteral("Game_Data/Managed/") + name), "test"));
         }
-        QCOMPARE(photonComponents(exe), QStringList({"PUN", "Fusion"}));
+        QCOMPARE(detectGameComponents(root.path(), exe).photon, QStringList({"PUN", "Fusion"}));
+    }
+
+    void unityDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        QVERIFY(dir.mkpath("Game_Data/Plugins/x86_64"));
+        QVERIFY(dir.mkpath("Game_Data/Managed"));
+        QVERIFY(writeFile(dir.filePath("Game.exe"), peHeader()));
+        QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "assembly"));
+        const auto library = QStringLiteral("Game_Data/Plugins/x86_64/steam_api64.dll");
+        QVERIFY(writeFile(dir.filePath(library), peHeader()));
+        auto game = detectGameComponents(root.path(), "Game.exe");
+        QCOMPARE(game.windowsBits, 64);
+        QCOMPARE(game.engine, "Unity");
+        QCOMPARE(game.runtime, "Mono");
+        QCOMPARE(game.steamLibraries, QStringList{library});
+        QCOMPARE(game.services, QStringList{"Steamworks"});
+
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "assembly"));
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"),
+            R"({"names":["PhotonRealtime.dll","PhotonVoice.PUN.dll","PlayFabSDK.dll","coherence.Toolkit.dll"]})"));
+        game = detectGameComponents(root.path(), "Game.exe");
+        QCOMPARE(game.runtime, "IL2CPP");
+        QCOMPARE(game.services, QStringList({"Steamworks", "Photon (Realtime, Voice)", "PlayFab", "coherence"}));
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"), "invalid"));
+        QVERIFY(detectGameComponents(root.path(), "Game.exe").photon.isEmpty());
+    }
+
+    void unrealDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString dll = "Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64/steam_api64.dll";
+        const QString exe = "Game/Binaries/Win64/Game-Win64-Shipping.exe";
+        QVERIFY(dir.mkpath(QFileInfo(exe).path()));
+        QVERIFY(dir.mkpath(QFileInfo(dll).path()));
+        QVERIFY(writeFile(dir.filePath(exe), peHeader()));
+        QVERIFY(writeFile(dir.filePath(dll), peHeader()));
+        const auto game = detectGameComponents(root.path(), dir.filePath(exe));
+        QCOMPARE(game.engine, "Unreal Engine");
+        QCOMPARE(game.steamLibraries, QStringList{dll});
+        QCOMPARE(game.services, QStringList{"Steamworks"});
+    }
+
+    void nativeAndUnknownDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QTemporaryDir other;
+        QVERIFY(other.isValid());
+        QVERIFY(writeFile(other.filePath("Other.exe"), peHeader()));
+        QCOMPARE(detectGameComponents(root.path(), other.filePath("Other.exe")).windowsBits, 0);
+        QVERIFY(writeFile(root.filePath("Game.x86_64"), elfHeader()));
+        QVERIFY(writeFile(root.filePath("Game.pck"), "GDPC"));
+        QVERIFY(writeFile(root.filePath("libsteam_api.so"), elfHeader()));
+        const auto game = detectGameComponents(root.path(), "Game.x86_64");
+        QCOMPARE(game.engine, "Godot");
+        QCOMPARE(game.elfBits, 64);
+        QCOMPARE(game.windowsBits, 0);
+        QCOMPARE(game.services, QStringList{"Steamworks"});
+        auto x86 = peHeader();
+        x86.replace(0x44, 2, QByteArray("\x4c\x01", 2));
+        QVERIFY(writeFile(root.filePath("Other.exe"), x86));
+        QVERIFY(writeFile(root.filePath("steam_api.dll"), peHeader()));
+        const auto unknown = detectGameComponents(root.path(), "Other.exe");
+        QCOMPARE(unknown.windowsBits, 32);
+        QVERIFY(unknown.engine.isEmpty());
+        QVERIFY(unknown.services.isEmpty());
     }
 
     void legacyOfflineUpgrade()
