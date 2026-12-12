@@ -85,21 +85,21 @@ private slots:
     }
 #endif
 
-    void ucUsesGameOverlayId()
+    void ucUsesSpacewarWithAndWithoutOverlay()
     {
         LaunchInfo info;
         auto& env = info.environmentExtras;
         env.insert("SteamAppId", "123");
         env.insert("SteamGameId", "123");
-        applyUcSteamOverlay(info, "123", true);
-        QCOMPARE(env.value("SteamOverlayGameId"), "123");
+        applyUcSteamEnvironment(info, true);
+        QCOMPARE(env.value("SteamOverlayGameId"), "480");
 #if defined(Q_OS_LINUX)
         QCOMPARE(env.value("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), "1");
 #endif
-        applyUcSteamOverlay(info, "123", false);
+        applyUcSteamEnvironment(info, false);
         QVERIFY(!env.contains("SteamOverlayGameId"));
-        QCOMPARE(env.value("SteamAppId"), "123");
-        QCOMPARE(env.value("SteamGameId"), "123");
+        QCOMPARE(env.value("SteamAppId"), "480");
+        QCOMPARE(env.value("SteamGameId"), "480");
 #if defined(Q_OS_LINUX)
         QCOMPARE(env.value("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), "0");
         QVERIFY(env.value("LD_PRELOAD").isEmpty());

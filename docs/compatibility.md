@@ -8,13 +8,15 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 | Online Fix | Enables the existing Online Fix package. This option appears only when Sprout detects one. |
 | Offline Mode | Uses the offline DLL or a custom offline DLL you select. |
 | ReFix | Detects a separately installed ReFix LAN or Mixed setup and launches the selected Windows Steam game. |
-| UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with the game's Steam App ID and local saves. |
+| UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with Spacewar (480) for multiplayer and local saves. |
 
 ## Using UC-ONLINE2
 
 1. Check **Launch → Executable**. Select the program that runs the game. Some games start a separate launcher first. For Unreal games, look for the game executable in the game's `Binaries/Win64` folder.
 2. Select **UC-ONLINE2**. Sprout disables the existing Online Fix overlay and backs up the Steam API DLL, the Steam app ID file and any existing `union-crax.ini`.
 3. Start Steam, sign in with the account that owns the game and launch the game from Sprout.
+
+Steam may show **Spacewar** while playing. Sprout uses App ID 480 for multiplayer and keeps the game's ID in `ogAppId` and your library. Existing Sprout-generated configurations update automatically at launch. The overlay preference and original backups are preserved. Custom configurations require review.
 
 This mode targets Steam multiplayer in Windows games. It requests genuine Steam tickets. The optional backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
 

@@ -4330,8 +4330,8 @@
         <translation>Updates paused while ReFix is installed.</translation>
     </message>
     <message>
-        <source>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</source>
-        <translation>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</translation>
+        <source>Start Steam with the account that owns this game. UC-ONLINE2 uses Spacewar (480) for multiplayer and saves locally. Select Original files before changing the executable.</source>
+        <translation>Start Steam with the account that owns this game. UC-ONLINE2 uses Spacewar (480) for multiplayer and saves locally. Select Original files before changing the executable.</translation>
     </message>
     <message>
         <source>Select Original files before changing the executable or launch mode.</source>
@@ -7245,6 +7245,10 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 </context>
 <context>
     <name>OfflineMode</name>
+    <message>
+        <source>Could not update UC-ONLINE2. Check the game ID and compatibility files.</source>
+        <translation>Could not update UC-ONLINE2. Check the game ID and compatibility files.</translation>
+    </message>
     <message>
         <source>UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.</source>
         <translation>UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.</translation>

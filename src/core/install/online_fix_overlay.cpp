@@ -1091,11 +1091,14 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
     return true;
 }
 
-void applyUcSteamOverlay(LaunchInfo& info, const QString& appId, bool enabled)
+void applyUcSteamEnvironment(LaunchInfo& info, bool enabled)
 {
+    const auto appId = QString::fromLatin1(kUcMultiplayerId);
     auto& env = info.environmentExtras;
+    env.insert(QStringLiteral("SteamAppId"), appId);
+    env.insert(QStringLiteral("SteamGameId"), appId);
     env.remove(QStringLiteral("SteamOverlayGameId"));
-    if (!enabled || appId.isEmpty()) {
+    if (!enabled) {
 #if defined(Q_OS_LINUX)
         env.insert(QStringLiteral("LD_PRELOAD"), QString());
         env.insert(QStringLiteral("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), QStringLiteral("0"));

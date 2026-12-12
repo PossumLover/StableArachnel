@@ -765,7 +765,7 @@ void LaunchController::appendGameDiagnostics(QStringList& extras, const LibraryG
         return;
     }
     if (installedSteamApiMode(game.installPath) == SteamApiMode::UcOnline2) {
-        extras.append(QStringLiteral("UC-ONLINE2: Steam App ID %1").arg(realSteamAppId(game)));
+        extras.append(QStringLiteral("UC-ONLINE2: Original App ID %1").arg(realSteamAppId(game)));
         return;
     }
     const OnlineFixOverlayState of = detectOnlineFixOverlay(game.installPath);
@@ -1155,19 +1155,30 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
         }
     }
     const QString appId = realSteamAppId(game);
+    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId)) {
+        const auto error = QCoreApplication::translate("OfflineMode",
+            "Could not update UC-ONLINE2. Check the game ID and compatibility files.");
+        logLine(error);
+        if (m_hooks.notice)
+            m_hooks.notice(error);
+        return false;
+    }
     if (ucOnline)
         info.environmentExtras.insert(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"), QStringLiteral("1"));
     else
         info.environmentExtras.remove(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"));
     info.environmentExtras.remove(QStringLiteral("LD_PRELOAD"));
     info.environmentExtras.remove(QStringLiteral("WINEDLLOVERRIDES"));
-    info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
-    info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
     if (ucOnline) {
         const bool overlayEnabled = ucSteamOverlay(game.installPath).value_or(false);
-        applyUcSteamOverlay(info, appId, overlayEnabled);
+        applyUcSteamEnvironment(info, overlayEnabled);
+        logLine(QStringLiteral("UC-ONLINE2: Spacewar (%1), original App ID %2")
+                    .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
+    } else {
+        info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
+        info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
     }
     info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
     logLine(ucOnline ? QCoreApplication::translate("OfflineMode", "Launching with UC-ONLINE2.")

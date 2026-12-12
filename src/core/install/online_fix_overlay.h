@@ -71,7 +71,7 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
                                 const QString& executablePath, const QString& realAppId,
                                 QString* summaryOut = nullptr, QString* error = nullptr);
 
-void applyUcSteamOverlay(LaunchInfo& info, const QString& appId, bool enabled);
+void applyUcSteamEnvironment(LaunchInfo& info, bool enabled);
 
 bool steamOverlayForced(const QString& installPath);
 bool setSteamOverlayForced(const QString& installPath, bool forced);

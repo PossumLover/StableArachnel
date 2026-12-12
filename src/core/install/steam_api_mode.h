@@ -7,6 +7,9 @@ namespace arachnel::core {
 
 inline constexpr auto kSteamApiModeState = ".sprout-offline.json";
 
+inline constexpr char kUcMultiplayerId[] = "480"; // Spacewar
+bool prepareUcMultiplayer(const QString& installPath, const QString& gameId);
+
 enum class SteamApiMode { Original, Offline, UcOnline2 };
 
 SteamApiMode installedSteamApiMode(const QString& installPath);

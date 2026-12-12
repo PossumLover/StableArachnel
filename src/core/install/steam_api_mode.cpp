@@ -79,11 +79,12 @@ QString dllName(int bits)
     return bits == 64 ? QStringLiteral("steam_api64.dll") : QStringLiteral("steam_api.dll");
 }
 
-QByteArray ucConfig(const QString& appId, bool overlay = true)
+QByteArray ucConfig(const QString& appId, bool overlay = true, bool legacy = false)
 {
-    // Keep the real Steam App ID and request genuine tickets.
+    // The multiplayer ID is separate from the game that owns the install and saves.
     const QByteArray id = appId.toLatin1();
-    return "[Settings]\nAppId=" + id + "\nogAppId=" + id
+    const QByteArray multiplayer = legacy ? id : QByteArray(kUcMultiplayerId);
+    return "[Settings]\nAppId=" + multiplayer + "\nogAppId=" + id
         + "\nForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n"
           "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n"
         + (overlay ? "LoadOverlay=yes\n" : "LoadOverlay=no\n");
@@ -94,18 +95,27 @@ std::optional<bool> readOverlay(const QString& path, const QString& appId)
     if (QFileInfo(path).isSymLink() || QFileInfo(path).size() > 4096)
         return std::nullopt;
     const auto bytes = fileData(path);
-    const auto enabled = ucConfig(appId);
-    // Earlier previews relied on UC's default (on) and omitted the key.
-    if (bytes == enabled || bytes == enabled.first(enabled.lastIndexOf("LoadOverlay=")))
-        return true;
-    if (bytes == ucConfig(appId, false))
-        return false;
+    // Accept only exact Sprout templates, including pre-Spacewar previews.
+    for (const bool legacy : {false, true}) {
+        const auto enabled = ucConfig(appId, true, legacy);
+        if (bytes == enabled || bytes == enabled.first(enabled.lastIndexOf("LoadOverlay=")))
+            return true;
+        if (bytes == ucConfig(appId, false, legacy))
+            return false;
+    }
     return std::nullopt;
 }
 
 bool isUcMode(const QJsonObject& state)
 {
     return state.value(QStringLiteral("mode")).toString() == QStringLiteral("uc-online2");
+}
+
+// Both IDs are valid during an interrupted migration. Offline always uses the game ID.
+bool managedId(const QJsonObject& state, const QByteArray& value)
+{
+    return value == state.value(QStringLiteral("appId")).toString().toLatin1()
+        || (isUcMode(state) && value == kUcMultiplayerId);
 }
 
 // Older Offline Mode and UC installs always put all three files together.
@@ -162,6 +172,16 @@ bool preserveEdits(const QString& path, const QByteArray& generated,
     return QFile::copy(path, copy);
 }
 
+bool preserveAppIdEdits(const QString& path, const QJsonObject& state)
+{
+    if (QFileInfo(path).isSymLink())
+        return false;
+    if (managedId(state, fileData(path).trimmed()))
+        return true;
+    return preserveEdits(path, state.value(QStringLiteral("appId")).toString().toLatin1(),
+                         state.value(QStringLiteral("originalAppId")), true);
+}
+
 QString restore(const QDir& root, const QString& statePath, const QJsonObject& state)
 {
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
@@ -176,7 +196,7 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
     const QDir configDir(directory);
     const QString appIdPath = configDir.filePath(QLatin1String(kAppId));
     const QString id = state.value(QStringLiteral("appId")).toString();
-    if (!preserveEdits(appIdPath, id.toLatin1(), state.value(QStringLiteral("originalAppId")), true))
+    if (!preserveAppIdEdits(appIdPath, state))
         return message("Could not restore the previous Steam app ID file.");
     if (isUcMode(state)) {
         const auto path = configDir.filePath(QLatin1String(kUcConfig));
@@ -330,7 +350,8 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
 
     QString error;
     if ((!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
-        && save(dll, incoming) && save(appIdPath, appId.toLatin1())
+        && save(dll, incoming)
+        && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
         && (mode != SteamApiMode::UcOnline2 || save(configPath, ucConfig(appId))))
         return {};
     const QString restoreError = restore(root, statePath, state);
@@ -398,6 +419,34 @@ bool setUcSteamOverlay(const QString& installPath, bool enabled)
     return ucOverlaySetting(installPath, enabled).has_value();
 }
 
+bool prepareUcMultiplayer(const QString& installPath, const QString& gameId)
+{
+    const auto canonical = QFileInfo(installPath).canonicalFilePath();
+    if (canonical.isEmpty() || gameId.isEmpty())
+        return false;
+    const QDir root(canonical);
+    QLockFile lock(root.filePath(QLatin1String(kSteamApiModeState)) + QStringLiteral(".lock"));
+    if (!lock.tryLock())
+        return false;
+    const auto state = readState(root);
+    if (!isUcMode(state) || state.value(QStringLiteral("appId")).toString() != gameId)
+        return false;
+    const auto appFile = managedSteamAppIdFile(canonical);
+    if (appFile.isEmpty())
+        return false;
+    const auto id = fileData(appFile).trimmed();
+    const auto ini = QFileInfo(appFile).dir().filePath(QLatin1String(kUcConfig));
+    const auto overlay = readOverlay(ini, gameId);
+    if (!managedId(state, id) || !overlay.has_value())
+        return false;
+
+    // Each atomic write is safe to retry. Leave the original restore records untouched.
+    const auto desired = ucConfig(gameId, *overlay);
+    if (fileData(ini) != desired && !save(ini, desired))
+        return false;
+    return id == kUcMultiplayerId || save(appFile, QByteArray(kUcMultiplayerId));
+}
+
 QString managedSteamAppIdFile(const QString& installPath)
 {
     if (installPath.isEmpty() || !QDir(installPath).exists(QLatin1String(kSteamApiModeState)))
@@ -447,7 +496,7 @@ QString activeSteamApiDll(const QString& installPath, const QString& executable)
     const auto appDir = isUcMode(state) ? exe.dir() : QFileInfo(dll).dir();
     const QString appIdPath = appDir.filePath(QLatin1String(kAppId));
     if (QFileInfo(appIdPath).isSymLink()
-        || fileData(appIdPath).trimmed() != state.value(QStringLiteral("appId")).toString().toLatin1()
+        || !managedId(state, fileData(appIdPath).trimmed())
         || digest(fileData(dll)) != state.value(QStringLiteral("replacement")).toString())
         return {};
     if (isUcMode(state)) {

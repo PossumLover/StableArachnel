@@ -387,7 +387,7 @@ MD.BottomSheet {
                 Layout.fillWidth: true
                 visible: root.managed && !root.externalReFix
                 text: root.info.compatibilityMode === "uc-online2"
-                      ? qsTr("Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.")
+                      ? qsTr("Start Steam with the account that owns this game. UC-ONLINE2 uses Spacewar (480) for multiplayer and saves locally. Select Original files before changing the executable.")
                       : qsTr("Select Original files before changing the executable or launch mode.")
                 color: MD.Token.color.on_surface_variant
                 typescale: MD.Token.typescale.body_small

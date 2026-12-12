@@ -12,7 +12,7 @@ Test only Steam games you own. **Do not change ownership settings.** A successfu
 
 - [ ] Enable the Steam overlay in Steam. Select **UC-ONLINE2** in Sprout. Confirm **Steam overlay (Shift+Tab)** starts on and note any Photon components shown.
 - [ ] On Windows, if Sprout cannot locate the active Steam client, close your games, choose **Steam → Exit**, then reopen Steam and sign back in. Retry before changing the installation.
-- [ ] Launch the game from Sprout. Record the game build, platform, Steam App ID and whether the main menu opens. UC-ONLINE2 requests the game's own App ID. Spacewar presence is not a test of multiplayer. Check the launch log for a Steamworks initialization error even if the menu opens.
+- [ ] Launch the game from Sprout. Record the game build, platform, Steam App ID and whether the main menu opens. Check the log for Spacewar (480) and the correct original game ID. Confirm Steam presence, then test hosting and joining separately. Check the launch log for a Steamworks initialization error even if the menu opens.
 - [ ] Press **Shift+Tab** to open the Steam overlay. Press it again to return to the game.
 - [ ] Have a friend host a private session and send you a Steam invite. Confirm you receive it and accept it.
 - [ ] For a Photon game, verify you actually join the same private room. Confirm both players see each other and can see each other's actions in gameplay.

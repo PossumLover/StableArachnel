@@ -376,7 +376,8 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QByteArray configured = file.readAll();
         file.close();
-        QVERIFY(configured.contains("AppId=123\n"));
+        QVERIFY(configured.contains("\nAppId=480\nogAppId=123\n"));
+        QVERIFY(configured.contains("PassthroughTicket=true\n"));
         QVERIFY(configured.contains("ForceOwnership=false\n"));
         QVERIFY(configured.contains("EmulateTicket=false\n"));
 
@@ -387,6 +388,53 @@ private slots:
         QFile originalDll(dll);
         QVERIFY(originalDll.open(QIODevice::ReadOnly));
         QCOMPARE(originalDll.readAll(), original);
+    }
+
+    void ucSpacewarUpgrade()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto ini = root.filePath("union-crax.ini");
+        const auto app = root.filePath("steam_appid.txt");
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+        QVERIFY(writeFile(app, "original"));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        QCOMPARE(read(app), "480");
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        const auto current = read(ini);
+        QVERIFY(current.contains("\nAppId=480\nogAppId=123\n"));
+        const auto previous = QByteArray(current).replace("\nAppId=480\n", "\nAppId=123\n");
+        QVERIFY(writeFile(ini, previous));
+        QVERIFY(writeFile(app, "123\r\n"));
+        QVERIFY(!activeSteamApiDll(root.path(), exe).isEmpty());
+        QVERIFY(!prepareUcMultiplayer(root.path(), "456"));
+        QCOMPARE(read(ini), previous);
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QCOMPARE(read(app), "480");
+        QCOMPARE(read(ini), current);
+        QVERIFY(!ucSteamOverlay(root.path()).value_or(true));
+        QVERIFY(writeFile(app, "123"));
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QCOMPARE(read(app), "480");
+        QVERIFY(writeFile(ini, "custom"));
+        QVERIFY(!prepareUcMultiplayer(root.path(), "123"));
+        QCOMPARE(read(ini), "custom");
+        QVERIFY(writeFile(ini, current));
+        QVERIFY(writeFile(app, "999"));
+        QVERIFY(!prepareUcMultiplayer(root.path(), "123"));
+        QCOMPARE(read(app), "999");
+        QVERIFY(writeFile(app, "480\n"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(read(app), "original");
+        QVERIFY(!QFileInfo::exists(ini));
+        QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
     }
 
     void ucOverlayRoundTrip()
