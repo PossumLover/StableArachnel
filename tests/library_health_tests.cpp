@@ -1,4 +1,5 @@
 #include "library_health.h"
+#include "refix_install.h"
 #include "library_model.h"
 #include "steam_api_mode.h"
 #include "game_detection.h"
@@ -76,6 +77,68 @@ class LibraryHealthTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void reFixDetection()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        LibraryGame game;
+        game.id = "steam-123";
+        game.installPath = folder.path();
+        game.executableOverride = "Game.exe";
+        const auto status = [&] { return inspectReFix(game).status; };
+        using Status = ReFixInstall::Status;
+        const QString config = folder.filePath("ReFix.ini");
+        const QByteArray base = "[Steam]\nRealAppId=123\n[Online]\nMode=goldberg\n";
+        QVERIFY(writeFile(folder.filePath("Game.exe"), peHeader()));
+        QCOMPARE(status(), Status::Absent);
+        QVERIFY(writeFile(config, base));
+        QCOMPARE(status(), Status::Incomplete);
+        QVERIFY(writeFile(folder.filePath("steam_api64.dll"), peHeader()));
+        QVERIFY(writeFile(folder.filePath("winmm.dll"), {}));
+        QCOMPARE(status(), Status::Unclear);
+        QVERIFY(writeFile(folder.filePath("refix_steamhost64.exe"), {}));
+        QCOMPARE(status(), Status::Unclear);
+        QVERIFY(writeFile(folder.filePath("refix_steamlink64.dll"), {}));
+        QCOMPARE(status(), Status::Mixed);
+        QVERIFY(writeFile(config, base + "[SteamLink]\nEnabled=0\n"));
+        QCOMPARE(status(), Status::Lan);
+        game.steamAppId = "124";
+        QCOMPARE(status(), Status::Conflict);
+        game.steamAppId.clear();
+        QVERIFY(writeFile(folder.filePath("OnlineFix64.dll"), {}));
+        QCOMPARE(status(), Status::Conflict);
+        QVERIFY(QFile::remove(folder.filePath("OnlineFix64.dll")));
+        QVERIFY(writeFile(config, "[Online]\nMode=valve\n"));
+        QCOMPARE(status(), Status::Unsupported);
+        QVERIFY(QFile::remove(config));
+        QCOMPARE(status(), Status::Absent);
+    }
+
+    void reFixNested()
+    {
+        QTemporaryDir folder;
+        QDir root(folder.path());
+        QVERIFY(root.mkpath("Engine/Binaries"));
+        QVERIFY(root.mkpath("Game/Binaries/Win64"));
+        QDir bin(root.filePath("Game/Binaries/Win64"));
+        LibraryGame game;
+        game.id = "steam-123";
+        game.title = "Game";
+        game.installPath = folder.path();
+        QVERIFY(writeFile(bin.filePath("Game.exe"), peHeader()));
+        QVERIFY(writeFile(bin.filePath("steam_api64.dll"), peHeader()));
+        QVERIFY(writeFile(bin.filePath("ReFix.ini"), "[Steam]\nRealAppId=123\n[Online]\nMode=goldberg\n"));
+        QVERIFY(inspectReFix(game).playable());
+        QVERIFY(writeFile(bin.filePath("refixmod.exe"), peHeader()));
+        QVERIFY(inspectReFix(game).playable());
+        QVERIFY(writeFile(bin.filePath("Other.exe"), peHeader()));
+        QVERIFY(!inspectReFix(game).playable());
+        game.executableOverride = "Game/Binaries/Win64/Game.exe";
+        QVERIFY(inspectReFix(game).playable());
+        game.executableOverride = "Other.exe";
+        QVERIFY(!inspectReFix(game).playable());
+    }
+
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);

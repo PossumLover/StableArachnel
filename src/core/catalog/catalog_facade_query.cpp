@@ -77,8 +77,10 @@ QString firstBannerFromEntry(const CatalogEntry& entry)
 
 } // namespace
 
-QVariantMap CatalogFacade::entryDetails(const QString& entryId) const
+QVariantMap CatalogFacade::entryDetails(const QString& entryId, bool refreshInstall) const
 {
+    if (refreshInstall && m_services.libraryController)
+        m_services.libraryController->invalidateInstallProbe(entryId);
     return m_services.libraryController ? m_services.libraryController->entryDetails(entryId) : QVariantMap();
 }
 

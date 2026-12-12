@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "game_update_service.h"
 #include "version_compare.h"
 
@@ -157,7 +158,7 @@ void GameUpdateService::runAutoInstallUpdates()
         return;
     int started = 0;
     for (const LibraryGame& game : m_store->games()) {
-        if (!game.hasUpdate || !game.autoUpdate
+        if (!game.hasUpdate || !game.autoUpdate || inspectReFix(game).present()
             || (m_hooks.entryPlayable && !m_hooks.entryPlayable(game.id))
             || (m_hooks.entryHasActiveJob && m_hooks.entryHasActiveJob(game.id))
             || (m_hooks.catalogUpdateHasDlcRisk && m_hooks.catalogUpdateHasDlcRisk(game.id)))

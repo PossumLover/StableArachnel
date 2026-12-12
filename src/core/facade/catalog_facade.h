@@ -105,7 +105,7 @@ public:
     Q_INVOKABLE void searchCatalog(const QString& sourceId, const QString& query);
     /** Refresh Steam/plugin addons into the catalog cache (async). Returns true if already ready. */
     Q_INVOKABLE bool ensureCatalogAddons(const QString& entryId);
-    Q_INVOKABLE QVariantMap entryDetails(const QString& entryId) const;
+    Q_INVOKABLE QVariantMap entryDetails(const QString& entryId, bool refreshInstall = false) const;
     Q_INVOKABLE QString suggestionCoverUrl(const QString& gameId, const QString& gameTitle) const;
     Q_INVOKABLE void refreshCatalog(const QString& sourceId);
     Q_INVOKABLE void setActiveCatalogSource(const QString& sourceId);

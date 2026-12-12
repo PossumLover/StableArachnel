@@ -22,6 +22,13 @@ MD.Pane {
         width: 300
         details: ({})
     }
+    ReFixPanel {
+        id: panel
+        y: 150
+        width: 420
+        mode: selector.installedMode
+        issue: ""
+    }
     TestCase {
         name: "CompatibilitySelector"
         when: windowShown
@@ -38,6 +45,19 @@ MD.Pane {
             compare(detection.text, "Linux 32-bit")
             detection.details = {}
             compare(detection.text, "")
+        }
+
+        function test_reFix() {
+            selector.installedMode = "refix-lan"
+            compare(selector.count, 1)
+            compare(selector.displayText, "ReFix LAN")
+            verify(panel.installed)
+            selector.installedMode = "refix-mixed"
+            compare(selector.displayText, "ReFix Mixed")
+            selector.installedMode = "refix"
+            compare(selector.displayText, "ReFix")
+            selector.installedMode = "online-fix"
+            verify(!panel.installed)
         }
 
         function test_switchAndReject() {

@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "library_controller.h"
 #include "steam_api_mode.h"
 #include "game_detection.h"
@@ -250,7 +251,8 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
     probe.unsteamInfo = unsteamOverlayInfo(installPath);
     probe.steamlessInfo = SteamlessService::installInfo(installPath);
     if (game && !game->installPath.isEmpty() && QFileInfo::exists(game->installPath)) {
-        probe.defaultExe = computeDefaultExecutable(*game);
+        const auto refix = inspectReFix(*game);
+        probe.defaultExe = refix.present() ? refix.executable : computeDefaultExecutable(*game);
         const auto exe = game->executableOverride.isEmpty() ? probe.defaultExe : game->executableOverride;
         if (installedSteamApiMode(installPath) == SteamApiMode::UcOnline2) {
             const auto overlay = ucSteamOverlay(installPath);
@@ -259,6 +261,12 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         }
         const GameDetection detected = detectGameComponents(installPath, exe);
         auto& info = probe.fixInfo;
+        if (refix.present()) {
+            info.clear();
+            probe.unsteamInfo.clear();
+            info.insert(QStringLiteral("refixMode"), refix.mode());
+            info.insert(QStringLiteral("refixIssue"), refix.issue());
+        }
         info.insert(QStringLiteral("windowsExecutable"), detected.windowsBits != 0);
         info.insert(QStringLiteral("windowsBits"), detected.windowsBits);
         info.insert(QStringLiteral("elfBits"), detected.elfBits);
@@ -409,12 +417,15 @@ void LibraryController::addInstallDetails(QVariantMap& info, const QString& entr
     if (managed)
         compatibility = steamApiMode == SteamApiMode::UcOnline2
             ? QStringLiteral("uc-online2") : QStringLiteral("offline");
+    if (info.contains(QStringLiteral("refixMode")))
+        compatibility = info.value(QStringLiteral("refixMode")).toString();
     info.insert(QStringLiteral("compatibilityMode"), compatibility);
     const int installKind = info.value(QStringLiteral("installKind")).toInt();
     const bool catalogWantsFix = installKind == static_cast<int>(InstallKind::BundledFix)
         || installKind == static_cast<int>(InstallKind::FixDownload);
     info.insert(QStringLiteral("onlineFixRelevant"),
-                probe.fixInfo.value(QStringLiteral("onlineFixPresent")).toBool() || catalogWantsFix);
+                !info.contains(QStringLiteral("refixMode"))
+                    && (probe.fixInfo.value(QStringLiteral("onlineFixPresent")).toBool() || catalogWantsFix));
 
     for (auto it = probe.unsteamInfo.constBegin(); it != probe.unsteamInfo.constEnd(); ++it)
         info.insert(it.key(), it.value());
@@ -499,7 +510,7 @@ void LibraryController::setGameUnsteamEnabled(const QString& entryId, bool enabl
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
-    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original || inspectReFix(*existing).present())
         return;
 
     QString error;
@@ -548,7 +559,7 @@ void LibraryController::switchGameToSteamFix(const QString& entryId)
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
-    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original || inspectReFix(*existing).present())
         return;
     QString summary;
     QString error;
@@ -574,6 +585,8 @@ void LibraryController::setGameSteamOverlayForced(const QString& entryId, bool f
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
+    if (inspectReFix(*existing).present())
+        return;
     const bool uc = installedSteamApiMode(existing->installPath) == SteamApiMode::UcOnline2;
     const bool changed = uc ? setUcSteamOverlay(existing->installPath, forced)
                             : setSteamOverlayForced(existing->installPath, forced);
@@ -597,7 +610,7 @@ void LibraryController::setGameOnlineFixEnabled(const QString& entryId, bool ena
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
-    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original || inspectReFix(*existing).present())
         return;
     QString error;
     if (enabled && detectUnsteamOverlay(existing->installPath).enabled) {

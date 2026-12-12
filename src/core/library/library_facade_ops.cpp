@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "catalog_facade.h"
 #include "library_facade.h"
 #include "steam_api_mode.h"
@@ -455,6 +456,10 @@ void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
 void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QString& mode, const QUrl& dll)
 {
     const auto* game = m_services.libraryStore.gameById(entryId);
+    if (game && inspectReFix(*game).present()) {
+        emit noticeRequested(reFixRemovalNotice());
+        return;
+    }
     const auto target = requestedMode(mode, dll);
     if (!game || !m_services.libraryController || !target)
         return;
@@ -514,6 +519,10 @@ void LibraryFacade::changeGameOnlineFixPackage(const QString& entryId, const QSt
                                                bool restore)
 {
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
+    if (game && inspectReFix(*game).present()) {
+        emit noticeRequested(reFixRemovalNotice());
+        return;
+    }
     if (!game || game->installPath.isEmpty() || !QFileInfo(game->installPath).isDir()) {
         emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "The game installation is unavailable."));
         return;

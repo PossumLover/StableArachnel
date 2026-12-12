@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "launch_controller.h"
 #include "steam_api_mode.h"
 
@@ -424,7 +425,7 @@ void LaunchController::handleEarlySessionExit(const QString& endedId, bool retry
     }
 
     const LibraryGame* game = m_library ? m_library->gameById(endedId) : nullptr;
-    if (!hasInstallPath(game) || installedSteamApiMode(game->installPath) != SteamApiMode::Original)
+    if (!hasInstallPath(game) || inspectReFix(*game).present() || installedSteamApiMode(game->installPath) != SteamApiMode::Original)
         return;
     const OnlineFixOverlayState overlay = detectOnlineFixOverlay(game->installPath);
     if (overlay.present && !overlay.enabled && m_hooks.notice) {
@@ -583,13 +584,18 @@ QString LaunchController::launchLogHeadline(const QString& gameId) const
 
     const LibraryGame* game = m_library ? m_library->gameById(gameId) : nullptr;
     if (hasInstallPath(game)) {
-        const OnlineFixOverlayState of = detectOnlineFixOverlay(game->installPath);
-        parts.append(QCoreApplication::translate("Core", "Online Fix: %1")
-                         .arg(onlineFixStatusLabel(of)));
-        if (m_steamless) {
-            const QVariantMap steamless = SteamlessService::installInfo(game->installPath);
-            parts.append(QCoreApplication::translate("Core", "Steamless: %1")
-                             .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
+        const auto refix = inspectReFix(*game);
+        if (refix.present()) {
+            parts.append(refix.playable() ? QStringLiteral("ReFix") : refix.issue());
+        } else {
+            const OnlineFixOverlayState of = detectOnlineFixOverlay(game->installPath);
+            parts.append(QCoreApplication::translate("Core", "Online Fix: %1")
+                             .arg(onlineFixStatusLabel(of)));
+            if (m_steamless) {
+                const QVariantMap steamless = SteamlessService::installInfo(game->installPath);
+                parts.append(QCoreApplication::translate("Core", "Steamless: %1")
+                                 .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
+            }
         }
     }
 
@@ -665,6 +671,13 @@ void LaunchController::appendGameDiagnostics(QStringList& extras, const LibraryG
     if (!game.executableOverride.isEmpty()) {
         extras.append(QCoreApplication::translate("Core", "Executable override: %1")
                           .arg(game.executableOverride));
+    }
+    const auto refix = inspectReFix(game);
+    if (refix.present()) {
+        extras.append(QStringLiteral("Compatibility: %1").arg(refix.mode()));
+        if (!refix.playable())
+            extras.append(refix.issue());
+        return;
     }
     const OnlineFixOverlayState of = detectOnlineFixOverlay(game.installPath);
     extras.append(QCoreApplication::translate("Core", "Online Fix: %1")
@@ -892,7 +905,7 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
         return;
 
     if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()
-        && installedSteamApiMode(game->installPath) == SteamApiMode::Original) {
+        && installedSteamApiMode(game->installPath) == SteamApiMode::Original && !inspectReFix(*game).present()) {
         const QVector<GameLaunchOption> options = availableLaunchOptions(gameId);
         if (options.size() > 1) {
             emit launchOptionSelectionRequested(gameId, options);
@@ -938,6 +951,8 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
 
 void LaunchController::prepareInstallForLaunch(LibraryGame& gameCopy)
 {
+    if (inspectReFix(gameCopy).present())
+        return;
     if (!gameCopy.installPath.isEmpty()) {
         healWindowsInstallLayout(gameCopy.installPath);
         const int unityHealed = healUnityScriptingAssemblies(gameCopy.installPath);
@@ -980,19 +995,21 @@ void LaunchController::prepareInstallForLaunch(LibraryGame& gameCopy)
 void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 {
     const auto mode = installedSteamApiMode(gameCopy.installPath);
-    // UC launches the selected game as supplied, with Steam running.
-    if (mode != SteamApiMode::UcOnline2)
+    const auto refix = inspectReFix(gameCopy);
+    if (!refix.present() && mode != SteamApiMode::UcOnline2)
         runSteamless(gameCopy);
-    std::optional<LaunchInfo> info = buildLaunchInfo(gameCopy);
+    std::optional<LaunchInfo> info = buildLaunchInfo(gameCopy, refix);
     if (!info)
         return;
 
-    FixLayoutScan fixLayout = scanFixLayout(gameCopy.installPath);
+    FixLayoutScan fixLayout = refix.present() ? FixLayoutScan{} : scanFixLayout(gameCopy.installPath);
     const OnlineFixOverlayState overlayBefore = detectOnlineFixOverlay(fixLayout);
     const bool managed = mode != SteamApiMode::Original;
-    const bool watchOnlineFix = !managed && overlayBefore.enabled && !m_onlineFixFallbackUsed;
+    const bool watchOnlineFix = !refix.present() && !managed && overlayBefore.enabled && !m_onlineFixFallbackUsed;
     WineErrorWatchHints watchHints;
-    if (managed) {
+    if (refix.present()) {
+        logLine(QStringLiteral("Compatibility: %1").arg(refix.mode()));
+    } else if (managed) {
         if (!prepareSteamApiLaunch(gameCopy, *info, overlayBefore, mode))
             return;
     } else {
@@ -1020,7 +1037,7 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
             m_hooks.notice(notFound);
         return;
     }
-    logLaunchSummary(gameCopy, resolved, fixLayout);
+    logLaunchSummary(gameCopy, resolved, refix.present() ? nullptr : &fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
 }
 
@@ -1088,9 +1105,40 @@ void LaunchController::runSteamless(const LibraryGame& game)
     }
 }
 
-std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& game)
+static LaunchInfo reFixLaunchInfo(const LibraryGame& game, const ReFixInstall& refix)
 {
     LaunchInfo info;
+    info.executable = refix.executable;
+    for (const auto& option : game.launchOptions) {
+        const bool selected = game.selectedLaunchOptionId.isEmpty()
+            ? option.isDefault || game.launchOptions.size() == 1
+            : option.id == game.selectedLaunchOptionId;
+        if (selected && QFileInfo(QDir(game.installPath), option.executable) == QFileInfo(refix.executable)) {
+            info.arguments = option.arguments;
+            info.workingDirectory = option.workingDirectory;
+            break;
+        }
+    }
+    return info;
+}
+
+std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& game)
+{
+    return buildLaunchInfo(game, inspectReFix(game));
+}
+
+std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& game, const ReFixInstall& refix)
+{
+    LaunchInfo info;
+    if (refix.present()) {
+        if (!refix.playable()) {
+            logLine(refix.issue());
+            if (m_hooks.notice)
+                m_hooks.notice(refix.issue());
+            return std::nullopt;
+        }
+        return reFixLaunchInfo(game, refix);
+    }
     const auto mode = installedSteamApiMode(game.installPath);
     const QString pinned = mode == SteamApiMode::Original ? QString() : managedSteamExecutable(game.installPath);
     if (!pinned.isEmpty()) {
@@ -1270,7 +1318,7 @@ void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& in
 }
 
 void LaunchController::logLaunchSummary(const LibraryGame& game, const ResolvedLaunch& resolved,
-                                        const FixLayoutScan& fixLayout)
+                                        const FixLayoutScan* fixLayout)
 {
     logLine(QStringLiteral("Arachnel %1 · %2 (%3)")
                 .arg(QCoreApplication::applicationVersion(), QSysInfo::prettyProductName(),
@@ -1284,14 +1332,16 @@ void LaunchController::logLaunchSummary(const LibraryGame& game, const ResolvedL
         if (!compat.isEmpty())
             logLine(QStringLiteral("STEAM_COMPAT_DATA_PATH: %1").arg(compat));
     }
-    const OnlineFixOverlayState of = detectOnlineFixOverlay(fixLayout);
-    logLine(QCoreApplication::translate("Core", "Online Fix: %1").arg(onlineFixStatusLabel(of)));
-    if (of.present && !of.overlayDir.isEmpty())
-        logLine(QCoreApplication::translate("Core", "Online Fix dir: %1").arg(of.overlayDir));
-    if (m_steamless) {
-        const QVariantMap steamless = SteamlessService::installInfo(game.installPath);
-        logLine(QCoreApplication::translate("Core", "Steamless: %1")
-                    .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
+    if (fixLayout) {
+        const OnlineFixOverlayState of = detectOnlineFixOverlay(*fixLayout);
+        logLine(QCoreApplication::translate("Core", "Online Fix: %1").arg(onlineFixStatusLabel(of)));
+        if (of.present && !of.overlayDir.isEmpty())
+            logLine(QCoreApplication::translate("Core", "Online Fix dir: %1").arg(of.overlayDir));
+        if (m_steamless) {
+            const QVariantMap steamless = SteamlessService::installInfo(game.installPath);
+            logLine(QCoreApplication::translate("Core", "Steamless: %1")
+                        .arg(steamless.value(QStringLiteral("steamlessLabel")).toString()));
+        }
     }
     if (const QString appId = readSteamAppId(game.installPath); !appId.isEmpty())
         logLine(QStringLiteral("steam_appid.txt: %1").arg(appId));

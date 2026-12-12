@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "core_controller_impl.h"
 
 #include <QDeadlineTimer>
@@ -364,6 +365,10 @@ void InstallFacade::updateCatalogEntry(const QString& entryId)
     }
 
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
+    if (game && inspectReFix(*game).present()) {
+        emit noticeRequested(reFixRemovalNotice());
+        return;
+    }
     const QString libId = game && !game->libraryId.isEmpty() ? game->libraryId
                                                             : m_services.settings.defaultLibraryId();
 

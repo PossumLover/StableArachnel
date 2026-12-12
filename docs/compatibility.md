@@ -7,6 +7,7 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 | Original files | Restores the previous Steam API files and switches off Online Fix. |
 | Online Fix | Enables the existing Online Fix package. This option appears only when Sprout detects one. |
 | Offline Mode | Uses the offline DLL or a custom offline DLL you select. |
+| ReFix | Detects a separately installed ReFix LAN or Mixed setup and launches the selected Windows Steam game. |
 | UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with the game's Steam App ID and local saves. |
 
 ## Using UC-ONLINE2
@@ -30,6 +31,16 @@ Sprout checks for Unity (including Mono and IL2CPP), Unreal Engine and Godot. It
 Detection is local and read-only. A game may ship a component it never uses. A missing label can mean files were renamed, packed, or stored in an unusual location. Sprout keeps your selected mode. Test multiplayer with the same game build and region.
 
 Use the [private multiplayer playtest](uc-playtest.md) to check overlay, invites, joining, voice and restoration separately.
+
+## ReFix LAN and Mixed
+
+1. Close the game, back up your saves and choose **Original files**. In **Game settings**, choose **Set up ReFix**. Sprout opens the [official releases](https://github.com/Coronitaa/ReFix/releases) when you select **ReFix releases**.
+2. Follow the publisher's instructions for LAN or Mixed. Use matching game and ReFix versions for everyone in a private session. Sprout neither bundles nor runs the installer.
+3. Choose **Check again**. Sprout reads ReFix.ini next to the selected executable, at the game root or in standard Unreal binary folders. The Steam game ID and Windows Steam library must match. For other layouts, select the correct game executable in settings.
+4. Check the displayed mode. Both editions can use the same settings, so **ReFix** alone means the edition is uncertain. A warning about a conflict, an unsupported mode or missing files blocks launch until resolved. Detection does not guarantee multiplayer works. Use the [private playtest checklist](refix-playtest.md).
+5. ReFix manages its profiles and backups. To change modes, update or verify the game, close it and use the official ReFix uninstaller. Choose **Check again** and confirm **Original files**. Sprout preserves your automatic update preference.
+
+This integration targets the [v2.7.2](https://github.com/Coronitaa/ReFix/releases/tag/v2.7.2) layout. Legacy Online mode is unsupported. Live multiplayer and Proton compatibility require separate testing.
 
 ## Switching back and troubleshooting
 

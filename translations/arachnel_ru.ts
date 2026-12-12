@@ -4354,6 +4354,10 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Updates paused while ReFix is installed.</source>
+        <translation>Обновления приостановлены, пока установлен ReFix.</translation>
+    </message>
+    <message>
         <source>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</source>
         <translation>Войдите в Steam с аккаунтом, которому принадлежит игра. UC-ONLINE2 использует локальные сохранения. Перед сменой исполняемого файла выберите «Исходные файлы».</translation>
     </message>
@@ -7544,6 +7548,56 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Launching in Offline Mode.</source>
         <translation>Запуск в автономном режиме.</translation>
+    </message>
+</context>
+<context>
+    <name>ReFix</name>
+    <message>
+        <source>ReFix conflicts with another compatibility mode or a different Steam game. Check the installation before playing.</source>
+        <translation>ReFix конфликтует с другим режимом совместимости или установлен для другой игры Steam. Проверьте установку перед запуском.</translation>
+    </message>
+    <message>
+        <source>Check the game executable and ReFix installation. Sprout could not find matching game files.</source>
+        <translation>Проверьте исполняемый файл игры и установку ReFix. Sprout не нашёл подходящие файлы игры.</translation>
+    </message>
+    <message>
+        <source>Sprout supports ReFix LAN and Mixed for Windows Steam games.</source>
+        <translation>Sprout поддерживает ReFix LAN и Mixed для игр Steam под Windows.</translation>
+    </message>
+    <message>
+        <source>Use the official ReFix uninstaller before changing modes, updating or verifying files.</source>
+        <translation>Перед сменой режима, обновлением или проверкой файлов используйте официальный деинсталлятор ReFix.</translation>
+    </message>
+</context>
+<context>
+    <name>ReFixPanel</name>
+    <message>
+        <source>Hide ReFix setup</source>
+        <translation>Скрыть настройку ReFix</translation>
+    </message>
+    <message>
+        <source>Set up ReFix</source>
+        <translation>Настроить ReFix</translation>
+    </message>
+    <message>
+        <source>ReFix manages its own files. Updates are paused. Use its uninstaller to restore the game, then check again.</source>
+        <translation>ReFix управляет своими файлами. Обновления приостановлены. Восстановите игру с помощью деинсталлятора ReFix и повторите проверку.</translation>
+    </message>
+    <message>
+        <source>Select Original files before installing ReFix.</source>
+        <translation>Перед установкой ReFix выберите исходные файлы.</translation>
+    </message>
+    <message>
+        <source>Close the game. Use the official ReFix installer for LAN or Mixed, then check again. Use the same versions as your friends.</source>
+        <translation>Закройте игру. Установите LAN или Mixed через официальный установщик ReFix и повторите проверку. У всех игроков должны быть одинаковые версии.</translation>
+    </message>
+    <message>
+        <source>ReFix releases</source>
+        <translation>Выпуски ReFix</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>Проверить снова</translation>
     </message>
 </context>
 </TS>

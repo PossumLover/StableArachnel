@@ -399,6 +399,63 @@ static void createFiles(const QDir& root, const QStringList& paths)
     }
 }
 
+void CoreFlowTests::reFixExternalInstall()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "steam-123";
+    game.steamAppId = "123";
+    game.title = "Game";
+    game.installPath = install.path();
+    GameLaunchOption option;
+    option.id = "game";
+    option.executable = install.filePath("Game.exe");
+    option.arguments = {"-windowed"};
+    game.launchOptions = {option};
+    game.selectedLaunchOptionId = option.id;
+
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto name : {"Game.exe", "steam_api64.dll"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    createFiles(QDir(install.path()), {"Game_Data/Managed/PhotonRealtime.dll",
+                                       "Game_Data/Managed/PhotonVoice.PUN.dll"});
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    const auto details = [&] { return core.catalogFacade()->entryDetails(game.id); };
+    const auto mode = [&] { return details().value("compatibilityMode").toString(); };
+    auto* library = core.libraryFacade();
+    QCOMPARE(mode(), "original");
+    QFile config(install.filePath("ReFix.ini"));
+    const QByteArray settings = "[Online]\nMode=goldberg\n[Steam]\nRealAppId=123\n[SteamLink]\nEnabled=0\n";
+    QVERIFY(config.open(QIODevice::WriteOnly));
+    QCOMPARE(config.write(settings), settings.size());
+    config.close();
+    library->setGameCompatibilityMode(game.id, "uc-online2");
+    core.catalogFacade()->entryDetails(game.id, true);
+    QCOMPARE(mode(), "refix-lan");
+    QVERIFY(!details().value("onlineFixCanToggle").toBool());
+    QVERIFY(!details().value("steamOverlayCanToggle").toBool());
+    const auto launch = core.m_launchController->buildLaunchInfo(game);
+    QVERIFY(launch);
+    QCOMPARE(launch->executable, option.executable);
+    QCOMPARE(launch->arguments, option.arguments);
+    game.steamAppId = "456";
+    QVERIFY(!core.m_launchController->buildLaunchInfo(game));
+    QVERIFY(config.open(QIODevice::ReadOnly));
+    QCOMPARE(config.readAll(), settings);
+    QVERIFY(config.remove());
+    core.catalogFacade()->entryDetails(game.id, true);
+    QCOMPARE(mode(), "original");
+}
+
 void CoreFlowTests::switchCompatibilityModes()
 {
     QTemporaryDir install;

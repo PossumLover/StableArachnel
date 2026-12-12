@@ -14,6 +14,11 @@ MD.ComboBox {
     valueRole: "value"
     implicitContentWidthPolicy: ComboBox.WidestText
     model: {
+        if (installedMode.startsWith("refix")) {
+            const label = installedMode === "refix-lan" ? "ReFix LAN"
+                        : installedMode === "refix-mixed" ? "ReFix Mixed" : "ReFix"
+            return [{ label: label, value: installedMode }]
+        }
         const values = [{ label: qsTranslate("GameSettingsSheet", "Original files"), value: "original" }]
         if (hasOnlineFix || installedMode === "online-fix")
             values.push({ label: qsTranslate("GameSettingsSheet", "Online Fix"), value: "online-fix" })

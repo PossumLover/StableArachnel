@@ -22,6 +22,7 @@ MD.BottomSheet {
         const details = CatalogFacade.entryDetails(gameId)
         return details || ({})
     }
+    readonly property bool externalReFix: !!root.info.refixMode
     readonly property bool managed: !!root.info.managedSteamApi
     readonly property bool playable: {
         const _rev = root.detailsRevision
@@ -347,7 +348,7 @@ MD.BottomSheet {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.installed && compatibilitySelector.count > 1
+                visible: root.installed && (root.externalReFix || compatibilitySelector.count > 1)
                 spacing: MD.Token.spacing.medium
 
                 MD.Label {
@@ -358,7 +359,7 @@ MD.BottomSheet {
 
                 CompatibilitySelector {
                     id: compatibilitySelector
-                    enabled: compatibility.canChangeMode
+                    enabled: compatibility.canChangeMode && !root.externalReFix
                     hasOnlineFix: !!root.info.onlineFixCanToggle
                     hasSteamApi: compatibility.hasWindowsSteamGame || root.managed
                     installedMode: root.info.compatibilityMode || "original"
@@ -369,9 +370,22 @@ MD.BottomSheet {
                 }
             }
 
+            ReFixPanel {
+                Layout.fillWidth: true
+                visible: root.externalReFix || compatibility.hasWindowsSteamGame
+                enabled: compatibility.canChangeMode
+                mode: root.info.compatibilityMode || "original"
+                issue: root.info.refixIssue || ""
+                onReleasesRequested: Core.openExternalUrl("https://github.com/Coronitaa/ReFix/releases")
+                onRefreshRequested: {
+                    CatalogFacade.entryDetails(root.gameId, true)
+                    root.detailsRevision++
+                }
+            }
+
             MD.Label {
                 Layout.fillWidth: true
-                visible: root.managed
+                visible: root.managed && !root.externalReFix
                 text: root.info.compatibilityMode === "uc-online2"
                       ? qsTr("Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.")
                       : qsTr("Select Original files before changing the executable or launch mode.")
@@ -426,7 +440,7 @@ MD.BottomSheet {
             }
 
             MD.Button {
-                visible: compatibility.hasWindowsSteamGame && root.info.compatibilityMode !== "uc-online2"
+                visible: !root.externalReFix && compatibility.hasWindowsSteamGame && root.info.compatibilityMode !== "uc-online2"
                 enabled: compatibility.canChangeMode
                 mdState.type: MD.Enum.BtText
                 text: qsTr("Choose a custom Offline Mode DLL")
@@ -439,7 +453,7 @@ MD.BottomSheet {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !root.info.managedSteamApi && !!(root.info.canSwitchToSteamFix)
+                visible: root.installed && !root.externalReFix && !root.info.managedSteamApi && !!(root.info.canSwitchToSteamFix)
 
                 MD.Label {
                     Layout.fillWidth: true
@@ -461,7 +475,7 @@ MD.BottomSheet {
 
             MD.Button {
                 mdState.type: MD.Enum.BtFilledTonal
-                visible: root.installed && !root.info.managedSteamApi
+                visible: root.installed && !root.externalReFix && !root.info.managedSteamApi
                 enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
                 text: root.info.onlineFixPackageBackup ? qsTr("Restore pre-import files")
                                                        : qsTr("Import Online Fix package")
@@ -540,7 +554,7 @@ MD.BottomSheet {
                     }
                     MD.Label {
                         Layout.fillWidth: true
-                        text: qsTr("Updates start after the catalog loads.")
+                        text: root.externalReFix ? qsTr("Updates paused while ReFix is installed.") : qsTr("Updates start after the catalog loads.")
                         color: MD.Token.color.on_surface_variant
                         typescale: MD.Token.typescale.body_small
                         wrapMode: Text.WordWrap
@@ -548,7 +562,8 @@ MD.BottomSheet {
                 }
                 MD.Switch {
                     Accessible.name: qsTr("Automatic updates")
-                    checked: root.info.autoUpdate !== false
+                    enabled: !root.externalReFix
+                    checked: !root.externalReFix && root.info.autoUpdate !== false
                     onToggled: LibraryFacade.setGameAutoUpdate(root.gameId, checked)
                 }
             }
@@ -562,6 +577,7 @@ MD.BottomSheet {
                     if (LibraryFacade.runtimeSetupInProgress && LibraryFacade.runtimeSetupGameId === root.gameId) return qsTr("Wait for setup to finish.")
                     if (root.gameBusy) return qsTr("Wait for the current task to finish.")
                     if (root.info.installUnavailable) return qsTr("Game folder unavailable.")
+                    if (root.externalReFix) return qsTranslate("ReFix", "Use the official ReFix uninstaller before changing modes, updating or verifying files.")
                     if (root.managed) return qsTranslate("OfflineMode", "Select Original files before verifying game files.")
                     if (!root.canVerifyFiles) return qsTr("Verification is unavailable for this installation.")
                     return qsTr("Repair missing or damaged files.")

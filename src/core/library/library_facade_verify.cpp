@@ -1,3 +1,4 @@
+#include "refix_install.h"
 #include "core_controller_impl.h"
 
 #include "online_fix_overlay.h"
@@ -42,7 +43,7 @@ bool InstallFacade::canVerifyGameFiles(const QString& entryId) const
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || game->installPath.isEmpty() || !QFileInfo::exists(game->installPath))
         return false;
-    if (installedSteamApiMode(game->installPath) != SteamApiMode::Original)
+    if (inspectReFix(*game).present() || installedSteamApiMode(game->installPath) != SteamApiMode::Original)
         return false;
     // Only a plugin that downloads the game itself has a file list to check against.
     // Torrent installs come from archives and installers, and the payload is deleted
@@ -100,6 +101,10 @@ void InstallFacade::verifyGameFiles(const QString& entryId)
     const LibraryGame* existing = m_services.libraryStore.gameById(entryId);
     if (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists()) {
         emit noticeRequested(QCoreApplication::translate("Core", "Install the game first"));
+        return;
+    }
+    if (inspectReFix(*existing).present()) {
+        emit noticeRequested(reFixRemovalNotice());
         return;
     }
     if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original) {
