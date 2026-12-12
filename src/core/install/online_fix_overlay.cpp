@@ -700,7 +700,7 @@ FixLayoutScan scanFixLayout(const QString& installPath, int entryLimit)
     return scan;
 }
 
-static bool overlayEnabledInDir(const QDir& dir, bool managedSteamApi)
+static bool overlayEnabledInDir(const QDir& dir, const QString& managedAppId)
 {
     const bool hasActiveDll = dirHasActiveOverlayDll(dir);
     const bool hasDisabled = dirHasDisabledOverlay(dir);
@@ -708,7 +708,9 @@ static bool overlayEnabledInDir(const QDir& dir, bool managedSteamApi)
     // renamed off. Disable renames both DLLs and steam_appid.txt.
     // A managed mode supplies its own app ID. An old INI next to it does
     // not mean Online Fix is running. A live overlay DLL still conflicts.
-    const bool fakeAppIdMode = !managedSteamApi && dir.exists(QStringLiteral("steam_appid.txt"))
+    const QFileInfo appId(dir.filePath(QStringLiteral("steam_appid.txt")));
+    const bool fakeAppIdMode = appId.exists()
+        && (managedAppId.isEmpty() || appId.canonicalFilePath() != QFileInfo(managedAppId).canonicalFilePath())
         && (dir.exists(QStringLiteral("SteamFix.ini"))
             || dir.exists(QStringLiteral("OnlineFix.ini"))
             || dir.exists(QStringLiteral("winmm.txt")));
@@ -727,7 +729,7 @@ static OnlineFixOverlayState detectLayout(const FixLayoutScan::Layout& layout)
     if (!dirs.isEmpty()) {
         state.present = true;
         state.overlayDir = dirs.first();
-        const bool managed = QDir(installPath).exists(QLatin1String(kSteamApiModeState));
+        const QString managed = managedSteamAppIdFile(installPath);
         for (const QString& path : dirs) {
             if (overlayEnabledInDir(QDir(path), managed)) {
                 state.enabled = true;

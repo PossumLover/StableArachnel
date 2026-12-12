@@ -167,7 +167,7 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
     if (dll.isEmpty())
         return message("The original Steam API DLL backup is unavailable.");
-    const auto directory = configDirectory(root, state, dll);
+    const auto directory = isUcMode(state) ? configDirectory(root, state, dll) : QFileInfo(dll).absolutePath();
     const auto original = fileData(dll + QLatin1String(kBackup));
     if (directory.isEmpty() || original.isEmpty()
         || (state.contains(QStringLiteral("originalHash"))
@@ -231,23 +231,26 @@ bool recordUcConfig(QJsonObject& state, const QString& path)
 }
 
 // UC reads its INI beside the running EXE, but Unity and Unreal can load
-// Steam from a plugin directory. Never guess between multiple matching DLLs.
+// Steam from a plugin directory. Offline Mode prefers the shallowest match. UC requires a unique match.
 QString locateDll(const QDir& root, const QString& adjacent, int bits, SteamApiMode mode)
 {
     if (QFileInfo::exists(adjacent))
         return peImageBits(adjacent) == bits ? adjacent : QString();
-    if (mode != SteamApiMode::UcOnline2)
-        return {};
     QString match;
+    qsizetype bestDepth = 0;
     QDirIterator it(root.path(), {dllName(bits)}, QDir::Files | QDir::NoSymLinks,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const auto candidate = safeDllPath(root, root.relativeFilePath(it.next()));
         if (candidate.isEmpty() || peImageBits(candidate) != bits)
             continue;
-        if (!match.isEmpty())
+        if (!match.isEmpty() && mode == SteamApiMode::UcOnline2)
             return {};
-        match = candidate;
+        const auto depth = root.relativeFilePath(candidate).count(u'/');
+        if (match.isEmpty() || depth < bestDepth || (depth == bestDepth && candidate < match)) {
+            match = candidate;
+            bestDepth = depth;
+        }
     }
     return match;
 }
@@ -270,6 +273,8 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
     if (directory.isEmpty() || adjacent.isEmpty() || QFileInfo(executable).isSymLink())
         return message("Could not safely back up the game's existing Steam API files.");
     dll = locateDll(root, adjacent, bits, mode);
+    if (dll.isEmpty() && mode == SteamApiMode::Offline)
+        return message("This game has no %1 for Offline Mode to replace.").arg(dllName(bits));
     if (dll.isEmpty())
         return message("Could not identify a unique matching Steam API DLL. Check the selected game executable.");
     if (mode == SteamApiMode::UcOnline2) {
@@ -289,7 +294,8 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (safeDllPath(root, relative).isEmpty())
         return message("Could not safely back up the game's existing Steam API files.");
     const QString backup = dll + QLatin1String(kBackup);
-    const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
+    const QDir appDir = mode == SteamApiMode::Offline ? QFileInfo(dll).dir() : exe.dir();
+    const QString appIdPath = appDir.filePath(QLatin1String(kAppId));
     const QByteArray original = fileData(dll);
     const QByteArray incoming = fileData(replacement);
     if (original.isEmpty() || incoming.isEmpty() || QFileInfo(appIdPath).isSymLink())
@@ -417,6 +423,22 @@ QStringList photonComponents(const QString& executable)
     return components;
 }
 
+QString managedSteamAppIdFile(const QString& installPath)
+{
+    if (installPath.isEmpty() || !QDir(installPath).exists(QLatin1String(kSteamApiModeState)))
+        return {};
+    const QDir root(QFileInfo(installPath).canonicalFilePath());
+    const auto state = readState(root);
+    const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
+    if (dll.isEmpty())
+        return {};
+    const auto dir = isUcMode(state) ? configDirectory(root, state, dll) : QFileInfo(dll).absolutePath();
+    if (dir.isEmpty())
+        return {};
+    const QFileInfo appId{QDir(dir), QStringLiteral("steam_appid.txt")};
+    return appId.isSymLink() ? QString() : appId.absoluteFilePath();
+}
+
 QString managedSteamExecutable(const QString& installPath)
 {
     if (installPath.isEmpty())
@@ -436,14 +458,19 @@ QString activeSteamApiDll(const QString& installPath, const QString& executable)
     const QDir root(QFileInfo(installPath).canonicalFilePath());
     const auto state = readState(root);
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
-    const QFileInfo exe(root, executable);
-    const int bits = peImageBits(exe.absoluteFilePath());
-    if (dll.isEmpty() || !bits || exe.isSymLink() || configDirectory(root, state, dll) != exe.canonicalPath()
-        || (state.contains(QStringLiteral("executable"))
-            && state.value(QStringLiteral("executable")).toString() != root.relativeFilePath(exe.canonicalFilePath()))
-        || QFileInfo(dll).fileName().toLower() != dllName(bits))
+    if (dll.isEmpty())
         return {};
-    const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
+    const QFileInfo exe(root, executable);
+    if (isUcMode(state)) {
+        const int bits = peImageBits(exe.absoluteFilePath());
+        if (!bits || exe.isSymLink() || configDirectory(root, state, dll) != exe.canonicalPath()
+            || (state.contains(QStringLiteral("executable"))
+                && state.value(QStringLiteral("executable")).toString() != root.relativeFilePath(exe.canonicalFilePath()))
+            || QFileInfo(dll).fileName().toLower() != dllName(bits))
+            return {};
+    }
+    const auto appDir = isUcMode(state) ? exe.dir() : QFileInfo(dll).dir();
+    const QString appIdPath = appDir.filePath(QLatin1String(kAppId));
     if (QFileInfo(appIdPath).isSymLink()
         || fileData(appIdPath).trimmed() != state.value(QStringLiteral("appId")).toString().toLatin1()
         || digest(fileData(dll)) != state.value(QStringLiteral("replacement")).toString())

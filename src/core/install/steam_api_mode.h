@@ -14,6 +14,7 @@ SteamApiMode installedSteamApiMode(const QString& installPath);
 std::optional<bool> ucSteamOverlay(const QString& installPath);
 bool setUcSteamOverlay(const QString& installPath, bool enabled);
 QStringList photonComponents(const QString& executable);
+QString managedSteamAppIdFile(const QString& installPath);
 QString managedSteamExecutable(const QString& installPath);
 QString bundledSteamApiDll(SteamApiMode mode, const QString& executable);
 QString activeSteamApiDll(const QString& installPath, const QString& executable);

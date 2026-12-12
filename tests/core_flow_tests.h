@@ -82,6 +82,8 @@ private slots:
     void gameExecutableScoring_data();
     void gameExecutableScoring();
     void gameExecutableEntryLimit();
+    void downloadWithSmallExecutable_data();
+    void downloadWithSmallExecutable();
     void splitLaunchArguments_data();
     void splitLaunchArguments();
     void resolveNativeLaunch();
@@ -102,6 +104,7 @@ private slots:
     void runtimeRecordedBySteam();
     void runtimeEnsureForLaunch();
     void runtimeOptionalInstallerRunsOnce();
+    void runtimeDirectXInstallerRunsOnce();
     void runtimeInstallCancelled();
 #endif
     void refuseDifferentGameWhileRunning();

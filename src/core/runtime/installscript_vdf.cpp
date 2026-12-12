@@ -171,6 +171,9 @@ bool prefixHasRunKey(const QString& prefixDir, const QString& hasRunKey)
     needle = needle.split(QLatin1Char('\\'), Qt::SkipEmptyParts).join(QStringLiteral("\\\\"));
     if (needle.isEmpty())
         return false;
+    // The whole key in brackets, so neither a longer sibling (Apps\\228980 for Apps\\2289) nor
+    // a subkey counts.
+    needle = QLatin1Char('[') + needle + QLatin1Char(']');
 
     for (const QString& regName :
          {QStringLiteral("system.reg"), QStringLiteral("user.reg")}) {

@@ -92,6 +92,9 @@ private slots:
         QVERIFY(prefixHasRunKey(prefix.path(), steps.first().hasRunKey.toUpper()));
         QVERIFY(!prefixHasRunKey(prefix.path(), QString(steps.first().hasRunKey).replace("OpenAL", "XNA")));
         QVERIFY(!prefixHasRunKey(prefix.path(), QString()));
+        // Only the whole key: not the start of a longer name, and not its parent.
+        QVERIFY(!prefixHasRunKey(prefix.path(), QString(steps.first().hasRunKey).replace("OpenAL", "Open")));
+        QVERIFY(!prefixHasRunKey(prefix.path(), QString(steps.first().hasRunKey).remove("\\OpenAL")));
     }
 
     void shortcutsRoundTrip()

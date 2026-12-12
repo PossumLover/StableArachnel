@@ -472,12 +472,13 @@ bool isDepotInstalledInPrefix(const RuntimeDepotRef& depot, const QString& prefi
     if (RuntimeDepotCatalog::isVcDepotId(depot.depotId))
         return isVcRedist2015InstalledInPrefix(prefixDir,
                                                RuntimeDepotCatalog::isX64VcDepotId(depot.depotId));
+    // Written when the installers succeeded but left nothing the checks below can find.
+    if (QFileInfo::exists(depotMarkerInPrefix(depot.depotId, prefixDir)))
+        return true;
     if (depot.depotId == QStringLiteral("228990"))
         return isDirectXRedistInstalledInPrefix(prefixDir);
     if (RuntimeDepotCatalog::isDotNetDepotId(depot.depotId))
         return isDotNetInstalledInPrefix(prefixDir);
-    if (QFileInfo::exists(depotMarkerInPrefix(depot.depotId, prefixDir)))
-        return true;
     if (RuntimeDepotCatalog::isOpenALDepotId(depot.depotId))
         return isOpenALInstalledInPrefix(prefixDir);
     return false;
