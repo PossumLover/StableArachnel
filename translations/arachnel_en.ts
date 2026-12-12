@@ -7235,6 +7235,10 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>Turn off Unsteam before enabling Offline Mode.</translation>
     </message>
     <message>
+        <source>This game has no %1 for Offline Mode to replace.</source>
+        <translation>This game has no %1 for Offline Mode to replace.</translation>
+    </message>
+    <message>
         <source>Could not safely back up the game's existing Steam API files.</source>
         <translation>Could not safely back up the game's existing Steam API files.</translation>
     </message>

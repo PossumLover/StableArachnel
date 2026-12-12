@@ -1024,9 +1024,8 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 bool LaunchController::prepareOfflineLaunch(const LibraryGame& game, LaunchInfo& info,
                                             const OnlineFixOverlayState& overlay)
 {
-    const QString executable = chooseLaunchExecutable(info, game);
     if (overlay.enabled || detectUnsteamOverlay(game.installPath).enabled
-        || activeOfflineDll(game.installPath, executable).isEmpty()) {
+        || activeOfflineDll(game.installPath).isEmpty()) {
         const QString error = QCoreApplication::translate("OfflineMode",
             "Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.");
         logLine(error);

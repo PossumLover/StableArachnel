@@ -330,7 +330,7 @@ if(TARGET Qt6::Test)
 
     add_executable(online_fix_overlay_tests tests/online_fix_overlay_tests.cpp
         src/core/install/online_fix_overlay.cpp src/core/install/unsteam_overlay.cpp
-        src/core/util/file_utils.cpp)
+        src/core/install/offline_mode.cpp src/core/util/file_utils.cpp)
     target_include_directories(online_fix_overlay_tests PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
     target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)

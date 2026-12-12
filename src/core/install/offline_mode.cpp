@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -76,6 +77,49 @@ QString dllName(int bits)
     return bits == 64 ? QStringLiteral("steam_api64.dll") : QStringLiteral("steam_api.dll");
 }
 
+/** The Steam API DLL the game loads: beside its executable, else the one nearest the top of the
+ *  install. Unity keeps it in <Game>_Data/Plugins and Unreal under Engine/Binaries/ThirdParty. */
+QString findSteamApiDll(const QDir& root, const QFileInfo& exe, int bits)
+{
+    const QFileInfo beside(exe.canonicalPath() + u'/' + dllName(bits));
+    if (beside.isFile())
+        return beside.absoluteFilePath();
+    // Name filters ignore case, as Windows does.
+    QString best;
+    qsizetype bestDepth = 0;
+    QDirIterator it(root.path(), {dllName(bits)}, QDir::Files | QDir::NoSymLinks,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const qsizetype depth = root.relativeFilePath(path).count(u'/');
+        if (best.isEmpty() || depth < bestDepth || (depth == bestDepth && path < best)) {
+            best = path;
+            bestDepth = depth;
+        }
+    }
+    return best;
+}
+
+/** Offline Mode's DLL and app ID file, from its saved state; empty when either is unsafe. */
+struct ActiveFiles {
+    QString dll;
+    QString appId;
+};
+
+ActiveFiles activeFiles(const QString& installPath)
+{
+    if (!offlineModeEnabled(installPath))
+        return {};
+    const QDir root(QFileInfo(installPath).canonicalFilePath());
+    const QString dll = safeDllPath(root, readState(root).value(QStringLiteral("dll")).toString());
+    if (dll.isEmpty())
+        return {};
+    const QString appId = QFileInfo(dll).dir().filePath(QLatin1String(kAppId));
+    if (QFileInfo(appId).isSymLink())
+        return {};
+    return {dll, appId};
+}
+
 QString restore(const QDir& root, const QString& statePath, const QJsonObject& state)
 {
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
@@ -128,12 +172,18 @@ QString enableOfflineMode(const QDir& root, const QString& statePath, const QStr
     if (detectUnsteamOverlay(root.path()).enabled)
         return message("Turn off Unsteam before enabling Offline Mode.");
 
-    const QString relative = root.relativeFilePath(exe.canonicalPath() + u'/' + dllName(bits));
+    const QString found = findSteamApiDll(root, exe, bits);
+    if (found.isEmpty()) {
+        return QCoreApplication::translate("OfflineMode", "This game has no %1 for Offline Mode to replace.")
+            .arg(dllName(bits));
+    }
+    const QString relative = root.relativeFilePath(found);
     const QString dll = safeDllPath(root, relative);
     if (dll.isEmpty())
         return message("Could not safely back up the game's existing Steam API files.");
     const QString backup = dll + QLatin1String(kBackup);
-    const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
+    // The emulator reads the app ID from beside its DLL, which restore() also expects.
+    const QString appIdPath = QFileInfo(dll).dir().filePath(QLatin1String(kAppId));
     const QByteArray original = fileData(dll);
     const QByteArray incoming = fileData(replacement);
     if (original.isEmpty() || incoming.isEmpty() || QFileInfo(appIdPath).isSymLink())
@@ -186,23 +236,22 @@ bool offlineModeEnabled(const QString& installPath)
     return !installPath.isEmpty() && QFileInfo::exists(QDir(installPath).filePath(QLatin1String(kState)));
 }
 
-QString activeOfflineDll(const QString& installPath, const QString& executable)
+QString activeOfflineDll(const QString& installPath)
 {
-    if (!offlineModeEnabled(installPath))
+    const ActiveFiles files = activeFiles(installPath);
+    if (files.dll.isEmpty())
         return {};
     const QDir root(QFileInfo(installPath).canonicalFilePath());
     const auto state = readState(root);
-    const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
-    const QFileInfo exe(executable);
-    if (dll.isEmpty() || QFileInfo(dll).absolutePath() != exe.canonicalPath()
-        || QFileInfo(dll).fileName() != dllName(peImageBits(executable)))
+    if (fileData(files.appId) != state.value(QStringLiteral("appId")).toString().toLatin1()
+        || digest(fileData(files.dll)) != state.value(QStringLiteral("replacement")).toString())
         return {};
-    const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
-    if (QFileInfo(appIdPath).isSymLink()
-        || fileData(appIdPath) != state.value(QStringLiteral("appId")).toString().toLatin1()
-        || digest(fileData(dll)) != state.value(QStringLiteral("replacement")).toString())
-        return {};
-    return dll;
+    return files.dll;
+}
+
+QString offlineModeAppIdFile(const QString& installPath)
+{
+    return activeFiles(installPath).appId;
 }
 
 QString changeOfflineMode(const QString& installPath, const QString& executable,

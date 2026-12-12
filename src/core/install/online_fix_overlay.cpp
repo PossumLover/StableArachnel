@@ -1,4 +1,5 @@
 #include "online_fix_overlay.h"
+#include "offline_mode.h"
 
 #include "file_utils.h"
 #include "steam_shortcut_service.h"
@@ -699,13 +700,16 @@ FixLayoutScan scanFixLayout(const QString& installPath, int entryLimit)
     return scan;
 }
 
-static bool overlayEnabledInDir(const QDir& dir)
+/** `offlineAppId` is the steam_appid.txt Offline Mode wrote, which is not Online Fix's. */
+static bool overlayEnabledInDir(const QDir& dir, const QString& offlineAppId)
 {
     const bool hasActiveDll = dirHasActiveOverlayDll(dir);
     const bool hasDisabled = dirHasDisabledOverlay(dir);
+    const QFileInfo appId(dir.filePath(QStringLiteral("steam_appid.txt")));
     // Default on: live DLLs, or FakeAppId mode (ini/txt + steam_appid) when nothing was
     // renamed off. Disable renames both DLLs and steam_appid.txt.
-    const bool fakeAppIdMode = dir.exists(QStringLiteral("steam_appid.txt"))
+    const bool fakeAppIdMode = appId.exists()
+        && (offlineAppId.isEmpty() || appId.canonicalFilePath() != QFileInfo(offlineAppId).canonicalFilePath())
         && (dir.exists(QStringLiteral("SteamFix.ini"))
             || dir.exists(QStringLiteral("OnlineFix.ini"))
             || dir.exists(QStringLiteral("winmm.txt")));
@@ -722,10 +726,11 @@ static OnlineFixOverlayState detectLayout(const FixLayoutScan::Layout& layout)
     // Prefer SteamFix / winmm overlay dirs over older valve-backup heuristics.
     const QStringList& dirs = layout.fixDirs;
     if (!dirs.isEmpty()) {
+        const QString offlineAppId = offlineModeAppIdFile(installPath);
         state.present = true;
         state.overlayDir = dirs.first();
         for (const QString& path : dirs) {
-            if (overlayEnabledInDir(QDir(path))) {
+            if (overlayEnabledInDir(QDir(path), offlineAppId)) {
                 state.enabled = true;
                 state.overlayDir = path;
                 break;

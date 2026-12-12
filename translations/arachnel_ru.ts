@@ -7435,6 +7435,10 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>Выключите Unsteam перед включением автономного режима.</translation>
     </message>
     <message>
+        <source>This game has no %1 for Offline Mode to replace.</source>
+        <translation>В этой игре нет файла %1, который автономный режим мог бы заменить.</translation>
+    </message>
+    <message>
         <source>Could not safely back up the game's existing Steam API files.</source>
         <translation>Не удалось безопасно создать резервную копию существующих файлов Steam API игры.</translation>
     </message>

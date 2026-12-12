@@ -363,7 +363,7 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
     if (!hasInventory)
         return result;
 
-    const auto scanned = scanInventory(root, depots, pakDirs, activeOfflineDll(input.installPath, executable));
+    const auto scanned = scanInventory(root, depots, pakDirs, activeOfflineDll(input.installPath));
     if (scanned.wrongSize)
         addIssue(result.issues, QStringLiteral("wrong-size"));
     checkStalePackages(root, pakDirs, scanned, result.issues);
