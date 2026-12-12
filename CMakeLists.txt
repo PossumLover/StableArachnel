@@ -268,15 +268,18 @@ qt_add_resources(arachnel_app "arachnel_offline_mode"
         resources/offline-mode/README.md
 )
 
-qt_add_resources(arachnel_app "arachnel_uc_online2"
-    PREFIX "/uc-online2"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/uc-online2"
-    FILES
-        resources/uc-online2/x86/steam_api.dll
-        resources/uc-online2/x64/steam_api64.dll
-        resources/uc-online2/LICENSE.md
-        resources/uc-online2/README.md
-)
+function(sprout_add_uc_online2 target)
+    qt_add_resources(${target} "uc_online2_${target}"
+        PREFIX "/uc-online2"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/uc-online2"
+        FILES
+            resources/uc-online2/x86/steam_api.dll
+            resources/uc-online2/x64/steam_api64.dll
+            resources/uc-online2/LICENSE.md
+            resources/uc-online2/README.md
+    )
+endfunction()
+sprout_add_uc_online2(arachnel_app)
 
 file(GLOB_RECURSE ARACHNEL_QML_FILES CONFIGURE_DEPENDS
      RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -349,6 +352,7 @@ if(TARGET Qt6::Test)
         tests/core_flow_tests_launch.cpp tests/core_flow_tests_install.cpp
         tests/core_flow_tests_jobs.cpp tests/core_flow_tests_catalog.cpp
         tests/core_flow_tests_runtime.cpp)
+    sprout_add_uc_online2(core_flow_tests)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
     add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)
     target_include_directories(core_flow_test_plugin PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})

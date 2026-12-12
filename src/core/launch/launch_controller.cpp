@@ -424,7 +424,7 @@ void LaunchController::handleEarlySessionExit(const QString& endedId, bool retry
     }
 
     const LibraryGame* game = m_library ? m_library->gameById(endedId) : nullptr;
-    if (!hasInstallPath(game))
+    if (!hasInstallPath(game) || installedSteamApiMode(game->installPath) != SteamApiMode::Original)
         return;
     const OnlineFixOverlayState overlay = detectOnlineFixOverlay(game->installPath);
     if (overlay.present && !overlay.enabled && m_hooks.notice) {
@@ -891,7 +891,8 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
     if (m_launchPending || rejectLaunchWhileRunning(gameId))
         return;
 
-    if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()) {
+    if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()
+        && installedSteamApiMode(game->installPath) == SteamApiMode::Original) {
         const QVector<GameLaunchOption> options = availableLaunchOptions(gameId);
         if (options.size() > 1) {
             emit launchOptionSelectionRequested(gameId, options);
@@ -978,15 +979,16 @@ void LaunchController::prepareInstallForLaunch(LibraryGame& gameCopy)
 
 void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 {
-    // Default Play pipeline: Steamless (SteamStub), then Online Fix, then the process.
-    runSteamless(gameCopy);
+    const auto mode = installedSteamApiMode(gameCopy.installPath);
+    // UC launches the selected game as supplied, with Steam running.
+    if (mode != SteamApiMode::UcOnline2)
+        runSteamless(gameCopy);
     std::optional<LaunchInfo> info = buildLaunchInfo(gameCopy);
     if (!info)
         return;
 
     FixLayoutScan fixLayout = scanFixLayout(gameCopy.installPath);
     const OnlineFixOverlayState overlayBefore = detectOnlineFixOverlay(fixLayout);
-    const auto mode = installedSteamApiMode(gameCopy.installPath);
     const bool managed = mode != SteamApiMode::Original;
     const bool watchOnlineFix = !managed && overlayBefore.enabled && !m_onlineFixFallbackUsed;
     WineErrorWatchHints watchHints;
@@ -1054,6 +1056,12 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     info.environmentExtras.remove(QStringLiteral("WINEDLLOVERRIDES"));
     info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
     info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
+    if (ucOnline) {
+        const bool overlayEnabled = ucSteamOverlay(game.installPath).value_or(false);
+        applyUcSteamOverlay(info, appId, overlayEnabled);
+        logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
+                               : QStringLiteral("UC-ONLINE2: Steam overlay off"));
+    }
     info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
     logLine(ucOnline ? QCoreApplication::translate("OfflineMode", "Launching with UC-ONLINE2.")
                      : QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
@@ -1083,9 +1091,26 @@ void LaunchController::runSteamless(const LibraryGame& game)
 std::optional<LaunchInfo> LaunchController::buildLaunchInfo(const LibraryGame& game)
 {
     LaunchInfo info;
-    if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
-        // Keep SteamFix.ini / stplug lua in sync with library toggles (toggle alone can race).
-        if (installedSteamApiMode(game.installPath) == SteamApiMode::Original)
+    const auto mode = installedSteamApiMode(game.installPath);
+    const QString pinned = mode == SteamApiMode::Original ? QString() : managedSteamExecutable(game.installPath);
+    if (!pinned.isEmpty()) {
+        // Keep the selected launch arguments without asking a source plugin
+        // to repair Online Fix or provide its own launch environment.
+        const auto options = availableLaunchOptions(game.id);
+        applySelectedLaunchOption(info, options, game.selectedLaunchOptionId);
+        if (info.executable.isEmpty()) {
+            for (const auto& option : options) {
+                if (option.executable == pinned && (option.isDefault || options.size() == 1)) {
+                    info.arguments = option.arguments;
+                    info.workingDirectory = option.workingDirectory;
+                    break;
+                }
+            }
+            info.executable = pinned;
+        }
+    } else if (ISourcePlugin* plugin = m_plugins->plugin(game.sourceId)) {
+        // Older Offline Mode installs have no saved executable.
+        if (mode == SteamApiMode::Original)
             syncLaunchDlc(*plugin, game, m_hooks);
         info = plugin->launchInfo(game);
     }

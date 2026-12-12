@@ -130,6 +130,13 @@ target_include_directories(library_health_tests PRIVATE
     ${core}/library ${core}/install ${core}/util
     ${core}/platform ${core}/plugins ${core}/catalog ${core}/settings)
 target_link_libraries(library_health_tests PRIVATE Qt6::Core Qt6::Test)
+qt_add_resources(library_health_tests "uc_test_files"
+    PREFIX "/uc-online2"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../resources/uc-online2"
+    FILES
+        ../resources/uc-online2/x86/steam_api.dll
+        ../resources/uc-online2/x64/steam_api64.dll
+)
 add_test(NAME library_health_tests COMMAND library_health_tests)
 
 add_executable(online_fix_package_tests online_fix_package_tests.cpp

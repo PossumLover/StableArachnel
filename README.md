@@ -40,6 +40,8 @@ Bugs/ideas: [Issues](https://github.com/PossumLover/StableArachnel/issues)
 
 Build from source: [CONTRIBUTING.md](CONTRIBUTING.md)
 
+Switching between UC-ONLINE2, Online Fix and original files is covered in the [compatibility guide](docs/compatibility.md).
+
 TorBox setup and protected Hydra catalogs: [download guide](docs/torbox-hydra.md)
 
 ## Plugins

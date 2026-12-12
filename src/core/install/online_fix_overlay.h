@@ -71,6 +71,8 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
                                 const QString& executablePath, const QString& realAppId,
                                 QString* summaryOut = nullptr, QString* error = nullptr);
 
+void applyUcSteamOverlay(LaunchInfo& info, const QString& appId, bool enabled);
+
 bool steamOverlayForced(const QString& installPath);
 bool setSteamOverlayForced(const QString& installPath, bool forced);
 /** Enable/disable Online Fix (SteamFix rename, or marker + Valve restore for old embeds). */

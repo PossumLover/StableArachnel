@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -17,7 +18,6 @@
 namespace arachnel::core {
 namespace {
 
-constexpr auto kState = ".sprout-offline.json";
 constexpr auto kBackup = ".sprout-offline-original";
 constexpr auto kAppId = "steam_appid.txt";
 constexpr auto kUcConfig = "union-crax.ini";
@@ -29,7 +29,7 @@ QString message(const char* text)
 
 QJsonObject readState(const QDir& root)
 {
-    QFile file(root.filePath(QString::fromLatin1(kState)));
+    QFile file(root.filePath(QString::fromLatin1(kSteamApiModeState)));
     if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly))
         return {};
     return QJsonDocument::fromJson(file.readAll()).object();
@@ -37,7 +37,7 @@ QJsonObject readState(const QDir& root)
 
 QString safeDllPath(const QDir& root, const QString& relative)
 {
-    if (relative.isEmpty() || QDir::isAbsolutePath(relative)
+    if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.contains(u'\\')
         || QDir::cleanPath(relative) != relative || relative.startsWith(QStringLiteral("../")))
         return {};
     const QFileInfo file(root.filePath(relative));
@@ -57,7 +57,10 @@ QByteArray fileData(const QString& path)
     if (!file.open(QIODevice::ReadOnly) || file.size() > 32 * 1024 * 1024)
         return {};
     const QByteArray data = file.readAll();
-    return file.error() == QFileDevice::NoError ? data : QByteArray();
+    if (file.error() != QFileDevice::NoError || data.size() != file.size())
+        return {};
+    // A valid empty file must remain distinguishable from a read error.
+    return data.isEmpty() ? QByteArray("") : data;
 }
 
 bool save(const QString& path, const QByteArray& data)
@@ -76,18 +79,48 @@ QString dllName(int bits)
     return bits == 64 ? QStringLiteral("steam_api64.dll") : QStringLiteral("steam_api.dll");
 }
 
-QByteArray ucConfig(const QString& appId)
+QByteArray ucConfig(const QString& appId, bool overlay = true)
 {
-    // Keep the real app and Steam's entitlement and ticket checks in place.
+    // Keep the real Steam App ID and request genuine tickets.
     const QByteArray id = appId.toLatin1();
     return "[Settings]\nAppId=" + id + "\nogAppId=" + id
         + "\nForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n"
-          "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
+          "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n"
+        + (overlay ? "LoadOverlay=yes\n" : "LoadOverlay=no\n");
+}
+
+std::optional<bool> readOverlay(const QString& path, const QString& appId)
+{
+    if (QFileInfo(path).isSymLink() || QFileInfo(path).size() > 4096)
+        return std::nullopt;
+    const auto bytes = fileData(path);
+    const auto enabled = ucConfig(appId);
+    // Earlier previews relied on UC's default (on) and omitted the key.
+    if (bytes == enabled || bytes == enabled.first(enabled.lastIndexOf("LoadOverlay=")))
+        return true;
+    if (bytes == ucConfig(appId, false))
+        return false;
+    return std::nullopt;
 }
 
 bool isUcMode(const QJsonObject& state)
 {
     return state.value(QStringLiteral("mode")).toString() == QStringLiteral("uc-online2");
+}
+
+// Older Offline Mode and UC installs always put all three files together.
+QString configDirectory(const QDir& root, const QJsonObject& state, const QString& dll)
+{
+    if (!state.contains(QStringLiteral("executable")))
+        return QFileInfo(dll).absolutePath();
+    const auto relative = state.value(QStringLiteral("executable")).toString();
+    if (relative.isEmpty() || QDir::isAbsolutePath(relative) || QDir::cleanPath(relative) != relative
+        || relative.startsWith(QStringLiteral("../")) || relative.contains(u'\\'))
+        return {};
+    const QFileInfo exe(root.filePath(relative));
+    if (exe.isSymLink() || exe.canonicalPath() != exe.absolutePath())
+        return {};
+    return exe.absolutePath();
 }
 
 bool restoreUcConfig(const QDir& dir, const QJsonObject& state)
@@ -103,26 +136,62 @@ bool restoreUcConfig(const QDir& dir, const QJsonObject& state)
     return !QFileInfo::exists(path) || QFile::remove(path);
 }
 
+// Preserve edits made by a game, repair tool or user while a mode was active.
+// Use a stable suffix so retrying a failed restore does not create duplicates.
+bool preserveEdits(const QString& path, const QByteArray& generated,
+                   const QJsonValue& previous, bool appId = false)
+{
+    const QFileInfo file(path);
+    if (file.isSymLink())
+        return false;
+    if (!file.exists())
+        return true;
+    const auto current = fileData(path);
+    if (current.isNull())
+        return false;
+    if ((appId ? current.trimmed() : current) == generated
+        || (previous.isString() && current.toBase64() == previous.toString().toLatin1()))
+        return true;
+    const QString copy = path + QStringLiteral(".sprout-edited-") + digest(current).left(12);
+    if (QFileInfo(copy).isSymLink())
+        return false;
+    if (QFileInfo::exists(copy)) {
+        const auto existing = fileData(copy);
+        return !existing.isNull() && existing == current;
+    }
+    return QFile::copy(path, copy);
+}
+
 QString restore(const QDir& root, const QString& statePath, const QJsonObject& state)
 {
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
     if (dll.isEmpty())
         return message("The original Steam API DLL backup is unavailable.");
+    const auto directory = configDirectory(root, state, dll);
     const auto original = fileData(dll + QLatin1String(kBackup));
-    if (original.isEmpty())
+    if (directory.isEmpty() || original.isEmpty()
+        || (state.contains(QStringLiteral("originalHash"))
+            && digest(original) != state.value(QStringLiteral("originalHash")).toString()))
         return message("The original Steam API DLL backup is unavailable.");
+    const QDir configDir(directory);
+    const QString appIdPath = configDir.filePath(QLatin1String(kAppId));
+    const QString id = state.value(QStringLiteral("appId")).toString();
+    if (!preserveEdits(appIdPath, id.toLatin1(), state.value(QStringLiteral("originalAppId")), true))
+        return message("Could not restore the previous Steam app ID file.");
+    if (isUcMode(state)) {
+        const auto path = configDir.filePath(QLatin1String(kUcConfig));
+        if (!readOverlay(path, id).has_value()
+            && !preserveEdits(path, ucConfig(id), state.value(QStringLiteral("originalUcConfig"))))
+            return message("Could not restore the previous UC-ONLINE2 configuration.");
+    }
     const auto current = fileData(dll);
     const bool usingReplacement = digest(current) == state.value(QStringLiteral("replacement")).toString();
     // A repair or update can replace the offline DLL. Keep the newer game file.
     if ((usingReplacement || !QFileInfo::exists(dll)) && !save(dll, original))
         return message("Could not restore the original Steam API DLL.");
 
-    const QString appIdPath = QFileInfo(dll).dir().filePath(QLatin1String(kAppId));
-    if (QFileInfo(appIdPath).isSymLink())
-        return message("Could not restore the previous Steam app ID file.");
     if (state.value(QStringLiteral("onlineFix")).toBool()) {
-        if (fileData(appIdPath) == state.value(QStringLiteral("appId")).toString().toLatin1()
-            && !QFile::remove(appIdPath))
+        if (QFileInfo::exists(appIdPath) && !QFile::remove(appIdPath))
             return message("Could not restore the previous Steam app ID file.");
         QString error;
         if (!setOnlineFixOverlayEnabled(root.path(), true, &error))
@@ -134,13 +203,13 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
             return message("Could not restore the previous Steam app ID file.");
     } else if (!state.value(QStringLiteral("onlineFix")).toBool()
                && QFileInfo::exists(appIdPath) && !QFile::remove(appIdPath)) {
-        return message("Could not remove the Offline Mode Steam app ID file.");
+        return message("Could not remove the temporary Steam app ID file.");
     }
 
-    if (!restoreUcConfig(QFileInfo(dll).dir(), state))
+    if (!restoreUcConfig(configDir, state))
         return message("Could not restore the previous UC-ONLINE2 configuration.");
     if (!QFile::remove(statePath))
-        return message("Could not clear the Offline Mode settings.");
+        return message("Could not clear the compatibility settings.");
     QFile::remove(dll + QLatin1String(kBackup));
     return {};
 }
@@ -152,15 +221,41 @@ bool recordUcConfig(QJsonObject& state, const QString& path)
                                                || file.size() > 1024 * 1024)))
         return false;
     state.insert(QStringLiteral("mode"), QStringLiteral("uc-online2"));
-    if (file.exists())
-        state.insert(QStringLiteral("originalUcConfig"), QString::fromLatin1(fileData(path).toBase64()));
+    if (file.exists()) {
+        const auto previous = fileData(path);
+        if (previous.isNull())
+            return false;
+        state.insert(QStringLiteral("originalUcConfig"), QString::fromLatin1(previous.toBase64()));
+    }
     return true;
 }
 
-QString validateKit(const QDir& root, const QString& executable, const QString& appId,
-                    const QString& replacement, SteamApiMode mode)
+// UC reads its INI beside the running EXE, but Unity and Unreal can load
+// Steam from a plugin directory. Never guess between multiple matching DLLs.
+QString locateDll(const QDir& root, const QString& adjacent, int bits, SteamApiMode mode)
 {
-    if (!QFileInfo(replacement).isFile())
+    if (QFileInfo::exists(adjacent))
+        return peImageBits(adjacent) == bits ? adjacent : QString();
+    if (mode != SteamApiMode::UcOnline2)
+        return {};
+    QString match;
+    QDirIterator it(root.path(), {dllName(bits)}, QDir::Files | QDir::NoSymLinks,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const auto candidate = safeDllPath(root, root.relativeFilePath(it.next()));
+        if (candidate.isEmpty() || peImageBits(candidate) != bits)
+            continue;
+        if (!match.isEmpty())
+            return {};
+        match = candidate;
+    }
+    return match;
+}
+
+QString validateKit(const QDir& root, const QString& executable, const QString& appId,
+                    const QString& replacement, SteamApiMode mode, QString& dll)
+{
+    if (!QFileInfo(replacement).isFile() || fileData(replacement).isEmpty())
         return message("A Steam API DLL is unavailable for this executable.");
     bool validAppId = false;
     const uint numericAppId = appId.toUInt(&validAppId);
@@ -171,8 +266,12 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
         return message("Turn off Unsteam before changing the compatibility mode.");
     const auto directory = QFileInfo(executable).canonicalPath();
     const auto relative = root.relativeFilePath(directory + u'/' + dllName(bits));
-    if (directory.isEmpty() || safeDllPath(root, relative).isEmpty())
+    const QString adjacent = safeDllPath(root, relative);
+    if (directory.isEmpty() || adjacent.isEmpty() || QFileInfo(executable).isSymLink())
         return message("Could not safely back up the game's existing Steam API files.");
+    dll = locateDll(root, adjacent, bits, mode);
+    if (dll.isEmpty())
+        return message("Could not identify a unique matching Steam API DLL. Check the selected game executable.");
     if (mode == SteamApiMode::UcOnline2) {
         QJsonObject probe;
         if (!recordUcConfig(probe, QDir(directory).filePath(QLatin1String(kUcConfig))))
@@ -182,13 +281,12 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
 }
 
 QString enableSteamApiMode(const QDir& root, const QString& statePath, const QString& executable,
-                           const QString& appId, const QString& replacement, SteamApiMode mode)
+                           const QString& appId, const QString& replacement, SteamApiMode mode,
+                           const QString& dll)
 {
     const QFileInfo exe(executable);
-    const int bits = peImageBits(executable);
-    const QString relative = root.relativeFilePath(exe.canonicalPath() + u'/' + dllName(bits));
-    const QString dll = safeDllPath(root, relative);
-    if (dll.isEmpty())
+    const QString relative = root.relativeFilePath(dll);
+    if (safeDllPath(root, relative).isEmpty())
         return message("Could not safely back up the game's existing Steam API files.");
     const QString backup = dll + QLatin1String(kBackup);
     const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
@@ -205,8 +303,14 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     const bool online = detectOnlineFixOverlay(root.path()).enabled;
     QJsonObject state{{QStringLiteral("dll"), relative}, {QStringLiteral("replacement"), digest(incoming)},
                       {QStringLiteral("appId"), appId}, {QStringLiteral("onlineFix"), online}};
-    if (QFileInfo::exists(appIdPath))
-        state.insert(QStringLiteral("originalAppId"), QString::fromLatin1(fileData(appIdPath).toBase64()));
+    state.insert(QStringLiteral("executable"), root.relativeFilePath(exe.canonicalFilePath()));
+    state.insert(QStringLiteral("originalHash"), digest(original));
+    if (QFileInfo::exists(appIdPath)) {
+        const auto previous = fileData(appIdPath);
+        if (previous.isNull())
+            return message("Could not safely back up the game's existing Steam API files.");
+        state.insert(QStringLiteral("originalAppId"), QString::fromLatin1(previous.toBase64()));
+    }
     const QString configPath = exe.dir().filePath(QLatin1String(kUcConfig));
     if (mode == SteamApiMode::UcOnline2 && !recordUcConfig(state, configPath))
         return message("Could not back up the existing UC-ONLINE2 configuration.");
@@ -215,7 +319,7 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!save(statePath, QJsonDocument(state).toJson())) {
         if (!backedUp)
             QFile::remove(backup);
-        return message("Could not save the Offline Mode settings.");
+        return message("Could not save the compatibility settings.");
     }
 
     QString error;
@@ -226,7 +330,7 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     const QString restoreError = restore(root, statePath, state);
     if (!restoreError.isEmpty())
         return restoreError;
-    return error.isEmpty() ? message("Could not install the Offline Mode DLL.") : error;
+    return error.isEmpty() ? message("Could not install the compatibility files.") : error;
 }
 
 } // namespace
@@ -246,10 +350,83 @@ SteamApiMode installedSteamApiMode(const QString& installPath)
     if (installPath.isEmpty())
         return SteamApiMode::Original;
     const QDir root(installPath);
-    const QFileInfo state(root.filePath(QLatin1String(kState)));
+    const QFileInfo state(root.filePath(QLatin1String(kSteamApiModeState)));
     if (!state.exists() && !state.isSymLink())
         return SteamApiMode::Original;
     return isUcMode(readState(root)) ? SteamApiMode::UcOnline2 : SteamApiMode::Offline;
+}
+
+static std::optional<bool> ucOverlaySetting(const QString& installPath, std::optional<bool> requested)
+{
+    const auto canonical = QFileInfo(installPath).canonicalFilePath();
+    if (installPath.isEmpty() || canonical.isEmpty())
+        return std::nullopt;
+    const QDir root(canonical);
+    QLockFile lock(root.filePath(QLatin1String(kSteamApiModeState)) + QStringLiteral(".lock"));
+    if (requested.has_value() && !lock.tryLock())
+        return std::nullopt;
+    const auto state = readState(root);
+    if (!isUcMode(state))
+        return std::nullopt;
+    const auto dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
+    const auto dir = configDirectory(root, state, dll);
+    if (dll.isEmpty() || dir.isEmpty())
+        return std::nullopt;
+    const auto path = QDir(dir).filePath(QLatin1String(kUcConfig));
+    const auto id = state.value(QStringLiteral("appId")).toString();
+    const auto current = readOverlay(path, id);
+    if (!requested.has_value() || !current.has_value() || current == requested)
+        return current;
+    if (!save(path, ucConfig(id, *requested)))
+        return std::nullopt;
+    return requested;
+}
+
+std::optional<bool> ucSteamOverlay(const QString& installPath)
+{
+    return ucOverlaySetting(installPath, std::nullopt);
+}
+
+bool setUcSteamOverlay(const QString& installPath, bool enabled)
+{
+    return ucOverlaySetting(installPath, enabled).has_value();
+}
+
+QStringList photonComponents(const QString& executable)
+{
+    const QFileInfo exe(executable);
+    if (!exe.isFile())
+        return {};
+    // Only inspect the selected game's managed assemblies. A package in a
+    // sibling game or another launcher's tools does not identify its backend.
+    const QDir managed(exe.dir().filePath(exe.completeBaseName() + QStringLiteral("_Data/Managed")));
+    const auto assemblies = managed.entryList({QStringLiteral("*.dll")}, QDir::Files | QDir::NoSymLinks);
+    const auto has = [&](const char* name) {
+        return assemblies.contains(QString::fromLatin1(name), Qt::CaseInsensitive);
+    };
+    QStringList components;
+    if (has("PhotonUnityNetworking.dll") || has("Photon.Pun.dll"))
+        components << QStringLiteral("PUN");
+    else if (has("PhotonRealtime.dll") || has("Photon.Realtime.dll"))
+        components << QStringLiteral("Realtime");
+    if (has("Fusion.Runtime.dll") || has("PhotonFusion.dll"))
+        components << QStringLiteral("Fusion");
+    if (has("PhotonVoice.dll") || has("PhotonVoice.API.dll") || has("PhotonVoice.PUN.dll")
+        || has("PhotonVoice.Unity.dll"))
+        components << QStringLiteral("Voice");
+    return components;
+}
+
+QString managedSteamExecutable(const QString& installPath)
+{
+    if (installPath.isEmpty())
+        return {};
+    const QDir root(QFileInfo(installPath).canonicalFilePath());
+    const auto state = readState(root);
+    const auto relative = state.value(QStringLiteral("executable")).toString();
+    if (relative.isEmpty() || configDirectory(root, state, {}).isEmpty())
+        return {};
+    return root.filePath(relative);
 }
 
 QString activeSteamApiDll(const QString& installPath, const QString& executable)
@@ -259,19 +436,21 @@ QString activeSteamApiDll(const QString& installPath, const QString& executable)
     const QDir root(QFileInfo(installPath).canonicalFilePath());
     const auto state = readState(root);
     const QString dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
-    const QFileInfo exe(executable);
-    if (dll.isEmpty() || QFileInfo(dll).absolutePath() != exe.canonicalPath()
-        || QFileInfo(dll).fileName() != dllName(peImageBits(executable)))
+    const QFileInfo exe(root, executable);
+    const int bits = peImageBits(exe.absoluteFilePath());
+    if (dll.isEmpty() || !bits || exe.isSymLink() || configDirectory(root, state, dll) != exe.canonicalPath()
+        || (state.contains(QStringLiteral("executable"))
+            && state.value(QStringLiteral("executable")).toString() != root.relativeFilePath(exe.canonicalFilePath()))
+        || QFileInfo(dll).fileName().toLower() != dllName(bits))
         return {};
     const QString appIdPath = exe.dir().filePath(QLatin1String(kAppId));
     if (QFileInfo(appIdPath).isSymLink()
-        || fileData(appIdPath) != state.value(QStringLiteral("appId")).toString().toLatin1()
+        || fileData(appIdPath).trimmed() != state.value(QStringLiteral("appId")).toString().toLatin1()
         || digest(fileData(dll)) != state.value(QStringLiteral("replacement")).toString())
         return {};
     if (isUcMode(state)) {
         const QString config = exe.dir().filePath(QLatin1String(kUcConfig));
-        if (QFileInfo(config).isSymLink()
-            || fileData(config) != ucConfig(state.value(QStringLiteral("appId")).toString()))
+        if (!readOverlay(config, state.value(QStringLiteral("appId")).toString()).has_value())
             return {};
     }
     return dll;
@@ -284,13 +463,14 @@ QString changeSteamApiMode(const QString& installPath, const QString& executable
     if (canonical.isEmpty() || !QFileInfo(canonical).isDir())
         return message("The game installation is unavailable.");
     const QDir root(canonical);
-    const QString statePath = root.filePath(QLatin1String(kState));
+    const QString statePath = root.filePath(QLatin1String(kSteamApiModeState));
     QLockFile lock(statePath + QStringLiteral(".lock"));
     if (!lock.tryLock())
-        return message("Offline Mode is already being changed for this game.");
+        return message("The compatibility mode is already being changed for this game.");
+    QString dll;
     const auto installed = installedSteamApiMode(canonical);
     if (mode != SteamApiMode::Original) {
-        const QString error = validateKit(root, executable, appId, replacement, mode);
+        const QString error = validateKit(root, executable, appId, replacement, mode, dll);
         if (!error.isEmpty())
             return error;
     }
@@ -301,7 +481,7 @@ QString changeSteamApiMode(const QString& installPath, const QString& executable
     }
     if (mode == SteamApiMode::Original)
         return {};
-    return enableSteamApiMode(root, statePath, executable, appId, replacement, mode);
+    return enableSteamApiMode(root, statePath, executable, appId, replacement, mode, dll);
 }
 
 } // namespace arachnel::core

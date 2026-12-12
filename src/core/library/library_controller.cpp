@@ -140,6 +140,13 @@ bool LibraryController::hasGameExecutableCached(const QString& installPath) cons
 
 QString LibraryController::computeDefaultExecutable(const LibraryGame& game) const
 {
+    // Some source plugins repair Online Fix in launchInfo(). Do not call
+    // them while Sprout owns the Steam API files.
+    if (installedSteamApiMode(game.installPath) != SteamApiMode::Original) {
+        const auto pinned = managedSteamExecutable(game.installPath);
+        if (!pinned.isEmpty())
+            return pinned;
+    }
     const PluginExecutable pluginExe = pluginExecutableFor(game);
     if (!pluginExe.path.isEmpty())
         return pluginExe.path;
@@ -241,8 +248,19 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
     probe.fixInfo.insert(QStringLiteral("onlineFixPackageBackup"), hasOnlineFixPackageBackup(installPath));
     probe.unsteamInfo = unsteamOverlayInfo(installPath);
     probe.steamlessInfo = SteamlessService::installInfo(installPath);
-    if (game && !game->installPath.isEmpty() && QFileInfo::exists(game->installPath))
+    if (game && !game->installPath.isEmpty() && QFileInfo::exists(game->installPath)) {
         probe.defaultExe = computeDefaultExecutable(*game);
+        const auto exe = game->executableOverride.isEmpty() ? probe.defaultExe : game->executableOverride;
+        if (installedSteamApiMode(installPath) == SteamApiMode::UcOnline2) {
+            const auto overlay = ucSteamOverlay(installPath);
+            probe.fixInfo.insert(QStringLiteral("steamOverlayCanToggle"), overlay.has_value());
+            probe.fixInfo.insert(QStringLiteral("steamOverlayForced"), overlay.value_or(false));
+            probe.fixInfo.insert(QStringLiteral("photonComponents"),
+                                 photonComponents(QDir(installPath).absoluteFilePath(exe)));
+        }
+        probe.fixInfo.insert(QStringLiteral("windowsExecutable"),
+                             !exe.isEmpty() && peImageBits(QDir(installPath).absoluteFilePath(exe)) != 0);
+    }
     return *m_fsProbe.insert(entryId, probe);
 }
 
@@ -430,6 +448,8 @@ void LibraryController::setGameExecutableOverride(const QString& entryId, const 
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing)
         return;
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
+        return;
     QString cleaned = path.trimmed();
     if (!cleaned.isEmpty()
         && isExcludedGameExecutable(QFileInfo(cleaned).fileName())) {
@@ -471,6 +491,8 @@ void LibraryController::setGameUnsteamEnabled(const QString& entryId, bool enabl
 {
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
+        return;
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
         return;
 
     QString error;
@@ -519,6 +541,8 @@ void LibraryController::switchGameToSteamFix(const QString& entryId)
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
+        return;
     QString summary;
     QString error;
     const QString exe = chooseLaunchExecutable(LaunchInfo{}, *existing);
@@ -543,14 +567,18 @@ void LibraryController::setGameSteamOverlayForced(const QString& entryId, bool f
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
         return;
-    if (!setSteamOverlayForced(existing->installPath, forced)) {
+    const bool uc = installedSteamApiMode(existing->installPath) == SteamApiMode::UcOnline2;
+    const bool changed = uc ? setUcSteamOverlay(existing->installPath, forced)
+                            : setSteamOverlayForced(existing->installPath, forced);
+    invalidateInstallProbe(entryId);
+    if (!changed) {
         if (m_hooks.notice) {
             m_hooks.notice(QCoreApplication::translate(
                 "Core", "Could not change the Steam overlay setting for this game."));
         }
         return;
     }
-    if (forced && m_hooks.notice) {
+    if (!uc && forced && m_hooks.notice) {
         m_hooks.notice(QCoreApplication::translate(
             "Core", "Steam overlay forced on. The game now runs inside the Steam Linux "
                     "Runtime and needs the Steam client running."));
@@ -561,6 +589,8 @@ void LibraryController::setGameOnlineFixEnabled(const QString& entryId, bool ena
 {
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
+        return;
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original)
         return;
     QString error;
     if (enabled && detectUnsteamOverlay(existing->installPath).enabled) {

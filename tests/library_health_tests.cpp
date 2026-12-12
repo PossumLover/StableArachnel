@@ -1,8 +1,12 @@
 #include "library_health.h"
 #include "library_model.h"
 #include "steam_api_mode.h"
+#include "online_fix_overlay.h"
 
+#include <QCryptographicHash>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -319,6 +323,202 @@ private slots:
         QFile originalDll(dll);
         QVERIFY(originalDll.open(QIODevice::ReadOnly));
         QCOMPARE(originalDll.readAll(), original);
+    }
+
+    void ucOverlayRoundTrip()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto ini = root.filePath("union-crax.ini");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        QVERIFY(writeFile(ini, "user config"));
+        QVERIFY(!setUcSteamOverlay(root.path(), true));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const auto contents = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto initial = contents();
+        QVERIFY(initial.endsWith("LoadOverlay=yes\n"));
+        const auto legacy = initial.first(initial.lastIndexOf("LoadOverlay="));
+        QVERIFY(writeFile(ini, legacy));
+        QVERIFY(ucSteamOverlay(root.path()).value_or(false));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        QCOMPARE(contents(), legacy + "LoadOverlay=no\n");
+        QVERIFY(!ucSteamOverlay(root.path()).value_or(true));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QVERIFY(setUcSteamOverlay(root.path(), true));
+        QCOMPARE(contents(), initial);
+        QVERIFY(writeFile(ini, "my edits"));
+        QVERIFY(!setUcSteamOverlay(root.path(), false));
+        QCOMPARE(contents(), "my edits");
+        QVERIFY(writeFile(ini, legacy + "LoadOverlay=no\n"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(contents(), "user config");
+        QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
+    }
+
+    void photonLabelsStayLocalToGame()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(QDir(root.path()).mkpath("Other_Data/Managed"));
+        QVERIFY(writeFile(root.filePath("Other_Data/Managed/PhotonVoice.dll"), "other"));
+        QVERIFY(photonComponents(exe).isEmpty());
+        QVERIFY(QDir(root.path()).mkpath("Game_Data/Managed"));
+        for (const auto name : {"PhotonUnityNetworking.dll", "PhotonRealtime.dll", "Fusion.Runtime.dll"}) {
+            QVERIFY(writeFile(root.filePath(QStringLiteral("Game_Data/Managed/") + name), "test"));
+        }
+        QCOMPARE(photonComponents(exe), QStringList({"PUN", "Fusion"}));
+    }
+
+    void legacyOfflineUpgrade()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto appId = root.filePath("steam_appid.txt");
+        const auto offline = peHeader() + "old";
+        const auto hash = QCryptographicHash::hash(offline, QCryptographicHash::Sha256).toHex();
+        // v0.3.23 stored neither the executable nor the original DLL hash.
+        const QJsonObject legacy{{"dll", "steam_api64.dll"}, {"appId", "123"},
+                                 {"replacement", QString::fromLatin1(hash)}, {"onlineFix", false}};
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, offline));
+        QVERIFY(writeFile(dll + ".sprout-offline-original", peHeader()));
+        QVERIFY(writeFile(appId, "123"));
+        QVERIFY(writeFile(root.filePath(".sprout-offline.json"), QJsonDocument(legacy).toJson()));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Offline);
+        const auto bundled = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", bundled, SteamApiMode::UcOnline2), QString());
+        QCOMPARE(managedSteamExecutable(root.path()), exe);
+        QVERIFY(writeFile(appId, "updated"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QVERIFY(!QFileInfo::exists(appId));
+        const auto edits = QDir(root.path()).entryList({"steam_appid.txt.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(edits.size(), 1);
+        QFile edited(root.filePath(edits.first()));
+        QVERIFY(edited.open(QIODevice::ReadOnly));
+        QCOMPARE(edited.readAll(), "updated");
+        QFile original(dll);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), peHeader());
+    }
+
+    void bundledUcDlls()
+    {
+        for (const bool x86 : {true, false}) {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const auto exe = root.filePath("Game.exe");
+            auto pe = peHeader();
+            if (x86)
+                pe.replace(0x44, 2, QByteArray("\x4c\x01", 2));
+            const auto dll = root.filePath(x86 ? "steam_api.dll" : "steam_api64.dll");
+            QVERIFY(writeFile(exe, pe));
+            QVERIFY(writeFile(dll, pe));
+            const auto bundled = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", bundled, SteamApiMode::UcOnline2), QString());
+            QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+            QCOMPARE(QFileInfo(dll).size(), QFileInfo(bundled).size());
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QVERIFY(!QFileInfo::exists(root.filePath("steam_appid.txt")));
+            QVERIFY(!QFileInfo::exists(root.filePath("union-crax.ini")));
+        }
+    }
+
+    void ucNestedDllWithOnlineFix_data()
+    {
+        QTest::addColumn<bool>("withLoader");
+        QTest::newRow("overlay") << true;
+        QTest::newRow("ini-only") << false;
+    }
+
+    void ucNestedDllWithOnlineFix()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkpath("Game/Binaries/Win64"));
+        QVERIFY(QDir(root.path()).mkpath("Engine/Steam/Win64"));
+        const QString exe = root.filePath("Game/Binaries/Win64/Game.exe");
+        const QString dll = root.filePath("Engine/Steam/Win64/steam_api64.dll");
+        const QString replacement = root.filePath("replacement.dll");
+        const QDir dir = QFileInfo(exe).dir();
+        const auto appId = dir.filePath("steam_appid.txt");
+        const auto config = dir.filePath("union-crax.ini");
+        const auto fix = dir.filePath("OnlineFix64.dll");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        QVERIFY(writeFile(replacement, peHeader() + "uc"));
+        QVERIFY(writeFile(appId, "old"));
+        QFETCH(bool, withLoader);
+        if (withLoader)
+            QVERIFY(writeFile(fix, "overlay"));
+        QVERIFY(writeFile(dir.filePath("OnlineFix.ini"), "[Main]"));
+        QVERIFY(detectOnlineFixOverlay(root.path()).enabled);
+
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::UcOnline2), QString());
+        QVERIFY(!detectOnlineFixOverlay(root.path()).enabled);
+        QVERIFY(!QFileInfo::exists(fix));
+        QVERIFY(QFileInfo::exists(config));
+        QVERIFY(!QFileInfo::exists(root.filePath("Engine/Steam/Win64/union-crax.ini")));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QVERIFY(writeFile(appId, "123\r\n"));
+        QCOMPARE(activeSteamApiDll(root.path(), "Game/Binaries/Win64/Game.exe"), dll);
+        QVERIFY(writeFile(dir.filePath("Other.exe"), peHeader()));
+        QVERIFY(activeSteamApiDll(root.path(), dir.filePath("Other.exe")).isEmpty());
+        QVERIFY(writeFile(config, "changed"));
+        QVERIFY(activeSteamApiDll(root.path(), exe).isEmpty());
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QVERIFY(detectOnlineFixOverlay(root.path()).enabled);
+        QCOMPARE(QFileInfo::exists(fix), withLoader);
+        QVERIFY(!QFileInfo::exists(config));
+        const auto copies = dir.entryList({"union-crax.ini.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(copies.size(), 1);
+        QFile edits(dir.filePath(copies.first()));
+        QVERIFY(edits.open(QIODevice::ReadOnly));
+        QCOMPARE(edits.readAll(), "changed");
+        QVERIFY(dir.entryList({"steam_appid.txt.sprout-edited-*"}, QDir::Files).isEmpty());
+        QFile previous(appId);
+        QVERIFY(previous.open(QIODevice::ReadOnly));
+        QCOMPARE(previous.readAll(), "old");
+        QFile original(dll);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), peHeader());
+    }
+
+    void ucRejectsAmbiguousAndDamagedFiles()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto replacement = root.filePath("replacement.dll");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(replacement, peHeader() + "uc"));
+        for (const QString& name : {QStringLiteral("a"), QStringLiteral("b")}) {
+            QVERIFY(QDir(root.path()).mkdir(name));
+            QVERIFY(writeFile(root.filePath(name + "/steam_api64.dll"), peHeader()));
+        }
+        QVERIFY(!changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::UcOnline2).isEmpty());
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Original);
+        QVERIFY(!QFileInfo::exists(root.filePath("union-crax.ini")));
+        QVERIFY(QFile::remove(root.filePath("b/steam_api64.dll")));
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::UcOnline2), QString());
+        QVERIFY(!changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::Offline).isEmpty());
+        QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::UcOnline2);
+        QVERIFY(writeFile(root.filePath("a/steam_api64.dll.sprout-offline-original"), "damaged"));
+        QVERIFY(!changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original).isEmpty());
+        QVERIFY(!activeSteamApiDll(root.path(), exe).isEmpty());
     }
 
     void stalePaks()

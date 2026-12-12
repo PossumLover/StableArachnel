@@ -1,4 +1,5 @@
 #include "online_fix_overlay.h"
+#include "steam_api_mode.h"
 
 #include "file_utils.h"
 #include "steam_shortcut_service.h"
@@ -699,13 +700,15 @@ FixLayoutScan scanFixLayout(const QString& installPath, int entryLimit)
     return scan;
 }
 
-static bool overlayEnabledInDir(const QDir& dir)
+static bool overlayEnabledInDir(const QDir& dir, bool managedSteamApi)
 {
     const bool hasActiveDll = dirHasActiveOverlayDll(dir);
     const bool hasDisabled = dirHasDisabledOverlay(dir);
     // Default on: live DLLs, or FakeAppId mode (ini/txt + steam_appid) when nothing was
     // renamed off. Disable renames both DLLs and steam_appid.txt.
-    const bool fakeAppIdMode = dir.exists(QStringLiteral("steam_appid.txt"))
+    // A managed mode supplies its own app ID. An old INI next to it does
+    // not mean Online Fix is running. A live overlay DLL still conflicts.
+    const bool fakeAppIdMode = !managedSteamApi && dir.exists(QStringLiteral("steam_appid.txt"))
         && (dir.exists(QStringLiteral("SteamFix.ini"))
             || dir.exists(QStringLiteral("OnlineFix.ini"))
             || dir.exists(QStringLiteral("winmm.txt")));
@@ -724,8 +727,9 @@ static OnlineFixOverlayState detectLayout(const FixLayoutScan::Layout& layout)
     if (!dirs.isEmpty()) {
         state.present = true;
         state.overlayDir = dirs.first();
+        const bool managed = QDir(installPath).exists(QLatin1String(kSteamApiModeState));
         for (const QString& path : dirs) {
-            if (overlayEnabledInDir(QDir(path))) {
+            if (overlayEnabledInDir(QDir(path), managed)) {
                 state.enabled = true;
                 state.overlayDir = path;
                 break;
@@ -1079,6 +1083,25 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
         *summaryOut = QCoreApplication::translate("Core", "Switched to SteamFix in %1 folder(s). Backup: %2")
                           .arg(dirs.size()).arg(backup.path());
     return true;
+}
+
+void applyUcSteamOverlay(LaunchInfo& info, const QString& appId, bool enabled)
+{
+    auto& env = info.environmentExtras;
+    env.remove(QStringLiteral("SteamOverlayGameId"));
+    if (!enabled || appId.isEmpty()) {
+#if defined(Q_OS_LINUX)
+        env.insert(QStringLiteral("LD_PRELOAD"), QString());
+        env.insert(QStringLiteral("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), QStringLiteral("0"));
+#endif
+        return;
+    }
+#if defined(Q_OS_LINUX)
+    appendSteamOverlayEnvironment(&info, appId, {}, true, false);
+#else
+    // UC loads Steam's renderer on Windows according to its LoadOverlay setting.
+    env.insert(QStringLiteral("SteamOverlayGameId"), appId);
+#endif
 }
 
 bool steamOverlayForced(const QString& installPath)

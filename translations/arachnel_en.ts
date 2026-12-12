@@ -4311,6 +4311,14 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</source>
+        <translation>Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.</translation>
+    </message>
+    <message>
+        <source>Select Original files before changing the executable or launch mode.</source>
+        <translation>Select Original files before changing the executable or launch mode.</translation>
+    </message>
+    <message>
         <source>Compatibility mode</source>
         <translation>Compatibility mode</translation>
     </message>
@@ -4380,13 +4388,17 @@
     </message>
     <message>
         <location line="+27"/>
-        <source>Steam overlay (shift+tab)</source>
-        <translation>Steam overlay (shift+tab)</translation>
+        <source>Steam overlay (Shift+Tab)</source>
+        <translation>Steam overlay (Shift+Tab)</translation>
     </message>
     <message>
         <location line="+6"/>
-        <source>Runs inside the Steam Linux Runtime with Valve&apos;s overlay loaded. Needs the Steam client running.</source>
-        <translation>Runs inside the Steam Linux Runtime with Valve&apos;s overlay loaded. Needs the Steam client running.</translation>
+        <source>Enable the overlay in Steam too. If the game freezes at startup, try turning this off.</source>
+        <translation>Enable the overlay in Steam too. If the game freezes at startup, try turning this off.</translation>
+    </message>
+    <message>
+        <source>Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.</source>
+        <translation>Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.</translation>
     </message>
     <message>
         <location line="+80"/>
@@ -7199,6 +7211,18 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>OfflineMode</name>
     <message>
+        <source>Could not identify a unique matching Steam API DLL. Check the selected game executable.</source>
+        <translation>Could not identify a unique matching Steam API DLL. Check the selected game executable.</translation>
+    </message>
+    <message>
+        <source>Select Original files before changing the Online Fix package.</source>
+        <translation>Select Original files before changing the Online Fix package.</translation>
+    </message>
+    <message>
+        <source>Select Original files before verifying game files.</source>
+        <translation>Select Original files before verifying game files.</translation>
+    </message>
+    <message>
         <source>Launching with UC-ONLINE2.</source>
         <translation>Launching with UC-ONLINE2.</translation>
     </message>
@@ -7235,20 +7259,20 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>Could not restore the previous Steam app ID file.</translation>
     </message>
     <message>
-        <source>Could not remove the Offline Mode Steam app ID file.</source>
-        <translation>Could not remove the Offline Mode Steam app ID file.</translation>
+        <source>Could not remove the temporary Steam app ID file.</source>
+        <translation>Could not remove the temporary Steam app ID file.</translation>
     </message>
     <message>
-        <source>Could not clear the Offline Mode settings.</source>
-        <translation>Could not clear the Offline Mode settings.</translation>
+        <source>Could not clear the compatibility settings.</source>
+        <translation>Could not clear the compatibility settings.</translation>
     </message>
     <message>
         <source>The game installation is unavailable.</source>
         <translation>The game installation is unavailable.</translation>
     </message>
     <message>
-        <source>Offline Mode is already being changed for this game.</source>
-        <translation>Offline Mode is already being changed for this game.</translation>
+        <source>The compatibility mode is already being changed for this game.</source>
+        <translation>The compatibility mode is already being changed for this game.</translation>
     </message>
     <message>
         <source>Turn off Offline Mode before choosing another DLL.</source>
@@ -7271,12 +7295,12 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>Could not back up the original Steam API DLL.</translation>
     </message>
     <message>
-        <source>Could not save the Offline Mode settings.</source>
-        <translation>Could not save the Offline Mode settings.</translation>
+        <source>Could not save the compatibility settings.</source>
+        <translation>Could not save the compatibility settings.</translation>
     </message>
     <message>
-        <source>Could not install the Offline Mode DLL.</source>
-        <translation>Could not install the Offline Mode DLL.</translation>
+        <source>Could not install the compatibility files.</source>
+        <translation>Could not install the compatibility files.</translation>
     </message>
     <message>
         <source>Offline Mode files have changed. Turn off Offline Mode before changing compatibility settings or the executable.</source>

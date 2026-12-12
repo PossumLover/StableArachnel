@@ -110,6 +110,7 @@ private slots:
     void launchLogTextWithGameDiagnostics();
     void normaliseExecutableOverride_data();
     void normaliseExecutableOverride();
+    void switchCompatibilityModes();
     void setExecutableByName_data();
     void setExecutableByName();
     void savedExecutableNameIsRepaired();

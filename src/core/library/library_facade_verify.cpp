@@ -1,6 +1,7 @@
 #include "core_controller_impl.h"
 
 #include "online_fix_overlay.h"
+#include "steam_api_mode.h"
 
 #include <QJsonArray>
 
@@ -40,6 +41,8 @@ bool InstallFacade::canVerifyGameFiles(const QString& entryId) const
 {
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
     if (!game || game->installPath.isEmpty() || !QFileInfo::exists(game->installPath))
+        return false;
+    if (installedSteamApiMode(game->installPath) != SteamApiMode::Original)
         return false;
     // Only a plugin that downloads the game itself has a file list to check against.
     // Torrent installs come from archives and installers, and the payload is deleted
@@ -97,6 +100,11 @@ void InstallFacade::verifyGameFiles(const QString& entryId)
     const LibraryGame* existing = m_services.libraryStore.gameById(entryId);
     if (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists()) {
         emit noticeRequested(QCoreApplication::translate("Core", "Install the game first"));
+        return;
+    }
+    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original) {
+        emit noticeRequested(QCoreApplication::translate("OfflineMode",
+            "Select Original files before verifying game files."));
         return;
     }
     const LibraryGame game = *existing;

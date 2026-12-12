@@ -1,0 +1,26 @@
+# UC-ONLINE2 manual playtest
+
+Test only Steam games you own. **Do not change ownership settings.** A successful launch alone verifies neither ownership nor multiplayer.
+
+## Prepare
+
+- [ ] Start Steam with the account that owns the game. Confirm all consenting friends have the same game version and agree to a private session.
+- [ ] Close the game and wait for downloads and verification to finish. In Sprout, select **Game settings → Compatibility mode → Original files**.
+- [ ] Check **Launch → Executable** points to the game. Record the Steam API DLL checksum and the presence and checksums of `steam_appid.txt` and `union-crax.ini` for comparison after restore.
+
+## Play
+
+- [ ] Enable the Steam overlay in Steam. Select **UC-ONLINE2** in Sprout. Confirm **Steam overlay (Shift+Tab)** starts on and note any Photon components shown.
+- [ ] Launch the game from Sprout. Record the game build, platform, Steam App ID and whether the main menu opens.
+- [ ] Press **Shift+Tab** to open the Steam overlay. Press it again to return to the game.
+- [ ] Have a friend host a private session and send you a Steam invite. Confirm you receive it and accept it.
+- [ ] For a Photon game, verify you actually join the same private room. Confirm both players see each other and can see each other's actions in gameplay.
+- [ ] If the game uses Photon Voice, test voice separately in both directions.
+- [ ] Close the game. Turn the overlay off, reopen settings, and confirm the switch stays off. Relaunch and record whether the overlay opens. Repeat with it turned on.
+- [ ] If comparing Steam accounts, record the exact outcome for each. A failed launch can also indicate a missing runtime or incompatible build.
+
+## Verify restore
+
+- [ ] Close the game, wait for downloads and verification to finish, then select **Original files**.
+- [ ] Compare the DLL checksum and configuration file presence and checksums with your baseline. If the game updated during testing, see [Switching back and troubleshooting](compatibility.md#switching-back-and-troubleshooting).
+- [ ] Relaunch the game and confirm it starts with **Original files** selected.

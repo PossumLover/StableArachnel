@@ -399,6 +399,74 @@ static void createFiles(const QDir& root, const QStringList& paths)
     }
 }
 
+void CoreFlowTests::switchCompatibilityModes()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "steam-123";
+    game.steamAppId = "123";
+    game.title = "Game";
+    game.installPath = install.path();
+    GameLaunchOption option;
+    option.id = "game";
+    option.executable = install.filePath("Game.exe");
+    option.arguments = {"-windowed"};
+    game.launchOptions = {option};
+    game.selectedLaunchOptionId = option.id;
+
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto name : {"Game.exe", "steam_api64.dll", "OnlineFix64.dll", "OnlineFix.ini"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    createFiles(QDir(install.path()), {"Game_Data/Managed/PhotonRealtime.dll",
+                                       "Game_Data/Managed/PhotonVoice.PUN.dll"});
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    const auto details = [&] { return core.catalogFacade()->entryDetails(game.id); };
+    const auto mode = [&] { return details().value("compatibilityMode").toString(); };
+    auto* library = core.libraryFacade();
+    QCOMPARE(mode(), "online-fix");
+    QVERIFY(details().value("windowsExecutable").toBool());
+    library->setGameCompatibilityMode(game.id, "uc-online2");
+    QCOMPARE(mode(), "uc-online2");
+    QVERIFY(!details().value("onlineFixEnabled").toBool());
+    QVERIFY(details().value("steamOverlayCanToggle").toBool());
+    QVERIFY(details().value("steamOverlayForced").toBool());
+    QCOMPARE(details().value("photonComponents").toStringList(), QStringList({"Realtime", "Voice"}));
+    library->setGameSteamOverlayForced(game.id, false);
+    QVERIFY(!details().value("steamOverlayForced").toBool());
+    QCOMPARE(mode(), "uc-online2");
+    const auto launch = core.m_launchController->buildLaunchInfo(game);
+    QVERIFY(launch);
+    QCOMPARE(launch->executable, option.executable);
+    QCOMPARE(launch->arguments, option.arguments);
+    library->setGameOnlineFixEnabled(game.id, true);
+    QCOMPARE(mode(), "uc-online2");
+    QVERIFY(!QFileInfo::exists(install.filePath("OnlineFix64.dll")));
+    library->setGameCompatibilityMode(game.id, "online-fix");
+    QVERIFY(!details().value("steamOverlayCanToggle").toBool());
+    QVERIFY(!details().contains("photonComponents"));
+    QCOMPARE(mode(), "online-fix");
+    QVERIFY(!QFileInfo::exists(install.filePath("union-crax.ini")));
+    library->setGameCompatibilityMode(game.id, "offline", QUrl::fromLocalFile(option.executable));
+    QCOMPARE(mode(), "offline");
+    library->setGameCompatibilityMode(game.id, "uc-online2");
+    QCOMPARE(mode(), "uc-online2");
+    library->setGameCompatibilityMode(game.id, "original");
+    QCOMPARE(mode(), "original");
+    QVERIFY(!QFileInfo::exists(install.filePath("union-crax.ini")));
+    QFile original(install.filePath("steam_api64.dll"));
+    QVERIFY(original.open(QIODevice::ReadOnly));
+    QCOMPARE(original.readAll(), pe);
+}
+
 void CoreFlowTests::setExecutableByName()
 {
     QFETCH(QString, typed);

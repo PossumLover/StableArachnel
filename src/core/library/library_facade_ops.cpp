@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <optional>
 #if defined(Q_OS_WIN)
 #include <objbase.h>
 #include <shobjidl.h>
@@ -34,6 +35,19 @@
 namespace arachnel::core {
 
 namespace {
+
+std::optional<SteamApiMode> requestedMode(const QString& mode, const QUrl& dll)
+{
+    if (!dll.isEmpty() && (mode != QStringLiteral("offline") || !dll.isLocalFile()))
+        return std::nullopt;
+    if (mode == QStringLiteral("uc-online2"))
+        return SteamApiMode::UcOnline2;
+    if (mode == QStringLiteral("offline"))
+        return SteamApiMode::Offline;
+    if (mode == QStringLiteral("original") || mode == QStringLiteral("online-fix"))
+        return SteamApiMode::Original;
+    return std::nullopt;
+}
 
 QString resolveBrowseStartDir(const QString& currentPath, const QString& preferredDir)
 {
@@ -441,7 +455,8 @@ void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
 void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QString& mode, const QUrl& dll)
 {
     const auto* game = m_services.libraryStore.gameById(entryId);
-    if (!game || !m_services.libraryController || (!dll.isEmpty() && !dll.isLocalFile()))
+    const auto target = requestedMode(mode, dll);
+    if (!game || !m_services.libraryController || !target)
         return;
     if (runningGameId() == entryId || runtimeSetupGameId() == entryId
         || m_services.jobStore.entryHasActiveJob(entryId)) {
@@ -458,12 +473,10 @@ void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QStri
         ? details.value(QStringLiteral("defaultExecutable")).toString() : game->executableOverride;
     if (!executable.isEmpty() && QDir::isRelativePath(executable))
         executable = QDir(installPath).filePath(executable);
-    const auto target = mode == QStringLiteral("uc-online2") ? SteamApiMode::UcOnline2
-        : mode == QStringLiteral("offline") ? SteamApiMode::Offline : SteamApiMode::Original;
-    const QString replacement = dll.isEmpty() ? bundledSteamApiDll(target, executable) : dll.toLocalFile();
+    const QString replacement = dll.isEmpty() ? bundledSteamApiDll(*target, executable) : dll.toLocalFile();
     const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
-                                             replacement, target);
-    if (error.isEmpty() && target == SteamApiMode::Original) {
+                                             replacement, *target);
+    if (error.isEmpty() && *target == SteamApiMode::Original) {
         const auto overlay = detectOnlineFixOverlay(installPath);
         const bool enableOnlineFix = mode == QStringLiteral("online-fix");
         if (overlay.present && overlay.enabled != enableOnlineFix)
@@ -510,6 +523,11 @@ void LibraryFacade::changeGameOnlineFixPackage(const QString& entryId, const QSt
         emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController", "Close the game and wait for its current task to finish."));
         return;
     }
+    if (installedSteamApiMode(game->installPath) != SteamApiMode::Original) {
+        emit noticeRequested(QCoreApplication::translate("OfflineMode",
+            "Select Original files before changing the Online Fix package."));
+        return;
+    }
     const QString result = restore ? restoreOnlineFixPackage(game->installPath)
         : importOnlineFixPackage(game->installPath, realSteamAppId(*game), folder);
     m_services.libraryController->invalidateInstallProbe(entryId);
@@ -529,6 +547,12 @@ void LibraryFacade::switchGameToSteamFix(const QString& entryId)
 
 void LibraryFacade::setGameSteamOverlayForced(const QString& entryId, bool forced)
 {
+    if (runningGameId() == entryId || runtimeSetupGameId() == entryId
+        || m_services.jobStore.entryHasActiveJob(entryId)) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController",
+            "Close the game and wait for its current task to finish."));
+        return;
+    }
     if (m_services.libraryController)
         m_services.libraryController->setGameSteamOverlayForced(entryId, forced);
 }

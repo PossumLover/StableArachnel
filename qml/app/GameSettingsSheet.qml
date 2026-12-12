@@ -22,8 +22,13 @@ MD.BottomSheet {
         const details = CatalogFacade.entryDetails(gameId)
         return details || ({})
     }
-    readonly property bool playable: LibraryFacade.isEntryPlayable(gameId)
+    readonly property bool managed: !!root.info.managedSteamApi
+    readonly property bool playable: {
+        const _rev = root.detailsRevision
+        return gameId.length > 0 && LibraryFacade.isEntryPlayable(gameId)
+    }
     readonly property bool installed: {
+        const _rev = root.detailsRevision
         if (root.playable)
             return true
         if (!gameId.length)
@@ -241,6 +246,7 @@ MD.BottomSheet {
             MD.RadioButton {
                 Layout.fillWidth: true
                 visible: root.availableLaunchOptions.length > 1
+                enabled: !root.managed
                 MD.ButtonGroup.group: modeGroup
                 text: qsTr("Ask each time")
                 checked: root.currentSelectedLaunchOption === ""
@@ -255,6 +261,7 @@ MD.BottomSheet {
                     spacing: 0
                     MD.RadioButton {
                         Layout.fillWidth: true
+                        enabled: !root.managed
                         MD.ButtonGroup.group: modeGroup
                         text: launchOption.modelData.title || qsTr("Option %1").arg(launchOption.modelData.id)
                         checked: root.currentSelectedLaunchOption === launchOption.modelData.id
@@ -282,6 +289,7 @@ MD.BottomSheet {
             FieldLabel { text: qsTr("Executable") }
             RowLayout {
                 Layout.fillWidth: true
+                enabled: !root.managed
                 spacing: MD.Token.spacing.small
 
                 AppTextField {
@@ -326,23 +334,13 @@ MD.BottomSheet {
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Compatibility") }
 
-            readonly property bool hasWindowsSteamGame: root.installed
+            readonly property bool hasWindowsSteamGame: root.installed && !!root.info.windowsExecutable
                 && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
             readonly property bool canChangeMode: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
-            readonly property var modes: {
-                const values = [{ label: qsTr("Original files"), value: "original" }]
-                if (root.info.onlineFixCanToggle)
-                    values.push({ label: qsTr("Online Fix"), value: "online-fix" })
-                if (hasWindowsSteamGame || root.info.managedSteamApi) {
-                    values.push({ label: qsTr("Offline Mode"), value: "offline" })
-                    values.push({ label: "UC-ONLINE2", value: "uc-online2" })
-                }
-                return values
-            }
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.installed && compatibility.modes.length > 1
+                visible: root.installed && compatibilitySelector.count > 1
                 spacing: MD.Token.spacing.medium
 
                 MD.Label {
@@ -351,22 +349,74 @@ MD.BottomSheet {
                     typescale: MD.Token.typescale.body_large
                 }
 
-                MD.ComboBox {
+                CompatibilitySelector {
                     id: compatibilitySelector
-                    Accessible.name: qsTr("Compatibility mode")
                     enabled: compatibility.canChangeMode
-                    model: compatibility.modes
-                    textRole: "label"
-                    valueRole: "value"
-                    currentIndex: compatibility.modes.findIndex(mode => mode.value === root.info.compatibilityMode)
-                    onActivated: function(index) {
-                        LibraryFacade.setGameCompatibilityMode(root.gameId, compatibility.modes[index].value)
+                    hasOnlineFix: !!root.info.onlineFixCanToggle
+                    hasSteamApi: compatibility.hasWindowsSteamGame || root.managed
+                    installedMode: root.info.compatibilityMode || "original"
+                    onModeRequested: function(mode) {
+                        LibraryFacade.setGameCompatibilityMode(root.gameId, mode)
                         root.detailsRevision++
-                        currentIndex = Qt.binding(function() {
-                            return compatibility.modes.findIndex(mode => mode.value === root.info.compatibilityMode)
-                        })
                     }
                 }
+            }
+
+            MD.Label {
+                Layout.fillWidth: true
+                visible: root.managed
+                text: root.info.compatibilityMode === "uc-online2"
+                      ? qsTr("Start Steam with the account that owns this game. UC-ONLINE2 uses local saves. Select Original files before changing the executable.")
+                      : qsTr("Select Original files before changing the executable or launch mode.")
+                color: MD.Token.color.on_surface_variant
+                typescale: MD.Token.typescale.body_small
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.medium
+                visible: root.installed && !!(root.info.steamOverlayCanToggle)
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: MD.Token.spacing.extra_small
+
+                    MD.Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Steam overlay (Shift+Tab)")
+                        typescale: MD.Token.typescale.body_large
+                    }
+
+                    MD.Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Enable the overlay in Steam too. If the game freezes at startup, try turning this off.")
+                        color: MD.Token.color.on_surface_variant
+                        typescale: MD.Token.typescale.body_small
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                MD.Switch {
+                    Accessible.name: qsTr("Steam overlay (Shift+Tab)")
+                    enabled: compatibility.canChangeMode
+                    checked: !!(root.info.steamOverlayForced)
+                    onToggled: {
+                        LibraryFacade.setGameSteamOverlayForced(root.gameId, checked)
+                        root.detailsRevision++
+                        checked = Qt.binding(() => !!root.info.steamOverlayForced)
+                    }
+                }
+            }
+
+            MD.Label {
+                Layout.fillWidth: true
+                visible: root.info.compatibilityMode === "uc-online2" && (root.info.photonComponents ?? []).length > 0
+                text: qsTr("Photon components detected (%1). The game uses its own service. Test a private room to confirm multiplayer.")
+                      .arg((root.info.photonComponents ?? []).join(", "))
+                color: MD.Token.color.on_surface_variant
+                typescale: MD.Token.typescale.body_small
+                wrapMode: Text.WordWrap
             }
 
             MD.Button {
@@ -417,40 +467,6 @@ MD.BottomSheet {
                         packageDialog.open()
                     else
                         packagePicker.open()
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: MD.Token.spacing.medium
-                visible: root.installed && !!(root.info.steamOverlayCanToggle)
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: MD.Token.spacing.extra_small
-
-                    MD.Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Steam overlay (shift+tab)")
-                        typescale: MD.Token.typescale.body_large
-                    }
-
-                    MD.Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Runs inside the Steam Linux Runtime with Valve's overlay loaded. Needs the Steam client running.")
-                        color: MD.Token.color.on_surface_variant
-                        typescale: MD.Token.typescale.body_small
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                MD.Switch {
-                    Accessible.name: qsTr("Steam overlay (shift+tab)")
-                    checked: !!(root.info.steamOverlayForced)
-                    onToggled: {
-                        LibraryFacade.setGameSteamOverlayForced(root.gameId, checked)
-                        root.detailsRevision++
-                    }
                 }
             }
 
@@ -540,6 +556,7 @@ MD.BottomSheet {
                     if (LibraryFacade.runtimeSetupInProgress && LibraryFacade.runtimeSetupGameId === root.gameId) return qsTr("Wait for setup to finish.")
                     if (root.gameBusy) return qsTr("Wait for the current task to finish.")
                     if (root.info.installUnavailable) return qsTr("Game folder unavailable.")
+                    if (root.managed) return qsTranslate("OfflineMode", "Select Original files before verifying game files.")
                     if (!root.canVerifyFiles) return qsTr("Verification is unavailable for this installation.")
                     return qsTr("Repair missing or damaged files.")
                 }
@@ -588,6 +605,10 @@ MD.BottomSheet {
                                    : qsTr("None")
                         },
                         { label: qsTr("Install type"), value: root.info.installKindLabel ?? "" },
+                        {
+                            label: qsTr("Compatibility mode"),
+                            value: compatibilitySelector.currentText || root.info.compatibilityMode || qsTr("Original files")
+                        },
                         {
                             label: qsTr("Online Fix"),
                             value: root.info.onlineFixRelevant

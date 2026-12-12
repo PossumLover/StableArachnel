@@ -358,7 +358,8 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
 
     const QStringList pakDirs = inspectInstallDirectories(input.installPath, windows, hasInventory,
                                                           result.issues);
-    if (onlineFixMissingLoader(scanFixLayout(input.installPath, kDirectoryBudget), executable))
+    if (installedSteamApiMode(input.installPath) == SteamApiMode::Original
+        && onlineFixMissingLoader(scanFixLayout(input.installPath, kDirectoryBudget), executable))
         addIssue(result.issues, QStringLiteral("online-fix-no-loader"), false);
     if (!hasInventory)
         return result;
