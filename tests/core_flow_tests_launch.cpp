@@ -493,6 +493,26 @@ void CoreFlowTests::switchCompatibilityModes()
     QVERIFY(details().value("windowsExecutable").toBool());
     library->setGameCompatibilityMode(game.id, "uc-online2");
     QCOMPARE(mode(), "uc-online2");
+    auto* session = core.m_launchController;
+    session->m_gameId = game.id;
+    session->m_launchStartedAt = QDateTime::currentDateTime().addSecs(-2);
+    QFile nativeLog(install.filePath("Game.log"));
+    QVERIFY(nativeLog.open(QIODevice::WriteOnly));
+    nativeLog.write("Failed to initialize Steamworks system...Generic Error\nFATAL ERROR: Online_InitializationFailed");
+    nativeLog.close();
+    QVERIFY(session->launchLogText(game.id).contains("Online_InitializationFailed"));
+    session->m_launchStartedAt = QDateTime::currentDateTime().addSecs(60);
+    QVERIFY(!session->launchLogText(game.id).contains("Online_InitializationFailed"));
+    session->m_launchStartedAt = QDateTime::currentDateTime().addSecs(-2);
+    QVERIFY(nativeLog.open(QIODevice::WriteOnly));
+    nativeLog.write("SteamAPI_InitEx() failed. k_ESteamAPIInitResult_FailedGeneric\n"
+                    "FizzySteamworks: Steam is unavailable, so hosting code 'private' aborted");
+    nativeLog.close();
+    const auto report = session->launchLogText(game.id);
+    QVERIFY(report.contains("Hosting aborted"));
+    QVERIFY(report.contains("k_ESteamAPIInitResult_FailedGeneric"));
+    QVERIFY(!report.contains("private"));
+    session->m_gameId.clear();
     QVERIFY(!details().value("onlineFixEnabled").toBool());
     QVERIFY(details().value("steamOverlayCanToggle").toBool());
     QVERIFY(details().value("steamOverlayForced").toBool());

@@ -7446,6 +7446,10 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>OfflineMode</name>
     <message>
+        <source>UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.</source>
+        <translation>UC-ONLINE2 не удалось найти активный клиент Steam. Закройте игры, полностью выйдите из Steam, затем откройте Steam и повторите попытку.</translation>
+    </message>
+    <message>
         <source>Could not identify a unique matching Steam API DLL. Check the selected game executable.</source>
         <translation>Не удалось однозначно определить подходящую DLL Steam API. Проверьте выбранный исполняемый файл игры.</translation>
     </message>

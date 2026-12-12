@@ -78,6 +78,13 @@ class OnlineFixOverlayTests : public QObject {
     QString appData;
 
 private slots:
+#ifdef Q_OS_WIN
+    void unrelatedProcessIsNotSteam()
+    {
+        QVERIFY(!isSteamClientRunning(static_cast<quint32>(QCoreApplication::applicationPid())));
+    }
+#endif
+
     void ucUsesGameOverlayId()
     {
         LaunchInfo info;

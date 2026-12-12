@@ -576,8 +576,11 @@ void updateMarkerEnabled(const QString& installPath, bool enabled)
 
 } // namespace
 
-bool isSteamClientRunning()
+bool isSteamClientRunning(quint32 requiredPid)
 {
+#if !defined(Q_OS_WIN)
+    Q_UNUSED(requiredPid);
+#endif
 #if defined(Q_OS_WIN)
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE)
@@ -588,7 +591,8 @@ bool isSteamClientRunning()
     if (Process32FirstW(snap, &entry)) {
         do {
             const QString name = QString::fromWCharArray(entry.szExeFile);
-            if (name.compare(QStringLiteral("steam.exe"), Qt::CaseInsensitive) == 0) {
+            if ((!requiredPid || entry.th32ProcessID == requiredPid)
+                && name.compare(QStringLiteral("steam.exe"), Qt::CaseInsensitive) == 0) {
                 found = true;
                 break;
             }

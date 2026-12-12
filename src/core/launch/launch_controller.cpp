@@ -32,6 +32,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStringView>
 #include <QSysInfo>
@@ -244,6 +245,82 @@ QString readFileTailUtf8(const QString& path, int maxBytes)
     return QString::fromUtf8(file.readAll());
 }
 
+// Unity stores the company and product in <game>_Data/app.info. Limit the
+// lookup to this game's directory and never copy lobby codes or raw log text.
+#ifdef Q_OS_WIN
+QString unityPlayerLog(const QFileInfo& exe)
+{
+    const auto data = exe.dir().filePath(exe.completeBaseName() + QStringLiteral("_Data/app.info"));
+    QFile metadata(data);
+    if (!metadata.open(QIODevice::ReadOnly) || metadata.size() > 2048)
+        return {};
+    QDir folder(QDir::home().filePath(QStringLiteral("AppData/LocalLow")));
+    for (int i = 0; i < 2; ++i) {
+        const auto name = QString::fromUtf8(metadata.readLine(1024)).trimmed();
+        if (name.isEmpty() || name == "." || name == ".." || name.contains('/')
+            || name.contains('\\') || name.contains(':') || QFileInfo(folder, name).isSymLink()
+            || !folder.cd(name))
+            return {};
+    }
+    return folder.filePath(QStringLiteral("Player.log"));
+}
+#endif
+
+QString steamFailureInLog(const QString& path, const QDateTime& started)
+{
+    const QFileInfo file(path);
+    if (path.isEmpty() || !file.isFile() || file.isSymLink() || file.lastModified() < started)
+        return {};
+    const auto sample = readFileTailUtf8(path, 256 * 1024);
+    QString reason;
+    if (sample.contains(QStringLiteral("FizzySteamworks: Steam is unavailable")))
+        reason = QStringLiteral("Steamworks unavailable. Hosting aborted.");
+    else if (sample.contains(QStringLiteral("SteamAPI_InitEx() failed")))
+        reason = QStringLiteral("SteamAPI_InitEx failed.");
+    else if (sample.contains(QStringLiteral("Failed to initialize Steamworks system")))
+        reason = QStringLiteral("Steamworks initialization failed.");
+    if (reason.isEmpty())
+        return {};
+    if (sample.contains(QStringLiteral("k_ESteamAPIInitResult_FailedGeneric")))
+        reason += QStringLiteral(" k_ESteamAPIInitResult_FailedGeneric");
+    if (sample.contains(QStringLiteral("Online_InitializationFailed")))
+        reason += QStringLiteral(" Online_InitializationFailed");
+    return QStringLiteral("UC-ONLINE2 [%1] %2").arg(file.fileName(), reason);
+}
+
+QString ucSessionFailure(const LibraryGame* game, const QDateTime& started)
+{
+    if (!game || !started.isValid() || installedSteamApiMode(game->installPath) != SteamApiMode::UcOnline2)
+        return {};
+    const QFileInfo exe(managedSteamExecutable(game->installPath));
+    if (!exe.isFile())
+        return {};
+    const auto native = steamFailureInLog(exe.dir().filePath(exe.completeBaseName() + ".log"), started);
+#ifdef Q_OS_WIN
+    if (native.isEmpty())
+        return steamFailureInLog(unityPlayerLog(exe), started);
+#endif
+    return native;
+}
+
+QString ucSteamClientError()
+{
+    if (!isSteamClientRunning())
+        return QCoreApplication::translate("OfflineMode",
+            "Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.");
+#if defined(Q_OS_WIN)
+    // UC resolves the client from Steam's registered process. A running
+    // steam.exe alone is insufficient when that entry has gone stale.
+    const QSettings active(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam\\ActiveProcess"),
+                           QSettings::NativeFormat);
+    const auto pid = active.value(QStringLiteral("pid")).toUInt();
+    if (!pid || !isSteamClientRunning(pid))
+        return QCoreApplication::translate("OfflineMode",
+            "UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.");
+#endif
+    return {};
+}
+
 QString onlineFixStatusLabel(const OnlineFixOverlayState& state)
 {
     if (!state.present)
@@ -385,7 +462,10 @@ qint64 LaunchController::recordSessionEnd(const QString& endedId, bool cleanQuit
         logLine(QCoreApplication::translate("Core", "Session lasted %1 s")
                     .arg(QString::number(elapsedMs / 1000.0, 'f', 1)));
     }
-    if (!cleanQuit && elapsedMs >= 0 && elapsedMs < 20000) {
+    const auto failure = ucSessionFailure(m_library ? m_library->gameById(endedId) : nullptr, m_launchStartedAt);
+    if (!failure.isEmpty()) {
+        logLine(failure);
+    } else if (!cleanQuit && elapsedMs >= 0 && elapsedMs < 20000) {
         logLine(QCoreApplication::translate(
             "Core",
             "Exited quickly. If game output is empty, check Player.log in the diagnostics below."));
@@ -627,6 +707,11 @@ QString LaunchController::launchLogText(const QString& gameId) const
                       .arg(QDateTime::currentDateTime().toString(Qt::ISODate)));
     if (game)
         appendGameDiagnostics(extras, *game);
+    if (gameId == m_gameId) {
+        const auto failure = ucSessionFailure(game, m_launchStartedAt);
+        if (!failure.isEmpty())
+            extras.append(failure);
+    }
     appendPlayerLogDiagnostics(extras, game, gameId);
 
     if (!text.isEmpty())
@@ -677,6 +762,10 @@ void LaunchController::appendGameDiagnostics(QStringList& extras, const LibraryG
         extras.append(QStringLiteral("Compatibility: %1").arg(refix.mode()));
         if (!refix.playable())
             extras.append(refix.issue());
+        return;
+    }
+    if (installedSteamApiMode(game.installPath) == SteamApiMode::UcOnline2) {
+        extras.append(QStringLiteral("UC-ONLINE2: Steam App ID %1").arg(realSteamAppId(game)));
         return;
     }
     const OnlineFixOverlayState of = detectOnlineFixOverlay(game.installPath);
@@ -1037,7 +1126,7 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
             m_hooks.notice(notFound);
         return;
     }
-    logLaunchSummary(gameCopy, resolved, refix.present() ? nullptr : &fixLayout);
+    logLaunchSummary(gameCopy, resolved, (refix.present() || mode == SteamApiMode::UcOnline2) ? nullptr : &fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
 }
 
@@ -1056,13 +1145,14 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     }
 
     const bool ucOnline = mode == SteamApiMode::UcOnline2;
-    if (ucOnline && !isSteamClientRunning()) {
-        const QString error = QCoreApplication::translate("OfflineMode",
-            "Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.");
-        logLine(error);
-        if (m_hooks.notice)
-            m_hooks.notice(error);
-        return false;
+    if (ucOnline) {
+        const auto error = ucSteamClientError();
+        if (!error.isEmpty()) {
+            logLine(error);
+            if (m_hooks.notice)
+                m_hooks.notice(error);
+            return false;
+        }
     }
     const QString appId = realSteamAppId(game);
     if (ucOnline)
