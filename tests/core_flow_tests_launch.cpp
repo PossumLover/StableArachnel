@@ -329,6 +329,50 @@ void CoreFlowTests::restoreSteamAfterGameExit()
     QVERIFY(!restoreSteamRegistration(active, 123, 456, exited));
 }
 
+void CoreFlowTests::steamExitCleanup()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings active(dir.filePath("exit.ini"), QSettings::IniFormat);
+    using Result = SteamExitCleanup::Result;
+    SteamExitCleanup cleanup;
+    cleanup.original = 123;
+    const auto descendant = [](qint64 root, quint32 pid) { return root == 456 && pid == 789; };
+    const auto running = [](quint32 pid, qint64 game) { return pid == 123 && !game; };
+    const auto exited = [](quint32 pid, qint64 game) { return pid == 123 && game == 789; };
+
+    active.setValue("pid", 789);
+    cleanup.observe(456, 789, descendant);
+    cleanup.begin(456, 789);
+    for (int i = 0; i < 8; ++i)
+        QCOMPARE(cleanup.attempt(active, running), Result::Waiting);
+    QCOMPARE(active.value("pid").toUInt(), 789u);
+    QCOMPARE(cleanup.attempt(active, exited), Result::Restored);
+    QCOMPARE(active.value("pid").toUInt(), 123u);
+
+    active.setValue("pid", 999);
+    cleanup.observe(456, 999, descendant);
+    cleanup.begin(456, 999);
+    QCOMPARE(cleanup.attempt(active, running), Result::Done);
+    QCOMPARE(active.value("pid").toUInt(), 999u);
+
+    active.setValue("pid", 456);
+    cleanup.begin(456, 456);
+    QCOMPARE(cleanup.attempt(active, running), Result::Waiting);
+    active.setValue("pid", 321);
+    QCOMPARE(cleanup.attempt(active, running), Result::Done);
+    QCOMPARE(active.value("pid").toUInt(), 321u);
+
+    active.setValue("pid", 456);
+    cleanup.begin(456, 456);
+    QCOMPARE(cleanup.attempt(active, [](quint32, qint64) { return false; }), Result::Done);
+    cleanup.begin(456, 456);
+    for (int i = 0; i < 40; ++i)
+        QCOMPARE(cleanup.attempt(active, running), Result::Waiting);
+    QCOMPARE(cleanup.attempt(active, running), Result::TimedOut);
+    QCOMPARE(active.value("pid").toUInt(), 456u);
+}
+
 void CoreFlowTests::launchLogTextWithGameDiagnostics()
 {
     QTemporaryDir install;

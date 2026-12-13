@@ -2,6 +2,9 @@
 
 #include "library_model.h"
 #include "wine_error_probe.h"
+#ifdef Q_OS_WIN
+#include "steam_registration.h"
+#endif
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -130,7 +133,10 @@ private:
     QString m_gameCoverUrl;
     qint64 m_processId = 0;
 #ifdef Q_OS_WIN
-    quint32 m_steamPidBeforeLaunch = 0;
+    SteamExitCleanup m_steamCleanup;
+    QTimer m_steamExitTimer;
+    void observeSteamGame();
+    void finishSteamCleanup();
 #endif
     QTimer* m_timer = nullptr;
     QString m_logGameId;

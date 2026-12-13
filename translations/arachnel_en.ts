@@ -789,6 +789,10 @@
 <context>
     <name>Core</name>
     <message>
+        <source>The previous game is still closing. Try Play again in a few seconds.</source>
+        <translation>The previous game is still closing. Try Play again in a few seconds.</translation>
+    </message>
+    <message>
         <source>This Windows install contains files for another platform.</source>
         <translation>This Windows install contains files for another platform.</translation>
     </message>

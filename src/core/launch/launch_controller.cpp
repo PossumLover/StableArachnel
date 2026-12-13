@@ -363,6 +363,10 @@ LaunchController::LaunchController(LibraryModel* library, SettingsStore* setting
       m_protons(protons), m_steamless(steamless), m_hooks(std::move(hooks)),
       m_timer(new QTimer(this))
 {
+#ifdef Q_OS_WIN
+    m_steamExitTimer.setInterval(250);
+    connect(&m_steamExitTimer, &QTimer::timeout, this, &LaunchController::finishSteamCleanup);
+#endif
     m_timer->setInterval(kPollIntervalMs);
     connect(m_timer, &QTimer::timeout, this, &LaunchController::pollRunningGame);
 }
@@ -398,9 +402,44 @@ void LaunchController::markRunning(const LibraryGame& game, qint64 processId,
     processId > 0 ? m_timer->start() : m_timer->stop();
 }
 
+#ifdef Q_OS_WIN
+void LaunchController::observeSteamGame()
+{
+    if (!m_steamCleanup.original)
+        return;
+    const QSettings active(steamActiveKey, QSettings::NativeFormat);
+    m_steamCleanup.observe(m_processId, active.value(QStringLiteral("pid")).toUInt(),
+        [](qint64 root, quint32 candidate) {
+            return ProcessTracker::processTreePids(root).contains(candidate);
+        });
+}
+
+void LaunchController::finishSteamCleanup()
+{
+    QSettings active(steamActiveKey, QSettings::NativeFormat);
+    const auto result = m_steamCleanup.attempt(active, isSteamClientRunning);
+    if (result == SteamExitCleanup::Result::Waiting) {
+        if (!m_steamExitTimer.isActive()) {
+            logLine(QStringLiteral("Waiting for the game process to finish closing."));
+            m_steamExitTimer.start();
+        }
+        return;
+    }
+    m_steamExitTimer.stop();
+    m_steamCleanup = {};
+    if (result == SteamExitCleanup::Result::Restored)
+        logLine(QStringLiteral("Restored Steam client registration after game exit."));
+    else if (result == SteamExitCleanup::Result::TimedOut)
+        logLine(QStringLiteral("Steam registration unchanged after waiting for game exit."));
+}
+#endif
+
 void LaunchController::terminateTrackedLaunch()
 {
     if (m_processId > 0) {
+#ifdef Q_OS_WIN
+        observeSteamGame();
+#endif
         for (qint64 pid : relatedLaunchPids(m_processId, m_watchHints)) {
             if (pid > 0)
                 ProcessTracker::terminateProcess(pid);
@@ -487,11 +526,10 @@ void LaunchController::resetRunningState()
     stopSteamShim();
     const qint64 endedPid = m_processId;
 #ifdef Q_OS_WIN
-    if (m_steamPidBeforeLaunch) {
-        QSettings active(steamActiveKey, QSettings::NativeFormat);
-        if (restoreSteamRegistration(active, m_steamPidBeforeLaunch, endedPid, isSteamClientRunning))
-            logLine(QStringLiteral("Restored Steam client registration after game exit."));
-        m_steamPidBeforeLaunch = 0;
+    if (m_steamCleanup.original) {
+        const QSettings active(steamActiveKey, QSettings::NativeFormat);
+        m_steamCleanup.begin(endedPid, active.value(QStringLiteral("pid")).toUInt());
+        finishSteamCleanup();
     }
 #endif
     m_gameId.clear();
@@ -844,6 +882,9 @@ void LaunchController::pollRunningGame()
     if (m_processId <= 0)
         return;
 
+#ifdef Q_OS_WIN
+    observeSteamGame();
+#endif
     if (relatedGameExecutableAlive(m_processId, m_watchHints))
         m_sawGameExecutable = true;
     if (m_sawGameExecutable && m_sessionClock.isValid())
@@ -1009,6 +1050,14 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
     }
     if (m_launchPending || rejectLaunchWhileRunning(gameId))
         return;
+#ifdef Q_OS_WIN
+    if (m_steamExitTimer.isActive()) {
+        if (m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate("Core",
+                "The previous game is still closing. Try Play again in a few seconds."));
+        return;
+    }
+#endif
 
     if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()
         && installedSteamApiMode(game->installPath) == SteamApiMode::Original && !inspectReFix(*game).present()) {
@@ -1504,7 +1553,8 @@ void LaunchController::startResolvedLaunch(const LibraryGame& gameCopy, Resolved
 #ifdef Q_OS_WIN
     // Capture before starting the game. Online Fix may change the entry
     // before markRunning, and its short startup watch ends before most exits.
-    m_steamPidBeforeLaunch = watchOnlineFix ? registeredSteamPid() : 0;
+    m_steamCleanup = {};
+    m_steamCleanup.original = watchOnlineFix ? registeredSteamPid() : 0;
 #endif
     qint64 processId = 0;
     if (!ProcessLauncher::launch(resolved, &error, &processId, launchLogFilePath())) {

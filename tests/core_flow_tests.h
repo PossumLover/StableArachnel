@@ -112,6 +112,7 @@ private slots:
     void launchLogTextWithCapture();
     void launchLogTextWithGameDiagnostics();
     void restoreSteamAfterGameExit();
+    void steamExitCleanup();
     void normaliseExecutableOverride_data();
     void normaliseExecutableOverride();
     void reFixExternalInstall();

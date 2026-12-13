@@ -42,7 +42,7 @@ This mode targets Steam multiplayer in Windows games. It requests genuine Steam 
 
 In Enshrouded, UC-ONLINE2 stored the test character in `uco_cloud` while the tested Online Fix package wrote to `FreeTP/UserSaves`. Sprout shows a notice when both folders exist beside the game executable. It leaves both profiles in place. Back up both folders with the game closed and return to the same mode to check your progress. Avoid copying files between profiles without confirming their formats match.
 
-On Windows, Sprout remembers Steam’s registered process before launching Online Fix. If the registration still points to that game after it exits and the original Steam process is running, Sprout restores the previous process ID. If the entry was already stale before launching Sprout, fully exit Steam and reopen it once.
+On Windows, Sprout remembers Steam’s registered process before launching Online Fix. After Stop, Sprout waits up to ten seconds for the game or a tracked child process to exit. It restores the previous process ID only if the registration still points to that exited process and the original Steam client is running. If the entry was already stale before launching Sprout, fully exit Steam and reopen it once.
 
 ### Steam overlay and Photon
 

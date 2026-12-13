@@ -790,6 +790,10 @@
 <context>
     <name>Core</name>
     <message>
+        <source>The previous game is still closing. Try Play again in a few seconds.</source>
+        <translation>Предыдущая игра ещё закрывается. Попробуйте нажать «Играть» через несколько секунд.</translation>
+    </message>
+    <message>
         <source>This Windows install contains files for another platform.</source>
         <translation>Эта установка для Windows содержит файлы другой платформы.</translation>
     </message>
