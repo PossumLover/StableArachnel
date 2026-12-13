@@ -4,6 +4,7 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 
 | Mode | What Sprout does |
 | --- | --- |
+| Automatic | Chooses an available mode on Play and shows the reason in Game settings. |
 | Original files | Restores the previous Steam API files and switches off Online Fix. |
 | Online Fix | Enables the existing Online Fix package. This option appears only when Sprout detects one. |
 | Offline Mode | Uses the offline DLL or a custom offline DLL you select. |
@@ -14,7 +15,13 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 
 In **Game settings → Compatibility**, **My multiplayer test** records your result for the selected mode on this computer. Choose **Worked** after joining or hosting successfully, **Failed** if the connection failed, or **Untested** to clear the result. A server list alone does not confirm that joining works. Results are local, grouped by Steam App ID, operating system and mode. Retest after updates and reset any stale results.
 
-Sprout prefers modes you marked as working and skips those marked as failed. Without a personal result, Sprout checks its Windows 64-bit reports, then looks for an available Online Fix package or a single matching Steam API library. File detection alone is labeled unverified. Use the suggested button to change modes, or select one yourself. No change happens automatically. Offline Mode and external ReFix installations keep their own controls.
+**Automatic** is the default for eligible, unplayed Windows Steam games with original files or an active Online Fix package. Existing manual choices, past sessions, Offline Mode and managed UC installations keep their settings. Choose **Automatic** to opt in on an existing game. Choose a specific mode to pin it, even when it already matches the automatic choice.
+
+Sprout prioritizes your successful results and skips failed ones. It then checks the Windows 64-bit reports below. A game marked single-player only, with one matching Steam API library and no conflicting multiplayer indicators, uses Offline Mode. Steamworks alone can provide achievements. Co-op, multiplayer, Photon and other detected network services rule out automatic single-player detection. Missing metadata alone does not establish single-player support.
+
+For other games, Sprout prefers an installed Online Fix package, then UC-ONLINE2 with a single matching Steam API library, then Original files. If every usable choice has failed, choose manually or reset a result. A one-off alternate executable skips automatic setup. Sprout leaves ReFix installations alone. Selecting Automatic applies the current choice immediately. Changing a test result updates the choice for the next launch.
+
+Choose **Offline Mode** manually to select a custom DLL. Use **Original files** for ReFix setup. The launch log offers troubleshooting steps and a shortcut to game settings. A launch error never marks a multiplayer test as failed.
 
 | Windows test on rc.2 | Multiplayer | Steam overlay |
 | --- | --- | --- |

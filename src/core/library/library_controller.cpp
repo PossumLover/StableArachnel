@@ -2,6 +2,7 @@
 #include "library_controller.h"
 #include "steam_api_mode.h"
 #include "game_detection.h"
+#include "compatibility_plan.h"
 
 #include "catalog_genre_normalize.h"
 #include "catalog_model.h"
@@ -393,6 +394,7 @@ void LibraryController::addCatalogFeatures(QVariantMap& info, const QString& ent
         info.insert(QStringLiteral("hasAddons"), addonCount > 0);
         info.insert(QStringLiteral("hasWorkshop"), entry->hasWorkshop);
         info.insert(QStringLiteral("hasDrm"), entry->hasDrm);
+        info.insert(QStringLiteral("playModeMask"), entry->playModeMask);
         if (info.value(QStringLiteral("genres")).toString().isEmpty())
             info.insert(QStringLiteral("genres"), genreLabelsFromBits(entry->genreBits));
     }
@@ -437,6 +439,8 @@ void LibraryController::addInstallDetails(QVariantMap& info, const QString& entr
     for (auto it = probe.steamlessInfo.constBegin(); it != probe.steamlessInfo.constEnd(); ++it)
         info.insert(it.key(), it.value());
 
+    if (libraryGame)
+        addCompatibilityPlan(info, entryId, realSteamAppId(*libraryGame));
     if (!probe.defaultExe.isEmpty()) {
         info.insert(QStringLiteral("defaultExecutable"), probe.defaultExe);
         info.insert(QStringLiteral("defaultExecutableName"), QFileInfo(probe.defaultExe).fileName());

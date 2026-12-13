@@ -125,6 +125,7 @@ public:
     Q_INVOKABLE void toggleBookmark(const QString& entryId);
     Q_INVOKABLE void cancelRuntimeSetup();
 
+    bool prepareAutomaticCompatibility(const QString& entryId, QString& summary);
     void syncLibraryFromStore();
     void queueLibraryHealthRefresh(const QString& gameId);
     /** Run the health checks held back while their game had a job in progress. */
@@ -146,6 +147,8 @@ private:
     void wireLaunchSignals();
     void wireAchievements();
     void refreshGameAchievementsForSession(const QString& gameId, bool force, bool notifyUnlocks);
+    bool applyCompatibility(const QString& entryId, const QString& selection, const QUrl& dll,
+                            const QVariantMap& details);
     void changeGameOnlineFixPackage(const QString& entryId, const QString& folder, bool restore);
     void syncLibraryHealth();
     void enrichLibraryGameCover(LibraryGame&) const;

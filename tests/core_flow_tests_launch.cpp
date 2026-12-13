@@ -2,6 +2,7 @@
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
 #include "steam_registration.h"
+#include <QSettings>
 
 void CoreFlowTests::detectVrGameMetadata()
 {
@@ -480,6 +481,71 @@ void CoreFlowTests::reFixExternalInstall()
     QVERIFY(config.remove());
     core.catalogFacade()->entryDetails(game.id, true);
     QCOMPARE(mode(), "original");
+}
+
+void CoreFlowTests::automaticCompatibility()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "steam-98765432";
+    game.steamAppId = "98765432";
+    game.title = "Game";
+    game.installPath = install.path();
+    GameLaunchOption option;
+    option.id = "game";
+    option.executable = install.filePath("Game.exe");
+    option.arguments = {"-windowed"};
+    game.launchOptions = {option};
+    game.selectedLaunchOptionId = option.id;
+
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto name : {"Game.exe", "steam_api64.dll"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    QSettings settings;
+    const auto pref = QStringLiteral("compatibility/automatic/steam-98765432");
+    settings.remove(pref);
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    CatalogEntry entry;
+    entry.id = game.id;
+    entry.playModeMask = kPlayModeSingle;
+    core.m_catalogCache = {entry};
+    core.m_catalogIdToCacheIndex.insert(game.id, 0);
+    auto* library = core.libraryFacade();
+    const auto details = [&] { return core.catalogFacade()->entryDetails(game.id); };
+    QVERIFY(details().value("automaticMode").toBool());
+    QCOMPARE(details().value("automaticTarget").toString(), "offline");
+    QCOMPARE(details().value("compatibilityMode").toString(), "original");
+    QString summary;
+    QVERIFY(library->prepareAutomaticCompatibility(game.id, summary));
+    QVERIFY(summary.contains("offline"));
+    QCOMPARE(details().value("compatibilityMode").toString(), "offline");
+    QVERIFY(details().value("automaticMode").toBool());
+    library->setGameCompatibilityMode(game.id, "original");
+    QCOMPARE(details().value("compatibilityMode").toString(), "original");
+    QVERIFY(!details().value("automaticMode").toBool());
+    QVERIFY(library->prepareAutomaticCompatibility(game.id, summary));
+    QCOMPARE(details().value("compatibilityMode").toString(), "original");
+    core.m_catalogCache[0].playModeMask |= kPlayModeCoop;
+    library->setGameCompatibilityMode(game.id, "automatic");
+    QCOMPARE(details().value("compatibilityMode").toString(), "uc-online2");
+    QVERIFY(details().value("automaticMode").toBool());
+    const auto key = details().value("playtestKey").toString();
+    settings.setValue("compatibility/playtests", QStringLiteral("{\"%1\":\"failed\"}").arg(key));
+    QCOMPARE(details().value("automaticTarget").toString(), "original");
+    settings.remove("compatibility/playtests");
+    library->setGameCompatibilityMode(game.id, "uc-online2");
+    QVERIFY(!details().value("automaticMode").toBool());
+    library->setGameCompatibilityMode(game.id, "original");
+    settings.remove(pref);
 }
 
 void CoreFlowTests::switchCompatibilityModes()

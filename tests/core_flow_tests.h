@@ -115,6 +115,7 @@ private slots:
     void normaliseExecutableOverride_data();
     void normaliseExecutableOverride();
     void reFixExternalInstall();
+    void automaticCompatibility();
     void switchCompatibilityModes();
     void setExecutableByName_data();
     void setExecutableByName();

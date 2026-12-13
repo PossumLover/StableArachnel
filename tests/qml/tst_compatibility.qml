@@ -33,8 +33,6 @@ MD.Pane {
         id: advice
         width: 440
         y: 155
-        gameId: "steam-1203620"
-        platform: "windows"
         results: ({})
         details: ({})
         onResultChangedByUser: function(key, result) {
@@ -47,6 +45,7 @@ MD.Pane {
         id: historyComponent
         PlaytestHistory { location: Qt.resolvedUrl("test-compatibility.ini") }
     }
+    LaunchDiagnosis { id: diagnosis; logText: "" }
     SignalSpy { id: modeSpy; target: advice; signalName: "applyMode" }
     TestCase {
         name: "CompatibilitySelector"
@@ -69,57 +68,79 @@ MD.Pane {
         }
 
         function test_advice() {
-            const windows = {windowsExecutable: true, windowsBits: 64, steamApiPaths: ["steam_api64.dll"],
-                             onlineFixCanToggle: true, compatibilityMode: "original"}
-            advice.details = windows
-            compare(advice.suggestion, "uc-online2")
+            advice.details = {compatibilityMode: "original", automaticTarget: "uc-online2",
+                              automaticReason: "report", compatibilityReport: "servers",
+                              playtestKey: "windows/1203620/original"}
             verify(advice.observation.includes("Joining unconfirmed"))
             verify(advice.observation.includes("overlay worked"))
             compare(modeSpy.count, 0)
             const apply = findChild(advice, "applySuggestion")
             verify(apply.visible)
             apply.clicked()
-            compare(modeSpy.count, 1)
             compare(modeSpy.signalArguments[0][0], "uc-online2")
-            advice.gameId = "freetp-invokyr"
-            advice.details = Object.assign({}, windows, {steamAppId: "3883570", compatibilityMode: "uc-online2"})
+            advice.details = {compatibilityMode: "uc-online2", automaticTarget: "uc-online2",
+                              automaticMode: true, compatibilityReport: "joined",
+                              playtestKey: "windows/3883570/uc-online2"}
             verify(advice.observation.includes("Joined a lobby"))
             verify(advice.observation.includes("overlay unconfirmed"))
             verify(!apply.visible)
             const picker = findChild(advice, "playtestResult")
             picker.activated(2)
             compare(advice.recorded, "failed")
-            compare(advice.suggestion, "online-fix")
             picker.activated(0)
-            compare(advice.suggestion, "uc-online2")
-            advice.details = Object.assign({}, windows, {steamAppId: "3883570"})
-            picker.activated(1)
-            compare(advice.personal, "original")
-            compare(advice.suggestion, "original")
-            advice.platform = "linux"
             compare(advice.recorded, "")
-            compare(advice.observation, "")
-            compare(advice.suggestion, "online-fix")
-            advice.platform = "windows"
-            compare(advice.recorded, "worked")
-            advice.details = Object.assign({}, windows, {steamAppId: "999", steamApiPaths: ["a", "b"],
-                                                         onlineFixCanToggle: false})
-            compare(advice.suggestion, "")
-            compare(advice.recorded, "")
-            advice.details = Object.assign({}, windows, {steamAppId: "999", onlineFixCanToggle: false})
-            compare(advice.suggestion, "uc-online2")
-            verify(advice.reason.includes("unverified"))
-            for (const mode of ["offline", "refix", "refix-lan", "refix-mixed"]) {
-                advice.details = Object.assign({}, windows, {compatibilityMode: mode, steamAppId:"1203620"})
-                compare(advice.suggestion, "")
-            }
-            advice.details = windows
-            compare(advice.appId, "")
-            advice.gameId = "steam-1203620"
-            advice.details = Object.assign({}, windows, {windowsExecutable: false})
-            compare(advice.suggestion, "")
+            advice.details = {compatibilityMode: "offline", automaticTarget: "offline",
+                              automaticReason: "single", automaticMode: true}
+            verify(advice.reason.includes("single-player"))
+            verify(!advice.canRecord)
             advice.details = {}
             compare(modeSpy.count, 1)
+        }
+
+        function test_automaticControls() {
+            selector.automaticAvailable = true
+            selector.automatic = true
+            compare(selector.currentValue, "automatic")
+            compare(selector.activeLabel, "Online Fix")
+            verify(!selector.originalTools && !selector.offlineTools)
+            selector.installedMode = "uc-online2"
+            verify(!selector.originalTools && !selector.offlineTools && !selector.onlineTools)
+            selector.installedMode = "offline"
+            verify(!selector.offlineTools)
+            selector.automatic = false
+            verify(selector.offlineTools && !selector.originalTools)
+            selector.automatic = true
+            selector.installedMode = "original"
+            verify(!selector.originalTools)
+            selector.automatic = false
+            verify(selector.originalTools && !selector.offlineTools)
+            selector.automaticAvailable = false
+            selector.installedMode = "online-fix"
+        }
+
+        function test_diagnosis() {
+            diagnosis.logText = "Game process exited (code 1)"
+            compare(diagnosis.title, "")
+            diagnosis.logText = "Game process exited (code 1)\nExited quickly."
+            compare(diagnosis.category, "early")
+            diagnosis.logText = "Fatal error: Online_InitializationFailed"
+            compare(diagnosis.category, "steam")
+            compare(diagnosis.alternative, "")
+            diagnosis.details = {compatibilityMode: "uc-online2", onlineFixCanToggle: true}
+            verify(diagnosis.hint.includes("Online Fix"))
+            diagnosis.logText = "SteamAPI_InitEx failed. Hosting aborted."
+            compare(diagnosis.category, "hosting")
+            diagnosis.logText = "[Steam client] error"
+            compare(diagnosis.category, "client")
+            diagnosis.logText = "[Compatibility files] error"
+            compare(diagnosis.category, "files")
+            diagnosis.logText = "access violation"
+            compare(diagnosis.category, "crash")
+            diagnosis.logText = "exit 0xc000007b"
+            compare(diagnosis.category, "architecture")
+            diagnosis.logText = "[Launch target] error"
+            compare(diagnosis.category, "target")
+            diagnosis.logText = ""
         }
 
         function test_detectionFollowsSelection() {

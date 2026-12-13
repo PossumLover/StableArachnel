@@ -1,6 +1,7 @@
 // Facade wiring and shutdown tests, plus main(). The other core flow tests are in
 // core_flow_tests_{launch,install,jobs,catalog}.cpp.
 #include "core_flow_tests.h"
+#include <QSettings>
 
 void CoreFlowTests::facadeServiceSignals()
 {
@@ -268,6 +269,7 @@ int main(int argc, char* argv[])
 #endif
     QCoreApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
+    app.setOrganizationName(QStringLiteral("SproutTests"));
 
     // Give each run its own AppDataLocation for the real stores' JSON files.
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -286,6 +288,9 @@ int main(int argc, char* argv[])
         return 1;
     }
     app.setApplicationName(QFileInfo(testData.path()).fileName());
+    // Keep the same settings identity across facade calls without touching the registry.
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, testData.path());
 
     CoreFlowTests tests;
     return QTest::qExec(&tests, argc, argv);

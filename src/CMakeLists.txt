@@ -81,6 +81,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/jobs/http_download_session.cpp
     src/core/jobs/torbox_download_session.cpp
     src/core/torrent/torrent_metadata_fetcher.cpp
+    src/core/install/compatibility_plan.cpp
     src/core/install/game_detection.cpp
     src/core/install/refix_install.cpp
     src/core/install/install_analysis.cpp

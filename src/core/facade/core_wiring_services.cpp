@@ -343,6 +343,9 @@ void CoreController::wireLaunchServices()
 {
     LaunchController::Hooks launchHooks;
     launchHooks.notice = [this](const QString& message) { showNotice(message); };
+    launchHooks.prepareCompatibility = [this](const QString& id, QString& summary) {
+        return m_libraryFacade->prepareAutomaticCompatibility(id, summary);
+    };
     launchHooks.ensureRuntime = [this](const LibraryGame& game, std::function<void(bool)> done) {
         m_libraryFacade->ensureRuntimeDependenciesForGame(game, std::move(done));
     };

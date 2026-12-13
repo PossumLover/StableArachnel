@@ -15,24 +15,14 @@ MD.Dialog {
 
     width: Math.min(800, parent && parent.width > 0 ? parent.width - 48 * 2 : 800)
 
+    signal settingsRequested(string id)
     property string gameId: ""
     property string logText: ""
 
-    readonly property string issueLine: {
-        const lines = String(root.logText).split(/\r?\n/)
-        const keys = ["assertion failed", "fatal error", "crash!!!", "unhandled exception",
-                      "access violation"]
-        for (let i = 0; i < lines.length; ++i) {
-            const line = lines[i].trim()
-            if (!line.length)
-                continue
-            const lower = line.toLowerCase()
-            for (let k = 0; k < keys.length; ++k) {
-                if (lower.indexOf(keys[k]) >= 0)
-                    return line
-            }
-        }
-        return ""
+    LaunchDiagnosis {
+        id: diagnosis
+        logText: root.logText
+        details: root.gameId && root.visible ? CatalogFacade.entryDetails(root.gameId) : ({})
     }
 
     function openForGame(id) {
@@ -56,7 +46,7 @@ MD.Dialog {
         }
 
         MD.ElevationRectangle {
-            visible: root.issueLine.length > 0
+            visible: diagnosis.title.length > 0
             Layout.fillWidth: true
             implicitHeight: issueRow.implicitHeight + MD.Token.spacing.medium * 2
             radius: MD.Token.shape.corner.large
@@ -85,7 +75,7 @@ MD.Dialog {
 
                     MD.Label {
                         Layout.fillWidth: true
-                        text: qsTr("The game reported an error.")
+                        text: diagnosis.title
                         color: MD.Token.color.on_error_container
                         typescale: MD.Token.typescale.title_small
                         wrapMode: Text.WordWrap
@@ -93,11 +83,23 @@ MD.Dialog {
 
                     MD.Label {
                         Layout.fillWidth: true
-                        text: root.issueLine
+                        text: diagnosis.hint
+                        textFormat: Text.PlainText
                         color: MD.Token.color.on_error_container
                         typescale: MD.Token.typescale.body_small
-                        wrapMode: Text.NoWrap
-                        elide: Text.ElideMiddle
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 4
+                        elide: Text.ElideRight
+                    }
+
+                    MD.Button {
+                        visible: !!root.gameId
+                        text: qsTr("Game settings")
+                        mdState.type: MD.Enum.BtText
+                        onClicked: {
+                            root.close()
+                            root.settingsRequested(root.gameId)
+                        }
                     }
                 }
             }

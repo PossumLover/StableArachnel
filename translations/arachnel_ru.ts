@@ -4354,6 +4354,10 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Mode</source>
+        <translation>Режим</translation>
+    </message>
+    <message>
         <source>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</source>
         <translation>Обнаружены отдельные папки сохранений. UC-ONLINE2 использует uco_cloud, а Online Fix использует FreeTP/UserSaves. Чтобы загрузить сохранения, вернитесь в соответствующий режим.</translation>
     </message>
@@ -5024,6 +5028,10 @@
 </context>
 <context>
     <name>LaunchLogDialog</name>
+    <message>
+        <source>Game settings</source>
+        <translation>Настройки игры</translation>
+    </message>
     <message>
         <location filename="../qml/components/LaunchLogDialog.qml" line="+13"/>
         <source>Launch log</source>
@@ -7615,6 +7623,38 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>CompatibilityAdvice</name>
     <message>
+        <source>The catalog lists single-player only.</source>
+        <translation>В каталоге указана только одиночная игра.</translation>
+    </message>
+    <message>
+        <source>Keeping your offline profile until catalog data is available.</source>
+        <translation>Сохраняем автономный профиль до загрузки каталога.</translation>
+    </message>
+    <message>
+        <source>No suitable alternative was detected.</source>
+        <translation>Подходящих альтернатив не найдено.</translation>
+    </message>
+    <message>
+        <source>All available modes were marked as failed. Select a mode manually or reset a test result.</source>
+        <translation>Все доступные режимы отмечены как неработающие. Выберите режим вручную или сбросьте результат проверки.</translation>
+    </message>
+    <message>
+        <source>Active mode · %1</source>
+        <translation>Текущий режим · %1</translation>
+    </message>
+    <message>
+        <source>Active · %1   /   Next launch · %2</source>
+        <translation>Сейчас · %1   /   Следующий запуск · %2</translation>
+    </message>
+    <message>
+        <source>Automatic setup failed. Check the selected executable and compatibility files in Game settings.</source>
+        <translation>Не удалось автоматически настроить совместимость. Проверьте исполняемый файл и файлы совместимости в настройках игры.</translation>
+    </message>
+    <message>
+        <source>Sprout could not activate the selected mode. Check the installed files.</source>
+        <translation>Не удалось включить выбранный режим. Проверьте установленные файлы.</translation>
+    </message>
+    <message>
         <source>Joined a lobby.</source>
         <translation>Удалось войти в лобби.</translation>
     </message>
@@ -7665,6 +7705,88 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Failed</source>
         <translation>Не работает</translation>
+    </message>
+</context>
+<context>
+    <name>CompatibilitySelector</name>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматически</translation>
+    </message>
+</context>
+<context>
+    <name>LaunchDiagnosis</name>
+    <message>
+        <source>Steam client unavailable</source>
+        <translation>Клиент Steam недоступен</translation>
+    </message>
+    <message>
+        <source>Compatibility setup failed</source>
+        <translation>Не удалось настроить совместимость</translation>
+    </message>
+    <message>
+        <source>Launch program unavailable</source>
+        <translation>Программа запуска недоступна</translation>
+    </message>
+    <message>
+        <source>The game could not host a session</source>
+        <translation>Не удалось создать игровую сессию</translation>
+    </message>
+    <message>
+        <source>Steamworks could not start</source>
+        <translation>Не удалось запустить Steamworks</translation>
+    </message>
+    <message>
+        <source>Windows could not load a program or library</source>
+        <translation>Windows не удалось загрузить программу или библиотеку</translation>
+    </message>
+    <message>
+        <source>A required library is missing</source>
+        <translation>Отсутствует необходимая библиотека</translation>
+    </message>
+    <message>
+        <source>The game exited during startup</source>
+        <translation>Игра закрылась при запуске</translation>
+    </message>
+    <message>
+        <source>The game reported an error.</source>
+        <translation>Игра сообщила об ошибке.</translation>
+    </message>
+    <message>
+        <source>If it still fails, try the installed Online Fix package in Game settings.</source>
+        <translation>Если проблема сохраняется, попробуйте установленный пакет Online Fix в настройках игры.</translation>
+    </message>
+    <message>
+        <source>If it still fails, try UC-ONLINE2 in Game settings.</source>
+        <translation>Если проблема сохраняется, попробуйте UC-ONLINE2 в настройках игры.</translation>
+    </message>
+    <message>
+        <source>Sign in to Steam. If it is already running, fully exit Steam and reopen it.</source>
+        <translation>Войдите в Steam. Если клиент уже запущен, полностью закройте его и запустите снова.</translation>
+    </message>
+    <message>
+        <source>Close the game and check Compatibility in Game settings. Restore Original files before verifying.</source>
+        <translation>Закройте игру и проверьте настройки совместимости. Восстановите исходные файлы перед проверкой.</translation>
+    </message>
+    <message>
+        <source>Check the installation drive and the selected executable. On Linux, also check Proton.</source>
+        <translation>Проверьте диск с игрой и выбранный исполняемый файл. В Linux проверьте также Proton.</translation>
+    </message>
+    <message>
+        <source>Check that Steam is online and the account owns this game.</source>
+        <translation>Убедитесь, что Steam в сети и игра принадлежит этому аккаунту.</translation>
+    </message>
+    <message>
+        <source>Check that the executable and its libraries are both 32-bit or both 64-bit.</source>
+        <translation>Проверьте, что разрядность программы и библиотек совпадает (32 или 64 бита).</translation>
+    </message>
+    <message>
+        <source>Check the game prerequisites and verify the original files.</source>
+        <translation>Проверьте необходимые компоненты игры и целостность исходных файлов.</translation>
+    </message>
+    <message>
+        <source>The exit code alone does not identify the cause. Check the game log and selected executable.</source>
+        <translation>Одного кода выхода недостаточно для определения причины. Проверьте журнал игры и выбранный исполняемый файл.</translation>
     </message>
 </context>
 </TS>

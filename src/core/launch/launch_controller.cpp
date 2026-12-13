@@ -1037,10 +1037,23 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
     if (!optionId.isEmpty())
         gameCopyBase.selectedLaunchOptionId = optionId;
     m_launchPending = true;
-    QTimer::singleShot(0, this, [this, gameId, gameCopyBase]() {
+    // A one-off launch option can point to another executable. Never install
+    // files for the default executable while launching a different one.
+    const bool autoSetup = !fromOfFallback && (optionId.isEmpty() || optionId == game->selectedLaunchOptionId);
+    QTimer::singleShot(0, this, [this, gameId, gameCopyBase, autoSetup]() {
         if (m_library->gameById(gameId) == nullptr) {
             m_launchPending = false;
             return;
+        }
+        if (autoSetup && m_hooks.prepareCompatibility) {
+            QString summary;
+            const bool ready = m_hooks.prepareCompatibility(gameId, summary);
+            if (!summary.isEmpty())
+                logLine(summary);
+            if (!ready) {
+                m_launchPending = false;
+                return;
+            }
         }
         LibraryGame gameCopy = gameCopyBase;
         prepareInstallForLaunch(gameCopy);
@@ -1136,9 +1149,8 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
 #if defined(Q_OS_LINUX)
         logLine(QCoreApplication::translate(
             "Core", "Could not resolve a launch command (missing Proton or game executable)."));
-#else
-        logLine(notFound);
 #endif
+        logLine(QStringLiteral("[Launch target] ") + notFound);
         if (m_hooks.notice)
             m_hooks.notice(notFound);
         return;
@@ -1155,7 +1167,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
         || activeSteamApiDll(game.installPath, executable).isEmpty()) {
         const QString error = QCoreApplication::translate("OfflineMode",
             "The compatibility files have changed. Select Original files before changing the executable or compatibility files.");
-        logLine(error);
+        logLine(QStringLiteral("[Compatibility files] ") + error);
         if (m_hooks.notice)
             m_hooks.notice(error);
         return false;
@@ -1165,7 +1177,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     if (ucOnline) {
         const auto error = ucSteamClientError();
         if (!error.isEmpty()) {
-            logLine(error);
+            logLine(QStringLiteral("[Steam client] ") + error);
             if (m_hooks.notice)
                 m_hooks.notice(error);
             return false;
@@ -1175,7 +1187,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     if (ucOnline && !prepareUcMultiplayer(game.installPath, appId)) {
         const auto error = QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.");
-        logLine(error);
+        logLine(QStringLiteral("[Compatibility files] ") + error);
         if (m_hooks.notice)
             m_hooks.notice(error);
         return false;

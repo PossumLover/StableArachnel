@@ -35,6 +35,7 @@ class LaunchController : public QObject
 public:
     struct Hooks {
         std::function<void(const QString&)> notice;
+        std::function<bool(const QString&, QString&)> prepareCompatibility;
         std::function<void(const LibraryGame&, std::function<void(bool)>)> ensureRuntime;
         std::function<void(const QString&)> touchLastPlayed;
         std::function<void(const QString&, qint64, qint64, bool)> playtimeProgress;

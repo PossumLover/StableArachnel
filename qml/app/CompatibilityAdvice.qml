@@ -5,96 +5,64 @@ import Qcm.Material as MD
 ColumnLayout {
     id: advice
     required property var details
-    required property string gameId
-    required property string platform
     required property var results
     signal resultChangedByUser(string key, string result)
     signal applyMode(string mode)
 
-    readonly property string appId: {
-        const id = String(details.steamAppId || gameId.replace(/^steam-(\d+)$/, "$1"))
-        return /^[1-9]\d*$/.test(id) && (details.steamAppId || gameId.startsWith("steam-")) ? id : ""
-    }
     readonly property string current: details.compatibilityMode || "original"
-    readonly property bool eligible: !!appId && !!details.windowsExecutable && !details.installUnavailable
-                                     && !current.startsWith("refix") && current !== "offline"
-    readonly property string key: platform + "/" + appId + "/"
-    readonly property bool canRecord: eligible && ["uc-online2", "online-fix", "original"].includes(current)
-    readonly property string recorded: results[key + current] || ""
-    readonly property bool canUseUc: current === "uc-online2" || (details.steamApiPaths || []).length === 1
-    readonly property bool canUseFix: current === "online-fix" || !!details.onlineFixCanToggle
-
-    // Windows playtests on rc.2. Keep joining, browsing and overlay outcomes independent.
-    readonly property var reports: ({
-        "1203620": { mode: "uc-online2", discovery: true, joined: null, overlay: true },
-        "3883570": { mode: "uc-online2", discovery: null, joined: true, overlay: null }
-    })
-    readonly property var report: eligible && platform === "windows" && details.windowsBits === 64
-                                  ? reports[appId] : undefined
+    readonly property bool automatic: !!details.automaticMode
+    readonly property string suggestion: details.automaticTarget || ""
+    readonly property bool canRecord: !!details.playtestKey && details.automaticReason !== "single"
+        && (!automatic || suggestion === current || !!recorded) && ["uc-online2", "online-fix", "original"].includes(current)
+    readonly property string recorded: results[details.playtestKey] || ""
     readonly property string observation: {
-        if (!report)
-            return ""
-        const notes = []
-        if (report.joined) notes.push(qsTr("Joined a lobby."))
-        else if (report.discovery) notes.push(qsTr("Servers appeared. Joining unconfirmed."))
-        notes.push(report.overlay ? qsTr("Steam overlay worked.") : qsTr("Steam overlay unconfirmed."))
-        return qsTr("UC-ONLINE2 on Windows (rc.2) · %1").arg(notes.join(" "))
-    }
-
-    function usable(mode) {
-        if (results[key + mode] === "failed")
-            return false
-        if (mode === "uc-online2") return canUseUc
-        if (mode === "online-fix") return canUseFix
-        return mode === "original"
-    }
-    readonly property string personal: {
-        if (!eligible) return ""
-        for (const mode of [current, "original", "uc-online2", "online-fix"]) {
-            if (results[key + mode] === "worked" && usable(mode))
-                return mode
-        }
+        if (details.compatibilityReport === "joined")
+            return qsTr("UC-ONLINE2 on Windows (rc.2) · %1").arg(qsTr("Joined a lobby.") + " " + qsTr("Steam overlay unconfirmed."))
+        if (details.compatibilityReport === "servers")
+            return qsTr("UC-ONLINE2 on Windows (rc.2) · %1").arg(qsTr("Servers appeared. Joining unconfirmed.") + " " + qsTr("Steam overlay worked."))
         return ""
     }
-    readonly property string suggestion: {
-        if (!eligible) return ""
-        if (personal) return personal
-        if (report && usable(report.mode)) return report.mode
-        if (usable("online-fix")) return "online-fix"
-        if (usable("uc-online2")) return "uc-online2"
-        return ""
+    function label(mode) {
+        if (mode === "offline") return qsTranslate("GameSettingsSheet", "Offline Mode")
+        if (mode === "online-fix") return qsTranslate("GameSettingsSheet", "Online Fix")
+        if (mode === "uc-online2") return "UC-ONLINE2"
+        return qsTranslate("GameSettingsSheet", "Original files")
     }
-    readonly property string modeName: suggestion === "original" ? qsTranslate("GameSettingsSheet", "Original files")
-        : suggestion === "online-fix" ? qsTranslate("GameSettingsSheet", "Online Fix") : "UC-ONLINE2"
     readonly property string reason: {
-        if (!suggestion) return ""
-        if (personal) return qsTr("Worked in your multiplayer test")
-        if (report && report.mode === suggestion) return ""
-        return suggestion === "online-fix" ? qsTr("Installed package detected. Multiplayer unverified.")
-                                            : qsTr("Steam API detected. Multiplayer unverified.")
+        switch (details.automaticReason) {
+        case "personal": return qsTr("Worked in your multiplayer test")
+        case "single": return qsTr("The catalog lists single-player only.")
+        case "keep": return qsTr("Keeping your offline profile until catalog data is available.")
+        case "package": return qsTr("Installed package detected. Multiplayer unverified.")
+        case "api": return qsTr("Steam API detected. Multiplayer unverified.")
+        case "fallback": return qsTr("No suitable alternative was detected.")
+        case "exhausted": return qsTr("All available modes were marked as failed. Select a mode manually or reset a test result.")
+        default: return ""
+        }
     }
-
     spacing: MD.Token.spacing.small
     MD.Label {
         Layout.fillWidth: true
-        visible: !!advice.observation
-        text: advice.observation
+        visible: advice.automatic
+        text: advice.current === advice.suggestion ? qsTr("Active mode · %1").arg(advice.label(advice.current))
+            : qsTr("Active · %1   /   Next launch · %2").arg(advice.label(advice.current)).arg(advice.label(advice.suggestion))
+        typescale: MD.Token.typescale.title_small
+        color: MD.Token.color.primary
         wrapMode: Text.Wrap
-        typescale: MD.Token.typescale.body_small
-        color: MD.Token.color.on_surface_variant
     }
     MD.Label {
         Layout.fillWidth: true
-        visible: !!advice.reason && (advice.current !== advice.suggestion || !!advice.personal)
-        text: advice.modeName + " · " + advice.reason
+        visible: text.length > 0
+        text: [advice.automatic || advice.suggestion !== advice.current || advice.details.automaticReason === "personal" ? advice.reason : "",
+               advice.observation].filter(Boolean).join("\n")
         wrapMode: Text.Wrap
         typescale: MD.Token.typescale.body_small
         color: MD.Token.color.on_surface_variant
     }
     MD.Button {
         objectName: "applySuggestion"
-        visible: !!advice.suggestion && advice.suggestion !== advice.current
-        text: qsTr("Use %1").arg(advice.modeName)
+        visible: !advice.automatic && !!advice.suggestion && advice.suggestion !== advice.current
+        text: qsTr("Use %1").arg(advice.label(advice.suggestion))
         mdState.type: MD.Enum.BtText
         onClicked: advice.applyMode(advice.suggestion)
     }
@@ -115,7 +83,7 @@ ColumnLayout {
             currentIndex: selected()
             onActivated: function(index) {
                 if (advice.canRecord && index >= 0 && index < 3)
-                    advice.resultChangedByUser(advice.key + advice.current, ["", "worked", "failed"][index])
+                    advice.resultChangedByUser(advice.details.playtestKey, ["", "worked", "failed"][index])
                 currentIndex = Qt.binding(selected)
             }
         }

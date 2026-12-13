@@ -4326,6 +4326,10 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Mode</source>
+        <translation>Mode</translation>
+    </message>
+    <message>
         <source>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</source>
         <translation>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</translation>
     </message>
@@ -4853,6 +4857,10 @@
 </context>
 <context>
     <name>LaunchLogDialog</name>
+    <message>
+        <source>Game settings</source>
+        <translation>Game settings</translation>
+    </message>
     <message>
         <location filename="../qml/components/LaunchLogDialog.qml" line="+13"/>
         <source>Launch log</source>
@@ -7415,6 +7423,38 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>CompatibilityAdvice</name>
     <message>
+        <source>The catalog lists single-player only.</source>
+        <translation>The catalog lists single-player only.</translation>
+    </message>
+    <message>
+        <source>Keeping your offline profile until catalog data is available.</source>
+        <translation>Keeping your offline profile until catalog data is available.</translation>
+    </message>
+    <message>
+        <source>No suitable alternative was detected.</source>
+        <translation>No suitable alternative was detected.</translation>
+    </message>
+    <message>
+        <source>All available modes were marked as failed. Select a mode manually or reset a test result.</source>
+        <translation>All available modes were marked as failed. Select a mode manually or reset a test result.</translation>
+    </message>
+    <message>
+        <source>Active mode · %1</source>
+        <translation>Active mode · %1</translation>
+    </message>
+    <message>
+        <source>Active · %1   /   Next launch · %2</source>
+        <translation>Active · %1   /   Next launch · %2</translation>
+    </message>
+    <message>
+        <source>Automatic setup failed. Check the selected executable and compatibility files in Game settings.</source>
+        <translation>Automatic setup failed. Check the selected executable and compatibility files in Game settings.</translation>
+    </message>
+    <message>
+        <source>Sprout could not activate the selected mode. Check the installed files.</source>
+        <translation>Sprout could not activate the selected mode. Check the installed files.</translation>
+    </message>
+    <message>
         <source>Joined a lobby.</source>
         <translation>Joined a lobby.</translation>
     </message>
@@ -7465,6 +7505,88 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Failed</source>
         <translation>Failed</translation>
+    </message>
+</context>
+<context>
+    <name>CompatibilitySelector</name>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatic</translation>
+    </message>
+</context>
+<context>
+    <name>LaunchDiagnosis</name>
+    <message>
+        <source>Steam client unavailable</source>
+        <translation>Steam client unavailable</translation>
+    </message>
+    <message>
+        <source>Compatibility setup failed</source>
+        <translation>Compatibility setup failed</translation>
+    </message>
+    <message>
+        <source>Launch program unavailable</source>
+        <translation>Launch program unavailable</translation>
+    </message>
+    <message>
+        <source>The game could not host a session</source>
+        <translation>The game could not host a session</translation>
+    </message>
+    <message>
+        <source>Steamworks could not start</source>
+        <translation>Steamworks could not start</translation>
+    </message>
+    <message>
+        <source>Windows could not load a program or library</source>
+        <translation>Windows could not load a program or library</translation>
+    </message>
+    <message>
+        <source>A required library is missing</source>
+        <translation>A required library is missing</translation>
+    </message>
+    <message>
+        <source>The game exited during startup</source>
+        <translation>The game exited during startup</translation>
+    </message>
+    <message>
+        <source>The game reported an error.</source>
+        <translation>The game reported an error.</translation>
+    </message>
+    <message>
+        <source>If it still fails, try the installed Online Fix package in Game settings.</source>
+        <translation>If it still fails, try the installed Online Fix package in Game settings.</translation>
+    </message>
+    <message>
+        <source>If it still fails, try UC-ONLINE2 in Game settings.</source>
+        <translation>If it still fails, try UC-ONLINE2 in Game settings.</translation>
+    </message>
+    <message>
+        <source>Sign in to Steam. If it is already running, fully exit Steam and reopen it.</source>
+        <translation>Sign in to Steam. If it is already running, fully exit Steam and reopen it.</translation>
+    </message>
+    <message>
+        <source>Close the game and check Compatibility in Game settings. Restore Original files before verifying.</source>
+        <translation>Close the game and check Compatibility in Game settings. Restore Original files before verifying.</translation>
+    </message>
+    <message>
+        <source>Check the installation drive and the selected executable. On Linux, also check Proton.</source>
+        <translation>Check the installation drive and the selected executable. On Linux, also check Proton.</translation>
+    </message>
+    <message>
+        <source>Check that Steam is online and the account owns this game.</source>
+        <translation>Check that Steam is online and the account owns this game.</translation>
+    </message>
+    <message>
+        <source>Check that the executable and its libraries are both 32-bit or both 64-bit.</source>
+        <translation>Check that the executable and its libraries are both 32-bit or both 64-bit.</translation>
+    </message>
+    <message>
+        <source>Check the game prerequisites and verify the original files.</source>
+        <translation>Check the game prerequisites and verify the original files.</translation>
+    </message>
+    <message>
+        <source>The exit code alone does not identify the cause. Check the game log and selected executable.</source>
+        <translation>The exit code alone does not identify the cause. Check the game log and selected executable.</translation>
     </message>
 </context>
 </TS>

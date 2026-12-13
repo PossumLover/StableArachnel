@@ -908,6 +908,7 @@ Item {
 
     LaunchLogDialog {
         id: launchLogDialog
+        onSettingsRequested: function(id) { gameSettingsSheet.openForGame(id) }
     }
 
     MD.Dialog {

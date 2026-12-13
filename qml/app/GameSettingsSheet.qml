@@ -335,13 +335,6 @@ MD.BottomSheet {
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Compatibility") }
 
-            GameDetectionSummary {
-                id: detection
-                Layout.fillWidth: true
-                details: root.info
-                visible: root.installed && text.length > 0
-            }
-
             readonly property bool hasWindowsSteamGame: root.installed && !!root.info.windowsExecutable
                 && ((root.info.steamAppId ?? "").length > 0 || /^steam-[0-9]+$/.test(root.gameId))
             readonly property bool canChangeMode: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
@@ -353,13 +346,15 @@ MD.BottomSheet {
 
                 MD.Label {
                     Layout.fillWidth: true
-                    text: qsTr("Compatibility mode")
+                    text: qsTr("Mode")
                     typescale: MD.Token.typescale.body_large
                 }
 
                 CompatibilitySelector {
                     id: compatibilitySelector
                     enabled: compatibility.canChangeMode && !root.externalReFix
+                    automaticAvailable: !!root.info.automaticTarget
+                    automatic: !!root.info.automaticMode
                     hasOnlineFix: !!root.info.onlineFixCanToggle
                     hasSteamApi: compatibility.hasWindowsSteamGame || root.managed
                     installedMode: root.info.compatibilityMode || "original"
@@ -383,22 +378,30 @@ MD.BottomSheet {
 
             CompatibilityAdvice {
                 Layout.fillWidth: true
-                visible: root.installed && eligible && (canUseUc || canUseFix)
+                visible: root.installed && !!root.info.automaticTarget && (automatic || current !== "offline")
                 enabled: compatibility.canChangeMode
                 details: root.info
-                gameId: root.gameId
-                platform: Qt.platform.os
                 results: compatibilityPrefs.readResults()
-                onResultChangedByUser: function(key, result) { compatibilityPrefs.record(key, result) }
+                onResultChangedByUser: function(key, result) {
+                    compatibilityPrefs.record(key, result)
+                    root.detailsRevision++
+                }
                 onApplyMode: function(mode) {
                     LibraryFacade.setGameCompatibilityMode(root.gameId, mode)
                     root.detailsRevision++
                 }
             }
 
+            GameDetectionSummary {
+                id: detection
+                Layout.fillWidth: true
+                details: root.info
+                visible: root.installed && text.length > 0
+            }
+
             ReFixPanel {
                 Layout.fillWidth: true
-                visible: root.externalReFix || compatibility.hasWindowsSteamGame
+                visible: root.externalReFix || (compatibilitySelector.originalTools && compatibility.hasWindowsSteamGame)
                 enabled: compatibility.canChangeMode
                 mode: root.info.compatibilityMode || "original"
                 issue: root.info.refixIssue || ""
@@ -423,7 +426,8 @@ MD.BottomSheet {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !!(root.info.steamOverlayCanToggle)
+                visible: root.installed && !!root.info.steamOverlayCanToggle
+                    && (compatibilitySelector.onlineTools || root.info.compatibilityMode === "uc-online2")
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -466,7 +470,7 @@ MD.BottomSheet {
             }
 
             MD.Button {
-                visible: !root.externalReFix && compatibility.hasWindowsSteamGame && root.info.compatibilityMode !== "uc-online2"
+                visible: root.installed && compatibilitySelector.offlineTools
                 enabled: compatibility.canChangeMode
                 mdState.type: MD.Enum.BtText
                 text: qsTr("Choose a custom Offline Mode DLL")
@@ -479,7 +483,8 @@ MD.BottomSheet {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: MD.Token.spacing.medium
-                visible: root.installed && !root.externalReFix && !root.info.managedSteamApi && !!(root.info.canSwitchToSteamFix)
+                visible: root.installed && compatibilitySelector.onlineTools && !!root.info.canSwitchToSteamFix
+                enabled: compatibility.canChangeMode
 
                 MD.Label {
                     Layout.fillWidth: true
@@ -501,7 +506,7 @@ MD.BottomSheet {
 
             MD.Button {
                 mdState.type: MD.Enum.BtFilledTonal
-                visible: root.installed && !root.externalReFix && !root.info.managedSteamApi
+                visible: root.installed && (compatibilitySelector.originalTools || compatibilitySelector.onlineTools)
                 enabled: !root.gameBusy && !root.verifyingFiles && !root.info.installUnavailable
                 text: root.info.onlineFixPackageBackup ? qsTr("Restore pre-import files")
                                                        : qsTr("Import Online Fix package")
@@ -659,7 +664,7 @@ MD.BottomSheet {
                         { label: qsTr("Steam API files"), value: (root.info.steamApiPaths ?? []).join("\n") },
                         {
                             label: qsTr("Compatibility mode"),
-                            value: compatibilitySelector.currentText || root.info.compatibilityMode || qsTr("Original files")
+                            value: compatibilitySelector.activeLabel || root.info.compatibilityMode || qsTr("Original files")
                         },
                         {
                             label: qsTr("Online Fix"),

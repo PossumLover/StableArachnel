@@ -2,6 +2,7 @@
 #include "catalog_facade.h"
 #include "library_facade.h"
 #include "steam_api_mode.h"
+#include "compatibility_plan.h"
 
 #include "job_store.h"
 #include "desktop_shortcut_service.h"
@@ -455,24 +456,63 @@ void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)
 
 void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QString& mode, const QUrl& dll)
 {
+    if (!m_services.libraryController)
+        return;
+    m_services.libraryController->invalidateInstallProbe(entryId);
+    const auto details = m_services.libraryController->entryDetails(entryId);
+    if (applyCompatibility(entryId, mode, dll, details))
+        rememberAutomaticMode(entryId, mode == "automatic");
+}
+
+bool LibraryFacade::prepareAutomaticCompatibility(const QString& entryId, QString& summary)
+{
     const auto* game = m_services.libraryStore.gameById(entryId);
-    if (game && inspectReFix(*game).present()) {
-        emit noticeRequested(reFixRemovalNotice());
-        return;
+    if (!game || !m_services.libraryController || realSteamAppId(*game).isEmpty())
+        return true;
+    m_services.libraryController->invalidateInstallProbe(entryId);
+    const auto details = m_services.libraryController->entryDetails(entryId);
+    if (!details.value("automaticMode").toBool())
+        return true;
+    const auto target = details.value("automaticTarget").toString();
+    const auto reason = details.value("automaticReason").toString();
+    if (reason == "exhausted") {
+        summary = QCoreApplication::translate("CompatibilityAdvice",
+            "All available modes were marked as failed. Select a mode manually or reset a test result.");
+        emit noticeRequested(summary);
+        return false;
     }
+    if (!applyCompatibility(entryId, QStringLiteral("automatic"), {}, details)) {
+        summary = QStringLiteral("[Compatibility files] ") + QCoreApplication::translate("CompatibilityAdvice",
+            "Automatic setup failed. Check the selected executable and compatibility files in Game settings.");
+        return false;
+    }
+    rememberAutomaticMode(entryId, true);
+    summary = QStringLiteral("Automatic: %1 (%2)").arg(target, reason);
+    return true;
+}
+
+bool LibraryFacade::applyCompatibility(const QString& entryId, const QString& selection, const QUrl& dll,
+                                       const QVariantMap& details)
+{
+    const auto* game = m_services.libraryStore.gameById(entryId);
+    if (!game)
+        return false;
+    if (inspectReFix(*game).present()) {
+        emit noticeRequested(reFixRemovalNotice());
+        return false;
+    }
+    const auto mode = selection == "automatic" ? details.value("automaticTarget").toString() : selection;
     const auto target = requestedMode(mode, dll);
-    if (!game || !m_services.libraryController || !target)
-        return;
+    if (!target)
+        return false;
     if (runningGameId() == entryId || runtimeSetupGameId() == entryId
         || m_services.jobStore.entryHasActiveJob(entryId)) {
         emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController",
             "Close the game and wait for its current task to finish."));
-        return;
+        return false;
     }
-
-    const auto details = m_services.libraryController->entryDetails(entryId);
     if (details.value(QStringLiteral("compatibilityMode")).toString() == mode && dll.isEmpty())
-        return;
+        return true;
     const QString installPath = game->installPath;
     QString executable = game->executableOverride.isEmpty()
         ? details.value(QStringLiteral("defaultExecutable")).toString() : game->executableOverride;
@@ -489,8 +529,16 @@ void LibraryFacade::setGameCompatibilityMode(const QString& entryId, const QStri
     }
     m_services.libraryController->invalidateInstallProbe(entryId);
     queueLibraryHealthRefresh(entryId);
-    if (!error.isEmpty())
+    if (!error.isEmpty()) {
         emit noticeRequested(error);
+        return false;
+    }
+    const auto actual = m_services.libraryController->entryDetails(entryId).value("compatibilityMode");
+    if (actual.toString() == mode)
+        return true;
+    emit noticeRequested(QCoreApplication::translate("CompatibilityAdvice",
+        "Sprout could not activate the selected mode. Check the installed files."));
+    return false;
 }
 
 void LibraryFacade::setGameOnlineFixEnabled(const QString& entryId, bool enabled)
@@ -539,6 +587,8 @@ void LibraryFacade::changeGameOnlineFixPackage(const QString& entryId, const QSt
     }
     const QString result = restore ? restoreOnlineFixPackage(game->installPath)
         : importOnlineFixPackage(game->installPath, realSteamAppId(*game), folder);
+    if (result.isEmpty())
+        rememberAutomaticMode(entryId, false);
     m_services.libraryController->invalidateInstallProbe(entryId);
     queueLibraryHealthRefresh(entryId);
     emit noticeRequested(result.isEmpty() ? (restore ? QCoreApplication::translate("arachnel::core::CoreController", "Restored the files from before the import.")

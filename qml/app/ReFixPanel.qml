@@ -8,12 +8,13 @@ ColumnLayout {
     required property string issue
     readonly property bool installed: mode.startsWith("refix")
     property bool expanded: false
+    onVisibleChanged: if (!visible) expanded = false
     signal releasesRequested()
     signal refreshRequested()
     spacing: MD.Token.spacing.small
 
     MD.Button {
-        visible: !panel.installed
+        visible: panel.mode === "original"
         mdState.type: MD.Enum.BtText
         text: panel.expanded ? qsTr("Hide ReFix setup") : qsTr("Set up ReFix")
         onClicked: panel.expanded = !panel.expanded
@@ -27,10 +28,8 @@ ColumnLayout {
         color: panel.issue ? MD.Token.color.error : MD.Token.color.on_surface_variant
         text: {
             if (panel.installed)
-                return (panel.issue ? panel.issue + "\\n" : "")
+                return (panel.issue ? panel.issue + "\n" : "")
                     + qsTr("ReFix manages its own files. Updates are paused. Use its uninstaller to restore the game, then check again.")
-            if (panel.mode !== "original")
-                return qsTr("Select Original files before installing ReFix.")
             return qsTr("Close the game. Use the official ReFix installer for LAN or Mixed, then check again. Use the same versions as your friends.")
         }
     }

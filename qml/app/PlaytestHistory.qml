@@ -19,5 +19,8 @@ Settings {
         if (result) updated[key] = result
         else delete updated[key]
         history.playtests = JSON.stringify(updated)
+        // Automatic selection reads the same preference from C++ on Play.
+        history.setValue("playtests", history.playtests)
+        history.sync()
     }
 }

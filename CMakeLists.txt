@@ -258,15 +258,18 @@ qt_add_resources(arachnel_app "arachnel_steamless"
         resources/steamless/libwinpthread-1.dll
 )
 
-qt_add_resources(arachnel_app "arachnel_offline_mode"
-    PREFIX "/offline-mode"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/offline-mode"
-    FILES
-        resources/offline-mode/x86/steam_api.dll
-        resources/offline-mode/x64/steam_api64.dll
-        resources/offline-mode/LICENSE
-        resources/offline-mode/README.md
-)
+function(sprout_add_offline_mode target)
+    qt_add_resources(${target} "offline_mode_${target}"
+        PREFIX "/offline-mode"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/resources/offline-mode"
+        FILES
+            resources/offline-mode/x86/steam_api.dll
+            resources/offline-mode/x64/steam_api64.dll
+            resources/offline-mode/LICENSE
+            resources/offline-mode/README.md
+    )
+endfunction()
+sprout_add_offline_mode(arachnel_app)
 
 function(sprout_add_uc_online2 target)
     qt_add_resources(${target} "uc_online2_${target}"
@@ -353,6 +356,7 @@ if(TARGET Qt6::Test)
         tests/core_flow_tests_jobs.cpp tests/core_flow_tests_catalog.cpp
         tests/core_flow_tests_runtime.cpp)
     sprout_add_uc_online2(core_flow_tests)
+    sprout_add_offline_mode(core_flow_tests)
     target_link_libraries(core_flow_tests PRIVATE arachnel_core Qt6::Test)
     add_library(core_flow_test_plugin MODULE tests/plugin_boundary_test_plugin.cpp)
     target_include_directories(core_flow_test_plugin PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})

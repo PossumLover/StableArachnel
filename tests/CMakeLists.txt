@@ -218,6 +218,12 @@ if(WIN32)
     set_tests_properties(window_resize_tests PROPERTIES TIMEOUT 30)
 endif()
 
+add_executable(compatibility_plan_tests compatibility_plan_tests.cpp
+    ${core}/install/compatibility_plan.cpp)
+target_include_directories(compatibility_plan_tests PRIVATE ${core}/install ${core}/catalog)
+target_link_libraries(compatibility_plan_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME compatibility_plan_tests COMMAND compatibility_plan_tests)
+
 add_executable(launch_plan_tests launch_plan_tests.cpp ${core}/launch/launch_plan.cpp)
 target_include_directories(launch_plan_tests PRIVATE
     ${core}/launch ${core}/library ${core}/plugins ${core}/catalog ${core}/install
