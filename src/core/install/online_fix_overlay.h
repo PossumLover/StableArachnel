@@ -102,7 +102,7 @@ void applyOnlineFixLaunchInfo(const FixLayoutScan& scan, LaunchInfo* info,
                               const QString& realAppId = {}, const QString& launchExecutable = {});
 
 // On Windows an explicit PID also has to belong to steam.exe.
-bool isSteamClientRunning(quint32 requiredPid = 0);
+bool isSteamClientRunning(quint32 requiredPid = 0, qint64 mustHaveExited = 0);
 /** Best-effort: spawn Steam detached. Returns true if the process was started. */
 bool tryStartSteamClient();
 

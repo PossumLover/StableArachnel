@@ -1,6 +1,7 @@
 // Launching: VR detection, launch resolution, logs, game details and running-game tracking.
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
+#include "steam_registration.h"
 
 void CoreFlowTests::detectVrGameMetadata()
 {
@@ -302,6 +303,31 @@ void CoreFlowTests::launchLogTextWithCapture()
         "stdout line\nstderr line\n\n--- Diagnostics ---\n")));
 }
 
+void CoreFlowTests::restoreSteamAfterGameExit()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings active(dir.filePath("mock.ini"), QSettings::IniFormat);
+    const auto exited = [](quint32 original, qint64 game) { return original == 123 && game == 456; };
+    active.setValue("other", "preserved");
+    active.setValue("pid", 456);
+    QVERIFY(!restoreSteamRegistration(active, 0, 456, exited));
+    QVERIFY(!restoreSteamRegistration(active, 456, 456, exited));
+    QVERIFY(!restoreSteamRegistration(active, 123, 999, exited));
+    QVERIFY(!restoreSteamRegistration(active, 123, 456, [](quint32, qint64) { return false; }));
+    QCOMPARE(active.value("pid").toUInt(), 456u);
+    QVERIFY(!restoreSteamRegistration(active, 123, 456, [&](quint32, qint64) {
+        active.setValue("pid", 789);
+        return true;
+    }));
+    QCOMPARE(active.value("pid").toUInt(), 789u);
+    active.setValue("pid", 456);
+    QVERIFY(restoreSteamRegistration(active, 123, 456, exited));
+    QCOMPARE(active.value("pid").toUInt(), 123u);
+    QCOMPARE(active.value("other").toString(), "preserved");
+    QVERIFY(!restoreSteamRegistration(active, 123, 456, exited));
+}
+
 void CoreFlowTests::launchLogTextWithGameDiagnostics()
 {
     QTemporaryDir install;
@@ -491,8 +517,13 @@ void CoreFlowTests::switchCompatibilityModes()
     auto* library = core.libraryFacade();
     QCOMPARE(mode(), "online-fix");
     QVERIFY(details().value("windowsExecutable").toBool());
+    QVERIFY(!details().value("separateMultiplayerSaves").toBool());
+    createFiles(QDir(install.path()), {"uco_cloud/character0.ksd", "FreeTP/UserSaves/global.ksd"});
+    QVERIFY(core.catalogFacade()->entryDetails(game.id, true).value("separateMultiplayerSaves").toBool());
     library->setGameCompatibilityMode(game.id, "uc-online2");
     QCOMPARE(mode(), "uc-online2");
+    QVERIFY(QFileInfo::exists(install.filePath("uco_cloud/character0.ksd")));
+    QVERIFY(QFileInfo::exists(install.filePath("FreeTP/UserSaves/global.ksd")));
     auto* session = core.m_launchController;
     session->m_gameId = game.id;
     session->m_launchStartedAt = QDateTime::currentDateTime().addSecs(-2);

@@ -1,5 +1,6 @@
 #include "refix_install.h"
 #include "launch_controller.h"
+#include "steam_registration.h"
 #include "steam_api_mode.h"
 
 #include "crash_log.h"
@@ -303,6 +304,17 @@ QString ucSessionFailure(const LibraryGame* game, const QDateTime& started)
     return native;
 }
 
+#ifdef Q_OS_WIN
+const auto steamActiveKey = QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam\\ActiveProcess");
+
+quint32 registeredSteamPid()
+{
+    const QSettings active(steamActiveKey, QSettings::NativeFormat);
+    const auto pid = active.value(QStringLiteral("pid")).toUInt();
+    return pid && isSteamClientRunning(pid) ? pid : 0;
+}
+#endif
+
 QString ucSteamClientError()
 {
     if (!isSteamClientRunning())
@@ -311,10 +323,7 @@ QString ucSteamClientError()
 #if defined(Q_OS_WIN)
     // UC resolves the client from Steam's registered process. A running
     // steam.exe alone is insufficient when that entry has gone stale.
-    const QSettings active(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam\\ActiveProcess"),
-                           QSettings::NativeFormat);
-    const auto pid = active.value(QStringLiteral("pid")).toUInt();
-    if (!pid || !isSteamClientRunning(pid))
+    if (!registeredSteamPid())
         return QCoreApplication::translate("OfflineMode",
             "UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.");
 #endif
@@ -477,6 +486,14 @@ void LaunchController::resetRunningState()
 {
     stopSteamShim();
     const qint64 endedPid = m_processId;
+#ifdef Q_OS_WIN
+    if (m_steamPidBeforeLaunch) {
+        QSettings active(steamActiveKey, QSettings::NativeFormat);
+        if (restoreSteamRegistration(active, m_steamPidBeforeLaunch, endedPid, isSteamClientRunning))
+            logLine(QStringLiteral("Restored Steam client registration after game exit."));
+        m_steamPidBeforeLaunch = 0;
+    }
+#endif
     m_gameId.clear();
     m_gameTitle.clear();
     m_gameCoverUrl.clear();
@@ -1472,6 +1489,11 @@ void LaunchController::startResolvedLaunch(const LibraryGame& gameCopy, Resolved
         startSteamShim(m_protons->compatDataPathForGame(gameCopy.id), resolved);
     }
 
+#ifdef Q_OS_WIN
+    // Capture before starting the game. Online Fix may change the entry
+    // before markRunning, and its short startup watch ends before most exits.
+    m_steamPidBeforeLaunch = watchOnlineFix ? registeredSteamPid() : 0;
+#endif
     qint64 processId = 0;
     if (!ProcessLauncher::launch(resolved, &error, &processId, launchLogFilePath())) {
         stopSteamShim();

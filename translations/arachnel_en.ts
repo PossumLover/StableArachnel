@@ -4326,6 +4326,10 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</source>
+        <translation>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</translation>
+    </message>
+    <message>
         <source>Updates paused while ReFix is installed.</source>
         <translation>Updates paused while ReFix is installed.</translation>
     </message>
@@ -7406,6 +7410,61 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Check again</source>
         <translation>Check again</translation>
+    </message>
+</context>
+<context>
+    <name>CompatibilityAdvice</name>
+    <message>
+        <source>Joined a lobby.</source>
+        <translation>Joined a lobby.</translation>
+    </message>
+    <message>
+        <source>Servers appeared. Joining unconfirmed.</source>
+        <translation>Servers appeared. Joining unconfirmed.</translation>
+    </message>
+    <message>
+        <source>Steam overlay worked.</source>
+        <translation>Steam overlay worked.</translation>
+    </message>
+    <message>
+        <source>Steam overlay unconfirmed.</source>
+        <translation>Steam overlay unconfirmed.</translation>
+    </message>
+    <message>
+        <source>UC-ONLINE2 on Windows (rc.2) · %1</source>
+        <translation>UC-ONLINE2 on Windows (rc.2) · %1</translation>
+    </message>
+    <message>
+        <source>Worked in your multiplayer test</source>
+        <translation>Worked in your multiplayer test</translation>
+    </message>
+    <message>
+        <source>Installed package detected. Multiplayer unverified.</source>
+        <translation>Installed package detected. Multiplayer unverified.</translation>
+    </message>
+    <message>
+        <source>Steam API detected. Multiplayer unverified.</source>
+        <translation>Steam API detected. Multiplayer unverified.</translation>
+    </message>
+    <message>
+        <source>Use %1</source>
+        <translation>Use %1</translation>
+    </message>
+    <message>
+        <source>My multiplayer test</source>
+        <translation>My multiplayer test</translation>
+    </message>
+    <message>
+        <source>Untested</source>
+        <translation>Untested</translation>
+    </message>
+    <message>
+        <source>Worked</source>
+        <translation>Worked</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Failed</translation>
     </message>
 </context>
 </TS>

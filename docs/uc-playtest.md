@@ -20,6 +20,15 @@ Test only Steam games you own. **Do not change ownership settings.** A successfu
 - [ ] Close the game. Turn the overlay off, reopen settings, and confirm the switch stays off. Relaunch and record whether the overlay opens. Repeat with it turned on.
 - [ ] If comparing Steam accounts, record the exact outcome for each. A failed launch can also indicate a missing runtime or incompatible build.
 
+## Optional second pass
+
+Record three results separately — whether **Shift+Tab** opens the overlay, whether the invite arrives and whether accepting it connects the guest.
+
+- [ ] Leave your friend’s private session and close the game. Restart both Sprout and Steam, relaunch the game and reconnect to the same session.
+- [ ] Switch hosts. Invite your friend to your private session and confirm they can join.
+- [ ] Back up your saves before switching modes. Return to the same mode you used to save and confirm your latest progress loads.
+- [ ] If you both own a multiplayer game built on a different engine, repeat the private session test and compare results.
+
 ## Verify restore
 
 - [ ] Close the game, wait for downloads and verification to finish, then select **Original files**.

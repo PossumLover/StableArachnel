@@ -576,10 +576,11 @@ void updateMarkerEnabled(const QString& installPath, bool enabled)
 
 } // namespace
 
-bool isSteamClientRunning(quint32 requiredPid)
+bool isSteamClientRunning(quint32 requiredPid, qint64 mustHaveExited)
 {
 #if !defined(Q_OS_WIN)
     Q_UNUSED(requiredPid);
+    Q_UNUSED(mustHaveExited);
 #endif
 #if defined(Q_OS_WIN)
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -590,13 +591,20 @@ bool isSteamClientRunning(quint32 requiredPid)
     bool found = false;
     if (Process32FirstW(snap, &entry)) {
         do {
+            if (mustHaveExited > 0 && entry.th32ProcessID == mustHaveExited) {
+                CloseHandle(snap);
+                return false;
+            }
             const QString name = QString::fromWCharArray(entry.szExeFile);
             if ((!requiredPid || entry.th32ProcessID == requiredPid)
                 && name.compare(QStringLiteral("steam.exe"), Qt::CaseInsensitive) == 0) {
                 found = true;
-                break;
+                if (!mustHaveExited)
+                    break;
             }
         } while (Process32NextW(snap, &entry));
+        if (mustHaveExited && GetLastError() != ERROR_NO_MORE_FILES)
+            found = false;
     }
     CloseHandle(snap);
     return found;

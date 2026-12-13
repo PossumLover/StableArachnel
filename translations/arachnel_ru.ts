@@ -4354,6 +4354,10 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.</source>
+        <translation>Обнаружены отдельные папки сохранений. UC-ONLINE2 использует uco_cloud, а Online Fix использует FreeTP/UserSaves. Чтобы загрузить сохранения, вернитесь в соответствующий режим.</translation>
+    </message>
+    <message>
         <source>Updates paused while ReFix is installed.</source>
         <translation>Обновления приостановлены, пока установлен ReFix.</translation>
     </message>
@@ -7606,6 +7610,61 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Check again</source>
         <translation>Проверить снова</translation>
+    </message>
+</context>
+<context>
+    <name>CompatibilityAdvice</name>
+    <message>
+        <source>Joined a lobby.</source>
+        <translation>Удалось войти в лобби.</translation>
+    </message>
+    <message>
+        <source>Servers appeared. Joining unconfirmed.</source>
+        <translation>Список серверов загрузился. Подключение не проверено.</translation>
+    </message>
+    <message>
+        <source>Steam overlay worked.</source>
+        <translation>Оверлей Steam работал.</translation>
+    </message>
+    <message>
+        <source>Steam overlay unconfirmed.</source>
+        <translation>Работа оверлея Steam не подтверждена.</translation>
+    </message>
+    <message>
+        <source>UC-ONLINE2 on Windows (rc.2) · %1</source>
+        <translation>UC-ONLINE2 в Windows (rc.2) · %1</translation>
+    </message>
+    <message>
+        <source>Worked in your multiplayer test</source>
+        <translation>Сетевая игра работала при вашей проверке</translation>
+    </message>
+    <message>
+        <source>Installed package detected. Multiplayer unverified.</source>
+        <translation>Обнаружен установленный пакет. Сетевая игра не проверена.</translation>
+    </message>
+    <message>
+        <source>Steam API detected. Multiplayer unverified.</source>
+        <translation>Обнаружен Steam API. Сетевая игра не проверена.</translation>
+    </message>
+    <message>
+        <source>Use %1</source>
+        <translation>Использовать %1</translation>
+    </message>
+    <message>
+        <source>My multiplayer test</source>
+        <translation>Моя проверка сетевой игры</translation>
+    </message>
+    <message>
+        <source>Untested</source>
+        <translation>Не проверено</translation>
+    </message>
+    <message>
+        <source>Worked</source>
+        <translation>Работает</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>Не работает</translation>
     </message>
 </context>
 </TS>

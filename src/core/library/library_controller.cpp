@@ -267,6 +267,10 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             info.insert(QStringLiteral("refixMode"), refix.mode());
             info.insert(QStringLiteral("refixIssue"), refix.issue());
         }
+        const QDir folder = QFileInfo(QDir(installPath), exe).dir();
+        info.insert(QStringLiteral("separateMultiplayerSaves"),
+                    detected.windowsBits && QFileInfo(folder, QStringLiteral("uco_cloud")).isDir()
+                    && QFileInfo(folder, QStringLiteral("FreeTP/UserSaves")).isDir());
         info.insert(QStringLiteral("windowsExecutable"), detected.windowsBits != 0);
         info.insert(QStringLiteral("windowsBits"), detected.windowsBits);
         info.insert(QStringLiteral("elfBits"), detected.elfBits);

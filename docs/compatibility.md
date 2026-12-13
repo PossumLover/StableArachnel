@@ -10,6 +10,17 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 | ReFix | Detects a separately installed ReFix LAN or Mixed setup and launches the selected Windows Steam game. |
 | UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with Spacewar (480) for multiplayer and local saves. |
 
+## Multiplayer recommendations
+
+In **Game settings → Compatibility**, **My multiplayer test** records your result for the selected mode on this computer. Choose **Worked** after joining or hosting successfully, **Failed** if the connection failed, or **Untested** to clear the result. A server list alone does not confirm that joining works. Results are local, grouped by Steam App ID, operating system and mode. Retest after updates and reset any stale results.
+
+Sprout prefers modes you marked as working and skips those marked as failed. Without a personal result, Sprout checks its Windows 64-bit reports, then looks for an available Online Fix package or a single matching Steam API library. File detection alone is labeled unverified. Use the suggested button to change modes, or select one yourself. No change happens automatically. Offline Mode and external ReFix installations keep their own controls.
+
+| Windows test on rc.2 | Multiplayer | Steam overlay |
+| --- | --- | --- |
+| Invokyr | Joined a lobby | Unconfirmed |
+| Enshrouded | Listed servers, joining unconfirmed | Worked |
+
 ## Using UC-ONLINE2
 
 1. Check **Launch → Executable**. Select the program that runs the game. Some games start a separate launcher first. For Unreal games, look for the game executable in the game's `Binaries/Win64` folder.
@@ -19,6 +30,12 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 Steam may show **Spacewar** while playing. Sprout uses App ID 480 for multiplayer and keeps the game's ID in `ogAppId` and your library. Existing Sprout-generated configurations update automatically at launch. The overlay preference and original backups are preserved. Custom configurations require review.
 
 This mode targets Steam multiplayer in Windows games. It requests genuine Steam tickets. The optional backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
+
+### Switching modes and saves
+
+In Enshrouded, UC-ONLINE2 stored the test character in `uco_cloud` while the tested Online Fix package wrote to `FreeTP/UserSaves`. Sprout shows a notice when both folders exist beside the game executable. It leaves both profiles in place. Back up both folders with the game closed and return to the same mode to check your progress. Avoid copying files between profiles without confirming their formats match.
+
+On Windows, Sprout remembers Steam’s registered process before launching Online Fix. If the registration still points to that game after it exits and the original Steam process is running, Sprout restores the previous process ID. If the entry was already stale before launching Sprout, fully exit Steam and reopen it once.
 
 ### Steam overlay and Photon
 

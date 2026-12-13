@@ -370,6 +370,32 @@ MD.BottomSheet {
                 }
             }
 
+            PlaytestHistory { id: compatibilityPrefs }
+
+            MD.Label {
+                Layout.fillWidth: true
+                visible: root.installed && !!root.info.separateMultiplayerSaves
+                text: qsTr("Separate save folders detected. UC-ONLINE2 uses uco_cloud and Online Fix uses FreeTP/UserSaves. Switch back to the same mode to load its saves.")
+                wrapMode: Text.Wrap
+                typescale: MD.Token.typescale.body_small
+                color: MD.Token.color.on_surface_variant
+            }
+
+            CompatibilityAdvice {
+                Layout.fillWidth: true
+                visible: root.installed && eligible && (canUseUc || canUseFix)
+                enabled: compatibility.canChangeMode
+                details: root.info
+                gameId: root.gameId
+                platform: Qt.platform.os
+                results: compatibilityPrefs.readResults()
+                onResultChangedByUser: function(key, result) { compatibilityPrefs.record(key, result) }
+                onApplyMode: function(mode) {
+                    LibraryFacade.setGameCompatibilityMode(root.gameId, mode)
+                    root.detailsRevision++
+                }
+            }
+
             ReFixPanel {
                 Layout.fillWidth: true
                 visible: root.externalReFix || compatibility.hasWindowsSteamGame

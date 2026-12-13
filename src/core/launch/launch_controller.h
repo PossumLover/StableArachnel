@@ -128,6 +128,9 @@ private:
     QString m_gameTitle;
     QString m_gameCoverUrl;
     qint64 m_processId = 0;
+#ifdef Q_OS_WIN
+    quint32 m_steamPidBeforeLaunch = 0;
+#endif
     QTimer* m_timer = nullptr;
     QString m_logGameId;
     QStringList m_launchLogLines;
