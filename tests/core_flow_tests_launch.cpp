@@ -962,6 +962,8 @@ void CoreFlowTests::detailsEnrichMedia()
         "_version": 2,
         "Details fixture": {
             "description": "Cached description",
+            "steamAppId": "12345",
+            "genres": "Adventure, Single-player, Steam Cloud",
             "screenshotUrls": ["https://cache.example/shot.jpg"],
             "trailerUrl": "https://cache.example/trailer.mp4",
             "trailerThumbnailUrl": "https://cache.example/trailer.jpg"
@@ -1006,6 +1008,10 @@ void CoreFlowTests::detailsEnrichMedia()
     game.genres = "Library genres";
     core.m_library.setGames({game});
     const QVariantMap merged = core.catalogFacade()->entryDetails(game.id);
+    QCOMPARE(merged.value("playModeMask").toInt(), int(kPlayModeSingle));
+    core.m_catalogCache[0].playModeMask = kPlayModeCoop;
+    QCOMPARE(core.catalogFacade()->entryDetails(game.id).value("playModeMask").toInt(),
+             int(kPlayModeSingle | kPlayModeCoop));
     QCOMPARE(merged.value("title").toString(), game.title);
     QCOMPARE(merged.value("version").toString(), game.version);
     QCOMPARE(merged.value("description").toString(), game.description);

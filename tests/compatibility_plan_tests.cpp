@@ -53,14 +53,22 @@ private slots:
         row("photon", network, "uc-online2", "api");
         network = single;
         network["onlineFixRelevant"] = true;
-        row("online-fix-relevant", network, "uc-online2", "api");
+        row("online-fix-relevant", network, "offline", "single");
 
         auto package = fresh;
         package["onlineFixCanToggle"] = true;
         row("fresh-package-before-api", package, "online-fix", "package");
         auto singlePackage = single;
         singlePackage["onlineFixCanToggle"] = true;
-        row("package-before-single", singlePackage, "online-fix", "package");
+        singlePackage["onlineFixRelevant"] = true;
+        singlePackage["compatibilityMode"] = "online-fix";
+        row("single-before-package", singlePackage, "offline", "single");
+        singlePackage["steamApiPaths"] = QStringList{"steam_api64.dll", "Plugins/steam_api64.dll"};
+        row("ambiguous-single", singlePackage, "online-fix", "package");
+        singlePackage["adjacentSteamApi"] = true;
+        row("single-with-unity-copy", singlePackage, "offline", "single");
+        singlePackage["playModeMask"] = kPlayModeSingle | kPlayModeCoop;
+        row("mixed-with-package", singlePackage, "online-fix", "package");
         auto noApi = fresh;
         noApi.remove("steamApiPaths");
         row("missing-api", noApi, "original", "fallback");

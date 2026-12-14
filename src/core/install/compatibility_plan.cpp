@@ -34,7 +34,7 @@ bool eligible(const QVariantMap& info, const QString& appId)
 
 bool singlePlayerOnly(const QVariantMap& info)
 {
-    if (info.value("playModeMask").toInt() != kPlayModeSingle || info.value("onlineFixRelevant").toBool())
+    if (info.value("playModeMask").toInt() != kPlayModeSingle)
         return false;
     // Steamworks is used for achievements and other single-player features too.
     auto services = info.value("multiplayerComponents").toStringList();
@@ -58,6 +58,7 @@ CompatibilityPlan chooseCompatibility(const QVariantMap& info, const QString& ap
         if (results.value(key + mode).toString() == "failed")
             return false;
         if (mode == "online-fix") return fix;
+        if (mode == "offline" && info.value("adjacentSteamApi").toBool()) return true;
         if (mode == "uc-online2" || mode == "offline") return api || current == mode;
         return mode == "original";
     };
@@ -67,7 +68,7 @@ CompatibilityPlan chooseCompatibility(const QVariantMap& info, const QString& ap
     }
     if (!report.isEmpty() && usable("uc-online2"))
         return {"uc-online2", "report", report};
-    if (report.isEmpty() && !fix && singlePlayerOnly(info) && usable("offline"))
+    if (report.isEmpty() && singlePlayerOnly(info) && usable("offline"))
         return {"offline", "single", {}};
     if (usable("online-fix"))
         return {"online-fix", "package", report};

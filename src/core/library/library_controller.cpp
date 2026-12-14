@@ -280,6 +280,14 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         info.insert(QStringLiteral("photonComponents"), detected.photon);
         info.insert(QStringLiteral("multiplayerComponents"), detected.services);
         info.insert(QStringLiteral("steamApiPaths"), detected.steamLibraries);
+        // Offline Mode prefers a matching library beside the selected executable.
+        const QDir root(installPath);
+        for (const auto& path : detected.steamLibraries) {
+            if (QFileInfo(root, path).canonicalPath() == folder.canonicalPath()) {
+                info.insert(QStringLiteral("adjacentSteamApi"), true);
+                break;
+            }
+        }
     }
     return *m_fsProbe.insert(entryId, probe);
 }
@@ -347,6 +355,10 @@ void LibraryController::fillCachedMetadata(QVariantMap& info) const
         return;
 
     const GameMetadata metadata = m_metadata->metadataForTitle(title);
+    if (!metadata.steamAppId.isEmpty() && metadata.steamAppId == info.value("steamAppId").toString()) {
+        const auto categories = metadata.genres.split(u',', Qt::SkipEmptyParts);
+        info.insert("playModeMask", playModeMaskFromEntry(categories, InstallKind::PortableArchive));
+    }
     if (info.value(QStringLiteral("description")).toString().isEmpty()
         && !metadata.description.isEmpty())
         info.insert(QStringLiteral("description"), metadata.description);
@@ -394,7 +406,7 @@ void LibraryController::addCatalogFeatures(QVariantMap& info, const QString& ent
         info.insert(QStringLiteral("hasAddons"), addonCount > 0);
         info.insert(QStringLiteral("hasWorkshop"), entry->hasWorkshop);
         info.insert(QStringLiteral("hasDrm"), entry->hasDrm);
-        info.insert(QStringLiteral("playModeMask"), entry->playModeMask);
+        info.insert(QStringLiteral("playModeMask"), entry->playModeMask | info.value("playModeMask").toInt());
         if (info.value(QStringLiteral("genres")).toString().isEmpty())
             info.insert(QStringLiteral("genres"), genreLabelsFromBits(entry->genreBits));
     }
