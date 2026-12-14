@@ -9,6 +9,8 @@ QtObject {
     // a playtest record or triggers a retry.
     readonly property string category: {
         const text = logText.toLowerCase()
+        if (text.includes("invalid appid")) return "appid"
+        if (text.includes("game requested a steam relaunch.")) return "relaunch"
         if (text.includes("[steam client]")) return "client"
         if (text.includes("[compatibility files]")) return "files"
         if (text.includes("[launch target]")) return "target"
@@ -26,6 +28,8 @@ QtObject {
     }
     readonly property string title: {
         switch (category) {
+        case "appid": return qsTr("The game rejected the Steam App ID")
+        case "relaunch": return qsTr("The game requested a restart through Steam")
         case "client": return qsTr("Steam client unavailable")
         case "files": return qsTr("Compatibility setup failed")
         case "target": return qsTr("Launch program unavailable")
@@ -52,6 +56,8 @@ QtObject {
         case "client": return qsTr("Sign in to Steam. If it is already running, fully exit Steam and reopen it.")
         case "files": return qsTr("Close the game and check Compatibility in Game settings. Restore Original files before verifying.")
         case "target": return qsTr("Check the installation drive and the selected executable. On Linux, also check Proton.")
+        case "appid":
+        case "relaunch": return [qsTr("Try Original files and launch the game from your Steam library."), alternative].filter(Boolean).join(" ")
         case "hosting":
         case "steam": return [qsTr("Check that Steam is online and the account owns this game."), alternative].filter(Boolean).join(" ")
         case "architecture": return qsTr("Check that the executable and its libraries are both 32-bit or both 64-bit.")

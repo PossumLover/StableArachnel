@@ -130,6 +130,10 @@ MD.Pane {
             verify(diagnosis.hint.includes("Online Fix"))
             diagnosis.logText = "SteamAPI_InitEx failed. Hosting aborted."
             compare(diagnosis.category, "hosting")
+            diagnosis.logText = "Game process exited (code 0)\nInvalid APPID"
+            compare(diagnosis.category, "appid")
+            diagnosis.logText = "Game requested a Steam relaunch."
+            compare(diagnosis.category, "relaunch")
             diagnosis.logText = "[Steam client] error"
             compare(diagnosis.category, "client")
             diagnosis.logText = "[Compatibility files] error"

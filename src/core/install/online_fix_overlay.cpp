@@ -639,7 +639,13 @@ bool tryStartSteamClient()
     // the single-instance lock and one's steamwebhelper crash-looped every 10s.
     static qint64 lastStartMs = 0;
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    if (lastStartMs != 0 && nowMs - lastStartMs < 120 * 1000)
+#ifdef Q_OS_WIN
+    // steam.exe is visible immediately. Allow a new Play after a deliberate quit.
+    constexpr qint64 startupGraceMs = 5000;
+#else
+    constexpr qint64 startupGraceMs = 120 * 1000;
+#endif
+    if (lastStartMs != 0 && nowMs - lastStartMs < startupGraceMs)
         return true;
 
 #if defined(Q_OS_WIN)

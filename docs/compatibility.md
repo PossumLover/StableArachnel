@@ -32,7 +32,9 @@ Choose **Offline Mode** manually to select a custom DLL. Use **Original files** 
 
 1. Check **Launch → Executable**. Select the program that runs the game. Some games start a separate launcher first. For Unreal games, look for the game executable in the game's `Binaries/Win64` folder.
 2. Select **UC-ONLINE2**. Sprout disables the existing Online Fix overlay and backs up the Steam API DLL, the Steam app ID file and any existing `union-crax.ini`.
-3. Start Steam, sign in with the account that owns the game and launch the game from Sprout.
+3. Launch the game from Sprout. If Steam is closed, Sprout starts it and waits up to 30 seconds for the client to appear. Sign in with the account that owns the game. If Steam is still updating or signing in when the wait ends, finish that step and press Play again.
+
+A game can still reject the launch after Steam starts. In Windows testing with rc.5, Valheim reported an invalid app ID and Far Far West requested a relaunch through Steam. Both launched with their installed Online Fix packages. Core Keeper and Teardown launched with UC-ONLINE2 and showed the overlay. These observations cover startup only.
 
 Steam may show **Spacewar** while playing. Sprout uses App ID 480 for multiplayer and keeps the game's ID in `ogAppId` and your library. Existing Sprout-generated configurations update automatically at launch. The overlay preference and original backups are preserved. Custom configurations require review.
 

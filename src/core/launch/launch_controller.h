@@ -82,6 +82,7 @@ private:
     bool rejectLaunchWhileRunning(const QString& gameId) const;
     void prepareInstallForLaunch(LibraryGame& gameCopy);
     void launchAfterRuntime(const LibraryGame& gameCopy);
+    void launchWithRuntime(const LibraryGame& gameCopy);
     bool prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,
                               const OnlineFixOverlayState& overlay, SteamApiMode mode);
     void runSteamless(const LibraryGame& game);

@@ -7262,6 +7262,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>OfflineMode</name>
     <message>
+        <source>Waiting for Steam to finish starting.</source>
+        <translation>Waiting for Steam to finish starting.</translation>
+    </message>
+    <message>
+        <source>Starting Steam. Sign in if prompted.</source>
+        <translation>Starting Steam. Sign in if prompted.</translation>
+    </message>
+    <message>
         <source>Could not update UC-ONLINE2. Check the game ID and compatibility files.</source>
         <translation>Could not update UC-ONLINE2. Check the game ID and compatibility files.</translation>
     </message>
@@ -7520,6 +7528,18 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 </context>
 <context>
     <name>LaunchDiagnosis</name>
+    <message>
+        <source>Try Original files and launch the game from your Steam library.</source>
+        <translation>Try Original files and launch the game from your Steam library.</translation>
+    </message>
+    <message>
+        <source>The game requested a restart through Steam</source>
+        <translation>The game requested a restart through Steam</translation>
+    </message>
+    <message>
+        <source>The game rejected the Steam App ID</source>
+        <translation>The game rejected the Steam App ID</translation>
+    </message>
     <message>
         <source>Steam client unavailable</source>
         <translation>Steam client unavailable</translation>

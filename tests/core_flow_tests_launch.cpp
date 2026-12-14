@@ -2,6 +2,7 @@
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
 #include "steam_registration.h"
+#include "steam_startup.h"
 #include <QSettings>
 
 void CoreFlowTests::detectVrGameMetadata()
@@ -329,6 +330,41 @@ void CoreFlowTests::restoreSteamAfterGameExit()
     QVERIFY(!restoreSteamRegistration(active, 123, 456, exited));
 }
 
+void CoreFlowTests::steamStartup()
+{
+    QObject owner;
+    SteamStatus status = SteamStatus::Closed;
+    int starts = 0, completions = 0, waits = 0;
+    bool success = false;
+    bool canStart = true;
+    auto launch = [&](int polls) {
+        awaitSteam(&owner, [&] { return status; }, [&] { ++starts; return canStart; },
+                   [&](bool started) { ++waits; QCOMPARE(started, status == SteamStatus::Closed); },
+                   [&](bool ready) { ++completions; success = ready; }, 1, polls);
+    };
+    launch(100);
+    QCOMPARE(starts, 1);
+    QCOMPARE(completions, 0);
+    status = SteamStatus::Ready;
+    QTRY_COMPARE(completions, 1);
+    QVERIFY(success);
+    launch(2);
+    QCOMPARE(completions, 2);
+    QCOMPARE(waits, 1);
+    status = SteamStatus::Starting;
+    launch(2);
+    QTRY_COMPARE(completions, 3);
+    QVERIFY(!success);
+    QCOMPARE(starts, 1);
+    QCOMPARE(waits, 2);
+    status = SteamStatus::Closed;
+    canStart = false;
+    launch(2);
+    QCOMPARE(completions, 4);
+    QCOMPARE(starts, 2);
+    QVERIFY(!success);
+}
+
 void CoreFlowTests::steamExitCleanup()
 {
     QTemporaryDir dir;
@@ -653,6 +689,14 @@ void CoreFlowTests::switchCompatibilityModes()
     QVERIFY(report.contains("Hosting aborted"));
     QVERIFY(report.contains("k_ESteamAPIInitResult_FailedGeneric"));
     QVERIFY(!report.contains("private"));
+    for (const auto& line : {QByteArray("Invalid APPID"),
+                            QByteArray("Game restarting within Steam client, exiting")}) {
+        QVERIFY(nativeLog.open(QIODevice::WriteOnly));
+        nativeLog.write(line);
+        nativeLog.close();
+        QVERIFY(session->launchLogText(game.id).contains(line.startsWith("Invalid")
+                    ? "Invalid APPID" : "Game requested a Steam relaunch."));
+    }
     session->m_gameId.clear();
     QVERIFY(!details().value("onlineFixEnabled").toBool());
     QVERIFY(details().value("steamOverlayCanToggle").toBool());
