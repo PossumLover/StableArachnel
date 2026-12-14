@@ -339,8 +339,8 @@ void CoreFlowTests::steamStartup()
     bool canStart = true;
     auto launch = [&](int polls) {
         awaitSteam(&owner, [&] { return status; }, [&] { ++starts; return canStart; },
-                   [&](bool started) { ++waits; QCOMPARE(started, status == SteamStatus::Closed); },
-                   [&](bool ready) { ++completions; success = ready; }, 1, polls);
+                   [&](SteamStatus) { ++waits; },
+                   [&](SteamStatus result) { ++completions; success = result == SteamStatus::Ready; }, 1, polls);
     };
     launch(100);
     QCOMPARE(starts, 1);
@@ -362,6 +362,47 @@ void CoreFlowTests::steamStartup()
     launch(2);
     QCOMPARE(completions, 4);
     QCOMPARE(starts, 2);
+    QVERIFY(!success);
+
+    using Action = SteamStartup::Action;
+    SteamStartup state;
+    for (int i = 0; i < 9; ++i)
+        QCOMPARE(state.next(SteamStatus::Mismatch), Action::Wait);
+    QCOMPARE(state.next(SteamStatus::Starting), Action::Wait);
+    for (int i = 0; i < 9; ++i)
+        QCOMPARE(state.next(SteamStatus::Mismatch), Action::Wait);
+    QCOMPARE(state.next(SteamStatus::Mismatch), Action::Prompt);
+    QCOMPARE(state.next(SteamStatus::Closed), Action::Wait);
+    QCOMPARE(state.next(SteamStatus::Starting), Action::Wait);
+    for (int i = 0; i < 3; ++i)
+        QCOMPARE(state.next(SteamStatus::Closed), Action::Wait);
+    QCOMPARE(state.next(SteamStatus::Closed), Action::Start);
+    for (int i = 0; i < 59; ++i)
+        QCOMPARE(state.next(SteamStatus::Closed), Action::Wait);
+    QCOMPARE(state.next(SteamStatus::Closed), Action::Finish);
+
+    canStart = true;
+    status = SteamStatus::Mismatch;
+    awaitSteam(&owner, [&] { return status; }, [&] { ++starts; return true; },
+               [&](SteamStatus progress) {
+                   if (progress == SteamStatus::Mismatch) {
+                       QCOMPARE(starts, 2);
+                       status = SteamStatus::Closed;
+                   } else if (progress == SteamStatus::Closed) {
+                       status = SteamStatus::Ready;
+                   }
+               }, [&](SteamStatus result) {
+                   ++completions;
+                   success = result == SteamStatus::Ready;
+               }, 1);
+    QTRY_COMPARE(completions, 5);
+    QCOMPARE(starts, 3);
+    QVERIFY(success);
+    status = SteamStatus::Starting;
+    launch(100);
+    status = SteamStatus::Cancelled;
+    QTRY_COMPARE(completions, 6);
+    QCOMPARE(starts, 3);
     QVERIFY(!success);
 }
 

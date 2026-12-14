@@ -334,25 +334,37 @@ SteamStatus steamStatus()
     if (!isSteamClientRunning())
         return SteamStatus::Closed;
 #ifdef Q_OS_WIN
-    if (!registeredSteamPid())
+    const QSettings active(steamActiveKey, QSettings::NativeFormat);
+    const auto pid = active.value(QStringLiteral("pid")).toUInt();
+    if (!pid)
         return SteamStatus::Starting;
+    if (!isSteamClientRunning(pid))
+        return SteamStatus::Mismatch;
 #endif
     return SteamStatus::Ready;
 }
 
-QString ucSteamClientError()
+QString steamProgress(SteamStatus status)
 {
-    const auto status = steamStatus();
+    if (status == SteamStatus::Closed)
+        return QCoreApplication::translate("OfflineMode", "Starting Steam. Sign in if prompted.");
+    if (status == SteamStatus::Mismatch)
+        return QCoreApplication::translate("OfflineMode",
+            "Steam registration is out of date. If no games are running, exit Steam now. Sprout will reopen it.");
+    return QCoreApplication::translate("OfflineMode", "Waiting for Steam to finish starting.");
+}
+
+QString ucSteamClientError(SteamStatus status)
+{
     if (status == SteamStatus::Closed)
         return QCoreApplication::translate("OfflineMode",
             "Start Steam and sign into the account that owns this game before launching with UC-ONLINE2.");
-#if defined(Q_OS_WIN)
-    // UC resolves the client from Steam's registered process. A running
-    // steam.exe alone is insufficient when that entry has gone stale.
     if (status == SteamStatus::Starting)
         return QCoreApplication::translate("OfflineMode",
+            "Steam is still starting. Finish updating or signing in, then press Play again.");
+    if (status == SteamStatus::Mismatch)
+        return QCoreApplication::translate("OfflineMode",
             "UC-ONLINE2 could not locate the active Steam client. Close your games, fully exit Steam, then reopen Steam and try again.");
-#endif
     return {};
 }
 
@@ -1192,27 +1204,29 @@ void LaunchController::launchAfterRuntime(const LibraryGame& gameCopy)
     const auto refix = inspectReFix(gameCopy);
     if (!refix.present() && mode == SteamApiMode::UcOnline2) {
         m_launchPending = true;
-        awaitSteam(this, steamStatus, tryStartSteamClient, [this](bool started) {
-            const auto message = started
-                ? QCoreApplication::translate("OfflineMode", "Starting Steam. Sign in if prompted.")
-                : QCoreApplication::translate("OfflineMode", "Waiting for Steam to finish starting.");
+        const auto probe = [this, gameCopy] {
+            if (!installStillAvailable(m_library->gameById(gameCopy.id), gameCopy)
+                || installedSteamApiMode(gameCopy.installPath) != SteamApiMode::UcOnline2)
+                return SteamStatus::Cancelled;
+            return steamStatus();
+        };
+        awaitSteam(this, probe, tryStartSteamClient, [this](SteamStatus status) {
+            const auto message = steamProgress(status);
             logLine(message);
             if (m_hooks.notice)
                 m_hooks.notice(message);
-        }, [this, gameCopy](bool ready) {
+        }, [this, gameCopy](SteamStatus status) {
             m_launchPending = false;
-            if (!installStillAvailable(m_library->gameById(gameCopy.id), gameCopy)
-                || installedSteamApiMode(gameCopy.installPath) != SteamApiMode::UcOnline2
-                || inspectReFix(gameCopy).present())
+            if (status == SteamStatus::Cancelled || inspectReFix(gameCopy).present())
                 return;
-            if (!ready) {
-                const auto error = ucSteamClientError();
-                if (!error.isEmpty()) {
-                    logLine(QStringLiteral("[Steam client] ") + error);
-                    if (m_hooks.notice)
-                        m_hooks.notice(error);
-                    return;
-                }
+            if (status != SteamStatus::Ready) {
+                const auto error = ucSteamClientError(status);
+                const auto tag = status == SteamStatus::Starting
+                    ? QStringLiteral("[Steam startup] ") : QStringLiteral("[Steam client] ");
+                logLine(tag + error);
+                if (m_hooks.notice)
+                    m_hooks.notice(error);
+                return;
             }
             launchWithRuntime(gameCopy);
         });
@@ -1285,7 +1299,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
 
     const bool ucOnline = mode == SteamApiMode::UcOnline2;
     if (ucOnline) {
-        const auto error = ucSteamClientError();
+        const auto error = ucSteamClientError(steamStatus());
         if (!error.isEmpty()) {
             logLine(QStringLiteral("[Steam client] ") + error);
             if (m_hooks.notice)

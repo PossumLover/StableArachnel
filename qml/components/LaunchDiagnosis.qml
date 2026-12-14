@@ -11,6 +11,7 @@ QtObject {
         const text = logText.toLowerCase()
         if (text.includes("invalid appid")) return "appid"
         if (text.includes("game requested a steam relaunch.")) return "relaunch"
+        if (text.includes("[steam startup]")) return "startup"
         if (text.includes("[steam client]")) return "client"
         if (text.includes("[compatibility files]")) return "files"
         if (text.includes("[launch target]")) return "target"
@@ -30,6 +31,7 @@ QtObject {
         switch (category) {
         case "appid": return qsTr("The game rejected the Steam App ID")
         case "relaunch": return qsTr("The game requested a restart through Steam")
+        case "startup": return qsTranslate("OfflineMode", "Waiting for Steam to finish starting.")
         case "client": return qsTr("Steam client unavailable")
         case "files": return qsTr("Compatibility setup failed")
         case "target": return qsTr("Launch program unavailable")
@@ -53,6 +55,7 @@ QtObject {
     }
     readonly property string hint: {
         switch (category) {
+        case "startup": return qsTranslate("OfflineMode", "Steam is still starting. Finish updating or signing in, then press Play again.")
         case "client": return qsTr("Sign in to Steam. If it is already running, fully exit Steam and reopen it.")
         case "files": return qsTr("Close the game and check Compatibility in Game settings. Restore Original files before verifying.")
         case "target": return qsTr("Check the installation drive and the selected executable. On Linux, also check Proton.")

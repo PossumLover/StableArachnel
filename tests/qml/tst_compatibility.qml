@@ -134,6 +134,9 @@ MD.Pane {
             compare(diagnosis.category, "appid")
             diagnosis.logText = "Game requested a Steam relaunch."
             compare(diagnosis.category, "relaunch")
+            diagnosis.logText = "[Steam startup] timeout"
+            compare(diagnosis.category, "startup")
+            verify(diagnosis.hint.includes("updating"))
             diagnosis.logText = "[Steam client] error"
             compare(diagnosis.category, "client")
             diagnosis.logText = "[Compatibility files] error"

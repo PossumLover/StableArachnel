@@ -7462,6 +7462,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>OfflineMode</name>
     <message>
+        <source>Steam is still starting. Finish updating or signing in, then press Play again.</source>
+        <translation>Steam ещё запускается. Дождитесь окончания обновления или завершите вход, затем снова нажмите «Играть».</translation>
+    </message>
+    <message>
+        <source>Steam registration is out of date. If no games are running, exit Steam now. Sprout will reopen it.</source>
+        <translation>Регистрация клиента Steam устарела. Если игры не запущены, выйдите из Steam. Sprout снова запустит его.</translation>
+    </message>
+    <message>
         <source>Waiting for Steam to finish starting.</source>
         <translation>Ожидание запуска Steam.</translation>
     </message>
