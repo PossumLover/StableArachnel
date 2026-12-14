@@ -1,4 +1,7 @@
 #include "core_controller_impl.h"
+#include "mods/mod_manager.h"
+#include "external_games.h"
+#include "library_recovery.h"
 
 #include <QRandomGenerator>
 #include <QReadLocker>
@@ -263,6 +266,9 @@ void CatalogFacade::refreshSelectedCatalogs()
 
 void registerCoreTypes()
 {
+    qmlRegisterSingletonInstance("Arachnel.Core", 1, 0, "LibraryRecovery", &LibraryRecovery::instance());
+    qmlRegisterSingletonInstance("Arachnel.Core", 1, 0, "ExternalGames", &ExternalGames::instance());
+    qmlRegisterSingletonInstance("Arachnel.Core", 1, 0, "ModManager", &mods::ModManager::instance());
     qmlRegisterSingletonType<LibraryFacade>("Arachnel.Core", 1, 0, "LibraryFacade",
         [](QQmlEngine*, QJSEngine*) -> QObject* {
             auto* facade = CoreController::instance().libraryFacade();

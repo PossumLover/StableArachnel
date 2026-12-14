@@ -68,6 +68,7 @@ public:
     LibraryFacade(Services services, Hooks hooks, QObject* parent);
 
     bool gameRunning() const;
+    bool launchPendingForMods() const;
     QString runningGameId() const;
     QString runningGameTitle() const;
     QString runningGameCoverUrl() const;
@@ -119,7 +120,7 @@ public:
     Q_INVOKABLE QVariantMap gameRuntimeContainerInfo(const QString& gameId) const;
     Q_INVOKABLE void openGameRuntimeContainer(const QString& gameId);
     Q_INVOKABLE void removeGame(const QString& gameId, bool deleteFiles = true);
-    Q_INVOKABLE int scanInstalledGames();
+    Q_INVOKABLE void scanInstalledGames();
     Q_INVOKABLE bool isEntryPlayable(const QString& entryId) const;
     Q_INVOKABLE QVariantList libraryHealth(const QString& entryId) const;
     Q_INVOKABLE void toggleBookmark(const QString& entryId);
@@ -134,6 +135,8 @@ public:
     void ensureRuntimeDependenciesForGame(const LibraryGame&, std::function<void(bool)>);
 
 signals:
+    void installedGamesScanStarted();
+    void installedGamesScanFinished(int added, int skipped, int inaccessible, const QString& message);
     void libraryHealthChanged(const QString& gameId);
     void runningGameChanged();
     void launchSessionEnded(const QString& gameId, qint64 elapsedMs, bool suppressQuickExitLog);
@@ -159,6 +162,7 @@ private:
 
     Services m_services;
     Hooks m_hooks;
+    bool m_scanningInstalledGames = false;
     QHash<QString, LibraryHealthResult> m_libraryHealth;
     QHash<QString, LibraryHealthCheckMode> m_pendingLibraryHealth;
     /** Checks for games with a job in progress: their files are mid-write until it ends. */

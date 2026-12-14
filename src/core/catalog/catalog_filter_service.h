@@ -99,6 +99,7 @@ private:
         int recencyFilter = 0;
         bool hasAddonsFilter = false;
         quint32 genreBit = 0;
+        quint32 excludedGenreBits = 0;
         int playModeFilter = 0;
         quint32 sourceMask = 0;
         bool checkSource = false;
@@ -111,6 +112,7 @@ private:
     void publishGenreCounts(const std::array<int, 32>& counts, int total);
     static bool rowMatches(const CatalogFilterRow& row, const FilterSnapshot& snap);
     void notifyFiltersChanged();
+    void notifyGenreSelectionChanged();
     void applyFilterResult(quint64 generation, QVector<int> indices, qint64 elapsedMs, int cacheSize,
                            const QString& needle);
 

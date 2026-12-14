@@ -1,5 +1,6 @@
 #include "refix_install.h"
 #include "core_controller_impl.h"
+#include "mods/mod_manager.h"
 
 #include <QDeadlineTimer>
 
@@ -70,6 +71,10 @@ bool CoreController::clearApplicationData()
     if (m_applicationDataCleared)
         return true;
 
+    if (mods::ModManager::instance().busy()) {
+        showNotice(QCoreApplication::translate("Mods", "Wait for the mod operation to finish before clearing application data."));
+        return false;
+    }
     if (m_libraryFacade->runtimeSetupInProgress()) {
         m_libraryFacade->cancelRuntimeSetup();
         showNotice(tr("Runtime setup is stopping. Clear application data once it has stopped."));
@@ -132,6 +137,7 @@ bool CoreController::finishClearApplicationData()
         return false;
     }
 
+    m_libraryStore.stopForDataClear();
     // Seed a minimal settings file so the next launch shows first-run onboarding.
     if (!QDir().mkpath(dataDir)) {
         m_pluginCallsBlocked = false;
@@ -621,6 +627,7 @@ void CoreController::requestQuit()
 
 void CoreController::prepareShutdown()
 {
+    mods::ModManager::instance().finishWrites();
     if (m_applicationDataCleared)
         return;
     if (m_prepareShutdownDone)

@@ -38,6 +38,7 @@ set(transport_test_sources
     ${core}/library/library_model.cpp
     ${core}/library/library_view_model.cpp
     ${core}/catalog/torbox_cache_service.cpp
+    ${core}/library/library_recovery.cpp
     ${core}/library/library_store.cpp
     ${core}/library/achievement_files.cpp
     ${core}/library/achievement_service.cpp
@@ -194,6 +195,7 @@ add_executable(plugin_boundary_tests
     ${core}/install/install_kind.cpp
     ${core}/install/install_analysis.cpp
     ${core}/library/library_model.cpp
+    ${core}/library/library_recovery.cpp
     ${core}/library/library_store.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(plugin_boundary_tests PRIVATE
@@ -236,3 +238,32 @@ target_include_directories(process_exit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(process_exit_tests PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME process_exit_tests COMMAND process_exit_tests -o -,txt)
 set_tests_properties(process_exit_tests PROPERTIES TIMEOUT 60)
+
+# The mod engines use QtCore and QtNetwork only. No installed games or clients required.
+file(GLOB mod_engines CONFIGURE_DEPENDS "${core}/mods/*.cpp")
+list(FILTER mod_engines EXCLUDE REGEX "mod_manager[.]cpp$")
+add_library(mod_test_engines STATIC ${mod_engines})
+target_include_directories(mod_test_engines PUBLIC ${core}/mods)
+target_link_libraries(mod_test_engines PUBLIC Qt6::Core Qt6::Network)
+file(GLOB mod_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mod_*_tests.cpp")
+foreach(source IN LISTS mod_tests)
+    get_filename_component(test_name "${source}" NAME_WE)
+    add_executable(${test_name} "${source}")
+    target_link_libraries(${test_name} PRIVATE mod_test_engines Qt6::Test)
+    add_test(NAME ${test_name} COMMAND ${test_name} -o -,txt)
+endforeach()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui)
+add_executable(external_games_tests external_games_tests.cpp ${core}/library/external_games.cpp)
+target_include_directories(external_games_tests PRIVATE ${core}/library)
+target_link_libraries(external_games_tests PRIVATE Qt6::Gui Qt6::Test)
+add_test(NAME external_games_tests COMMAND external_games_tests -o -,txt)
+
+add_executable(library_recovery_tests library_recovery_tests.cpp
+    ${core}/library/library_recovery.cpp ${core}/library/library_store.cpp
+    ${core}/catalog/catalog_types.cpp ${core}/catalog/catalog_genre_normalize.cpp
+    ${core}/install/install_kind.cpp)
+target_include_directories(library_recovery_tests PRIVATE
+    ${core}/library ${core}/catalog ${core}/install ${core}/settings ${core}/util)
+target_link_libraries(library_recovery_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME library_recovery_tests COMMAND library_recovery_tests -o -,txt)

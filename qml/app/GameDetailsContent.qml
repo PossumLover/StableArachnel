@@ -431,6 +431,12 @@ Item {
                                 visible: !!(page.info.hasWorkshop)
                                 text: qsTr("Workshop")
                                 icon.name: MD.Token.icon.handyman
+                                onClicked: {
+                                    if (page.playable)
+                                        modsDialog.openForGame(page.gameId, page.info.title || "", true, true)
+                                    else if (/^[0-9]+$/.test(page.info.steamAppId || ""))
+                                        Qt.openUrlExternally("https://steamcommunity.com/app/" + page.info.steamAppId + "/workshop/")
+                                }
                             }
                             DetailsChip {
                                 visible: badgeFlow.trustVisible
@@ -560,6 +566,15 @@ Item {
                                 icon.name: MD.Token.icon.favorite
                                 Accessible.name: favorited ? qsTr("Remove from favorites") : qsTr("Add to favorites")
                                 onClicked: LibraryFacade.toggleBookmark(page.gameId)
+                            }
+
+                            GameActionIconButton {
+                                visible: page.playable
+                                icon.name: MD.Token.icon.extension
+                                Accessible.name: qsTr("Mods")
+                                ToolTip.text: qsTr("Mods")
+                                ToolTip.visible: hovered
+                                onClicked: modsDialog.openForGame(page.gameId, page.info.title || "", !!page.info.hasWorkshop)
                             }
 
                             GameOrganizationControl {
@@ -900,6 +915,12 @@ Item {
         icon.name: MD.Token.icon.arrow_back
         Accessible.name: qsTr("Back")
         onClicked: page.backRequested()
+    }
+
+    ModManagerDialog {
+        id: modsDialog
+        manager: ModManager
+        onClosed: ModManager.clearSearch()
     }
 
     GameSettingsSheet {

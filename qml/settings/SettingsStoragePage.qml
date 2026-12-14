@@ -11,9 +11,11 @@ Flickable {
     property int contentMargin: MD.Token.spacing.large
     property string selectedLibraryId: Core.settings.storageLibraries.defaultLibraryId
     property var selectedGameIds: []
+    property bool scanning: false
+    property string scanMessage: ""
     property int libraryRev: 0
     readonly property var storageGames: {
-        const _track = libraryRev + Core.library.count
+        void libraryRev
         return InstallFacade.gamesOnLibrary(root.selectedLibraryId)
     }
 
@@ -46,8 +48,21 @@ Flickable {
 
     Connections {
         target: Core.library
-        function onCountChanged() { root.reloadGames() }
-        function onLibraryChanged() { root.reloadGames() }
+        function onLibraryChanged() { Qt.callLater(root.reloadGames) }
+    }
+
+    Connections {
+        target: LibraryFacade
+        function onInstalledGamesScanStarted() {
+            root.scanning = true
+            root.scanMessage = ""
+        }
+        function onInstalledGamesScanFinished(added, skipped, inaccessible, message) {
+            root.scanning = false
+            root.scanMessage = message
+            if (added > 0)
+                Qt.callLater(root.reloadGames)
+        }
     }
 
     Connections {
@@ -131,13 +146,20 @@ Flickable {
             }
 
             SettingsRow {
-                title: qsTr("Scan for installed games")
+                title: root.scanning ? qsTr("Scanning drives…") : qsTr("Scan for installed games")
+                subtitle: root.scanMessage || qsTr("Find games installed by Sprout on all listed drives. For Steam or local shortcuts, open Library.")
                 iconName: MD.Token.icon.folder_open
-                clickable: true
-                showChevron: true
+                clickable: !root.scanning
+                showChevron: clickable
                 onClicked: {
+                    root.scanning = true
                     LibraryFacade.scanInstalledGames()
-                    root.reloadGames()
+                }
+                below: MD.LinearIndicator {
+                    visible: root.scanning
+                    Layout.fillWidth: true
+                    indeterminate: true
+                    Accessible.name: qsTr("Scanning drives…")
                 }
             }
         }

@@ -2,6 +2,7 @@
 
 #include "library_model.h"
 
+#include <QJsonArray>
 #include <QObject>
 #include <QTimer>
 #include <QVector>
@@ -14,6 +15,7 @@ class LibraryStore : public QObject
 
 public:
     explicit LibraryStore(QObject* parent = nullptr);
+    explicit LibraryStore(const QString& filePath, QObject* parent = nullptr);
     ~LibraryStore() override;
 
     QVector<LibraryGame> games() const { return m_games; }
@@ -30,12 +32,20 @@ public:
     void save();
     /** Write now if there are unsaved changes (also runs on quit and from the destructor). */
     void flush();
+    /** After application data deletion, suppress queued, shutdown and destructor saves. */
+    void stopForDataClear();
 
 signals:
     void saveFailed(const QString& error);
     void gamesChanged();
 
 private:
+    friend class LibraryRecovery;
+    void applyLibrary(const QJsonArray& array);
+    bool writeLibrary(const QJsonArray& array, QString& error);
+    bool m_blocked = false;
+    bool m_cleared = false;
+    const QString m_filePath;
     QVector<LibraryGame> m_games;
     QTimer m_saveTimer;
     bool m_dirty = false;

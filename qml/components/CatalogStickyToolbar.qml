@@ -145,6 +145,19 @@ Item {
                 onClicked: CatalogFacade.catalogGenreFilter = ""
             }
 
+            Repeater {
+                model: Core.catalog.excludedGenres ?? []
+
+                MD.FilterChip {
+                    required property string modelData
+                    text: qsTr("Excluded: %1").arg(CatalogFacade.catalogGenreLabel(modelData)) + " ×"
+                    checked: true
+                    checkable: false
+                    onClicked: Core.catalog.excludedGenres = Array.from(Core.catalog.excludedGenres)
+                            .filter(key => key !== modelData)
+                }
+            }
+
             MD.FilterChip {
                 visible: CatalogFacade.catalogPlayModeFilter > 0
                 text: (page.playModeFilterLabels[String(CatalogFacade.catalogPlayModeFilter)] || qsTr("Players"))

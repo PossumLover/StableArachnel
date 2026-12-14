@@ -4,14 +4,12 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#include "../util/atomic_json.h"
-#include <QFile>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <utility>
 
 namespace arachnel::core {
 
@@ -101,7 +99,12 @@ QVector<GameLaunchOption> launchOptionsFromJson(const QJsonArray& array)
 } // namespace
 
 LibraryStore::LibraryStore(QObject* parent)
-    : QObject(parent)
+    : LibraryStore(libraryFilePath(), parent)
+{
+}
+
+LibraryStore::LibraryStore(const QString& filePath, QObject* parent)
+    : QObject(parent), m_filePath(filePath)
 {
     // upsertGame / setGames / removeGame each save; installs and cover applies fire them in
     // bursts, and every save rewrote the whole indented JSON. Coalesce into one write.
@@ -120,6 +123,8 @@ LibraryStore::~LibraryStore()
 
 void LibraryStore::setGames(QVector<LibraryGame> games)
 {
+    if (m_blocked || m_cleared)
+        return;
     m_games = std::move(games);
     emit gamesChanged();
     save();
@@ -137,6 +142,8 @@ const LibraryGame* LibraryStore::gameById(const QString& id) const
 
 void LibraryStore::upsertGame(const LibraryGame& game)
 {
+    if (m_blocked || m_cleared)
+        return;
     for (auto& existing : m_games) {
         if (existing.id == game.id) {
             existing = game;
@@ -152,6 +159,8 @@ void LibraryStore::upsertGame(const LibraryGame& game)
 
 void LibraryStore::removeGame(const QString& id)
 {
+    if (m_blocked || m_cleared)
+        return;
     const auto it = std::find_if(m_games.begin(), m_games.end(),
                                  [&](const LibraryGame& game) { return game.id == id; });
     if (it == m_games.end())
@@ -188,17 +197,15 @@ void LibraryStore::setPlayStatus(const QString& id, const QString& status)
     upsertGame(updated);
 }
 
-void LibraryStore::load()
+void LibraryStore::applyLibrary(const QJsonArray& array)
 {
-    const std::optional<QJsonArray> loaded = readJsonArrayFile(libraryFilePath(), "[library]");
-    if (!loaded)
-        return;
-    const QJsonArray& array = *loaded;
+    m_saveTimer.stop();
+    m_dirty = false;
+    m_saveFailed = false;
+    m_blocked = false;
     QVector<LibraryGame> games;
     games.reserve(array.size());
     for (const auto& value : array) {
-        if (!value.isObject())
-            continue;
         const QJsonObject obj = value.toObject();
         LibraryGame game;
         game.id = obj.value(QStringLiteral("id")).toString();
@@ -240,6 +247,8 @@ void LibraryStore::load()
 
 void LibraryStore::save()
 {
+    if (m_blocked || m_cleared)
+        return;
     m_dirty = true;
     if (!m_saveTimer.isActive())
         m_saveTimer.start(400);
@@ -248,7 +257,7 @@ void LibraryStore::save()
 void LibraryStore::flush()
 {
     m_saveTimer.stop();
-    if (!m_dirty)
+    if (!m_dirty || m_blocked || m_cleared)
         return;
 
     QJsonArray array;
@@ -287,10 +296,8 @@ void LibraryStore::flush()
         array.append(obj);
     }
 
-    // QSaveFile writes a temp file and renames it: a crash mid-write can't leave a truncated
-    // library.json behind.
     QString error;
-    if (saveJsonAtomically(libraryFilePath(), QJsonDocument(array), &error)) {
+    if (writeLibrary(array, error)) {
         m_dirty = false;
         m_saveFailed = false;
     } else {

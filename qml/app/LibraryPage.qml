@@ -84,6 +84,10 @@ Item {
     signal openSettings()
     signal addSourceRequested()
 
+    function showInstalledGames() {
+        shortcutsDialog.open()
+    }
+
     Component.onCompleted: {
         CatalogFacade.prefetchCatalogCounts()
     }
@@ -99,13 +103,55 @@ Item {
     }
 
 
-    LibraryEmptyState {
-        anchors.fill: parent
-        page: root
+    Item {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: shortcutsBar.top
+        clip: true
+
+        LibraryEmptyState {
+            anchors.fill: parent
+            page: root
+        }
+
+        LibraryContent {
+            anchors.fill: parent
+            page: root
+        }
     }
 
-    LibraryContent {
-        anchors.fill: parent
-        page: root
+    Rectangle {
+        id: shortcutsBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: shortcutActions.implicitHeight + 2 * MD.Token.spacing.small
+        color: MD.Token.color.surface_container
+
+        RowLayout {
+            id: shortcutActions
+            anchors.centerIn: parent
+            width: parent.width - 2 * root.pageMargin
+            spacing: MD.Token.spacing.small
+
+            MD.Label {
+                Layout.fillWidth: true
+                typescale: MD.Token.typescale.title_medium
+                text: qsTr("Game shortcuts (%1)").arg(ExternalGames.shortcuts.length)
+                elide: Text.ElideRight
+            }
+            MD.Button {
+                mdState.type: MD.Enum.BtFilledTonal
+                text: ExternalGames.shortcuts.length ? qsTr("Open and search") : qsTr("Add shortcuts")
+                onClicked: root.showInstalledGames()
+            }
+        }
+    }
+
+    ExternalGamesDialog {
+        id: shortcutsDialog
+        libraryFacade: LibraryFacade
+        externalGames: ExternalGames
     }
 }

@@ -18,7 +18,9 @@ set(ARACHNEL_APP_SUPPORT_SOURCES
     src/app/deep_link.cpp
 )
 
+file(GLOB SPROUT_MOD_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/mods/*.cpp")
 set(ARACHNEL_CORE_SOURCES
+    ${SPROUT_MOD_SOURCES}
     src/core/install/install_kind.cpp
     src/core/install/cli_install.cpp
     src/core/launch/cli_launch.cpp
@@ -27,6 +29,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/catalog/catalog_types.cpp
     src/core/social/friends_model.cpp
     src/core/library/library_model.cpp
+    src/core/library/external_games.cpp
     src/core/library/library_health.cpp
     src/core/library/library_facade_health.cpp
     src/core/library/library_view_model.cpp
@@ -46,6 +49,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/util/process_memory.cpp
     src/core/util/cli_common.cpp
     src/core/settings/app_update_hint.cpp
+    src/core/library/library_recovery.cpp
     src/core/library/library_store.cpp
     src/core/library/achievement_files.cpp
     src/core/library/achievement_service.cpp

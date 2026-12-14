@@ -25,7 +25,9 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QStandardPaths>
+#include <QtConcurrent>
 #include <optional>
 #if defined(Q_OS_WIN)
 #include <objbase.h>
@@ -37,6 +39,26 @@
 namespace arachnel::core {
 
 namespace {
+
+QString scanSummary(int added, const LibraryController::ScanReport& report)
+{
+    QStringList lines;
+    if (added > 0)
+        lines << QCoreApplication::translate("Core", "Found %1 game(s) on disk").arg(added);
+    else if (report.scanned > 0)
+        lines << QCoreApplication::translate("Core", "No new games found on disk");
+    else if (!report.inaccessible)
+        lines << QCoreApplication::translate("Core", "Add a drive in Settings → Storage first.");
+    if (report.skipped)
+        lines << QCoreApplication::translate("Core", "Already in your library: %1").arg(report.skipped);
+    if (report.inaccessible)
+        lines << QCoreApplication::translate("Core", "Could not access %1 storage location(s).")
+                     .arg(report.inaccessible);
+    if (report.unavailable)
+        lines << QCoreApplication::translate("Core", "Game folder or executable unavailable: %1")
+                     .arg(report.unavailable);
+    return lines.join(QStringLiteral(" · "));
+}
 
 std::optional<SteamApiMode> requestedMode(const QString& mode, const QUrl& dll)
 {
@@ -174,19 +196,45 @@ void LibraryFacade::removeGame(const QString& gameId, bool deleteFiles)
         m_services.libraryController->removeGame(gameId, deleteFiles);
 }
 
-int LibraryFacade::scanInstalledGames()
+void LibraryFacade::scanInstalledGames()
 {
-    if (!m_services.libraryController)
-        return 0;
-    const int added = m_services.libraryController->scanInstalledGames();
-    if (added > 0) {
-        emit noticeRequested(QCoreApplication::translate("Core", "Found %1 game(s) on disk").arg(added));
-        if (m_services.gameUpdates)
-            m_services.gameUpdates->recalculateLibraryUpdates(false);
-    } else {
-        emit noticeRequested(QCoreApplication::translate("Core", "No new games found on disk"));
+    if (m_scanningInstalledGames)
+        return;
+    auto* controller = m_services.libraryController;
+    auto input = controller ? controller->scanInput() : LibraryController::ScanInput{};
+    if (!input.report) {
+        const QString message = controller
+            ? QCoreApplication::translate("Core", "Startup scan in progress. Try again shortly.")
+            : QCoreApplication::translate("Core", "Library scan unavailable.");
+        emit installedGamesScanFinished(0, 0, 0, message);
+        emit noticeRequested(message);
+        return;
     }
-    return added;
+
+    m_scanningInstalledGames = true;
+    emit installedGamesScanStarted();
+    using Candidates = QVector<LibraryController::ScanCandidate>;
+    auto* watcher = new QFutureWatcher<Candidates>(this);
+    connect(watcher, &QFutureWatcher<Candidates>::finished, this,
+            [this, watcher, report = input.report]() mutable {
+        watcher->deleteLater();
+        int added = 0;
+        QString message;
+        if (watcher->isCanceled() || !m_services.libraryController) {
+            message = QCoreApplication::translate("Core", "Could not complete the library scan.");
+        } else {
+            added = m_services.libraryController->commitScanCandidates(watcher->result(), report.get());
+            if (added > 0 && m_services.gameUpdates)
+                m_services.gameUpdates->recalculateLibraryUpdates(false);
+            message = scanSummary(added, *report);
+        }
+        const auto summary = *report;
+        report.reset();
+        m_scanningInstalledGames = false;
+        emit installedGamesScanFinished(added, summary.skipped, summary.inaccessible, message);
+        emit noticeRequested(message);
+    });
+    watcher->setFuture(QtConcurrent::run(&LibraryController::discoverInstallCandidates, std::move(input)));
 }
 
 GameLaunchTarget LibraryFacade::resolveShortcutTarget(const LibraryGame& game) const

@@ -2,6 +2,7 @@
 #include "launch_controller.h"
 #include "steam_registration.h"
 #include "steam_startup.h"
+#include "mods/mod_manager.h"
 #include "steam_api_mode.h"
 
 #include "crash_log.h"
@@ -1069,6 +1070,11 @@ void LaunchController::setGameSelectedLaunchOption(const QString& gameId, const 
 
 bool LaunchController::rejectLaunchWhileRunning(const QString& gameId) const
 {
+    if (mods::ModManager::instance().modifying(gameId)) {
+        if (m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate("Mods", "Wait for the mod operation to finish before launching."));
+        return true;
+    }
     if (!gameRunning())
         return false;
     if (m_gameId != gameId && m_hooks.notice) {

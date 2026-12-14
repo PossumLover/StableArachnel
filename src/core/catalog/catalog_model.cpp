@@ -103,6 +103,20 @@ CatalogModel::CatalogModel(QObject* parent)
 {
 }
 
+void CatalogModel::setExcludedGenres(const QStringList& genres)
+{
+    QStringList keys;
+    for (const QString& genre : genres) {
+        const QString key = browseGenreKey(genre);
+        if (!key.isEmpty() && !keys.contains(key))
+            keys.append(key);
+    }
+    if (keys == m_excludedGenres)
+        return;
+    m_excludedGenres = keys;
+    emit excludedGenresChanged();
+}
+
 int CatalogModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid())

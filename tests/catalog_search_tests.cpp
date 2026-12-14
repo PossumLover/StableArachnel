@@ -253,6 +253,69 @@ private slots:
         QCOMPARE(visible, ids);
     }
 
+    void excludedGenres()
+    {
+        QVector<CatalogEntry> entries(5);
+        for (int i = 0; i < entries.size(); ++i)
+            entries[i].id = entries[i].titleLower = QString::number(i);
+        entries[1].genreBits = curatedGenreBit("Action");
+        entries[2].genreBits = curatedGenreBit("Horror");
+        entries[3].genreBits = entries[1].genreBits | entries[2].genreBits;
+        entries[4].genreBits = curatedGenreBit("Puzzle");
+
+        CatalogModel model;
+        model.setSortModeQuiet(CatalogModel::SortTitleAsc);
+        CatalogFilterService filter(&model);
+        filter.setCache(&entries);
+        const auto visibleIds = [&model]() {
+            QThreadPool::globalInstance()->waitForDone();
+            QCoreApplication::processEvents();
+            QString ids;
+            for (int i = 0; i < model.count(); ++i)
+                ids += model.data(model.index(i), CatalogModel::EntryIdRole).toString();
+            return ids;
+        };
+
+        model.setExcludedGenres({"terror", "Horror", "Early Access", "unknown"});
+        QCOMPARE(model.excludedGenres(), QStringList{"Horror"});
+        QCOMPARE(visibleIds(), "014"); // Untagged games still match.
+        QCOMPARE(filter.genreCounts().value("Horror").toInt(), 2);
+        filter.setGenreFilter("Action");
+        QCOMPARE(visibleIds(), "1");
+        QCOMPARE(filter.activeFilterCount(), 2);
+
+        filter.applyPresentation(CatalogModel::SortTitleAsc, -1, 0, 0, false, {});
+        QCOMPARE(visibleIds(), "014");
+        model.setExcludedGenres({"Horror", "Puzzle"});
+        QCOMPARE(visibleIds(), "01");
+        model.setExcludedGenres({"Puzzle"});
+        QCOMPARE(visibleIds(), "0123");
+
+        QSignalSpy changed(&filter, &CatalogFilterService::filtersChanged);
+        filter.clearFilters();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(filter.activeFilterCount(), 0);
+        QVERIFY(model.excludedGenres().isEmpty());
+        QCOMPARE(visibleIds(), "01234");
+    }
+
+    void latestGenreSelectionWins()
+    {
+        CatalogModel model;
+        CatalogFilterService filter(&model);
+        filter.setGenreFilter("Action");
+        model.setExcludedGenres({"Action", "Puzzle"});
+        QVERIFY(filter.genreFilter().isEmpty());
+        QSignalSpy changed(&filter, &CatalogFilterService::filtersChanged);
+        filter.setGenreFilter("Action");
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(filter.genreFilter(), "Action");
+        QCOMPARE(model.excludedGenres(), QStringList{"Puzzle"});
+        filter.clearFilters();
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(filter.activeFilterCount(), 0);
+    }
+
     void queuedFilterJobSkipsDestroyedService()
     {
         QThreadPool* pool = QThreadPool::globalInstance();

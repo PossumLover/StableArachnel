@@ -13,8 +13,15 @@ Rectangle {
     property bool expanded: false
     property bool compact: false
     property bool refining: false
+    property bool excluding: false
+    readonly property var excludedGenres: Array.from(Core.catalog.excludedGenres ?? [])
     signal dismissed()
     function pickGenre(key) {
+        if (excluding) {
+            Core.catalog.excludedGenres = excludedGenres.includes(key)
+                    ? excludedGenres.filter(genre => genre !== key) : excludedGenres.concat([key])
+            return
+        }
         CatalogFacade.catalogGenreFilter = key
         if (compact)
             dismissed()
@@ -130,6 +137,15 @@ Rectangle {
             placeholderText: qsTr("Find a genre")
         }
 
+        MD.FilterChip {
+            objectName: "excludeGenres"
+            visible: genreSearch.visible
+            text: qsTr("Exclude genres")
+            checkable: false
+            checked: root.excluding
+            onClicked: root.excluding = !root.excluding
+        }
+
         ListView {
             id: genres
             objectName: "genreList"
@@ -143,6 +159,8 @@ Rectangle {
             ScrollBar.vertical: MD.ScrollBar {}
             model: {
                 const query = genreSearch.text.trim().toLocaleLowerCase()
+                if (!query && root.excluding)
+                    return root.navigation.ranked
                 if (!query)
                     return [""].concat(root.navigation.withSelection(root.expanded ? root.navigation.ranked : root.navigation.primary))
                 return root.navigation.ranked.filter(key => CatalogFacade.catalogGenreLabel(key).toLocaleLowerCase().includes(query))
@@ -150,19 +168,22 @@ Rectangle {
             delegate: MD.Button {
                 id: genreButton
                 required property string modelData
+                readonly property bool excluded: root.excludedGenres.includes(modelData)
+                readonly property bool selected: root.excluding ? excluded : CatalogFacade.catalogGenreFilter === modelData
                 readonly property string countLabel: {
                     const count = CatalogFacade.catalogGenreCounts[modelData] ?? 0
                     if (root.navigation.total < 0 || (!count && (CatalogFacade.catalogPartial || CatalogFacade.catalogLoading)))
                         return ""
                     return count.toLocaleString(Qt.locale(), "f", 0)
                 }
-                Accessible.name: text + " " + countLabel
+                Accessible.name: (root.excluding ? qsTr("Exclude %1").arg(text) : text) + " " + countLabel
                 Accessible.checkable: true
-                Accessible.checked: CatalogFacade.catalogGenreFilter === modelData
+                Accessible.checked: selected
                 width: genres.width - MD.Token.spacing.small
                 text: modelData ? CatalogFacade.catalogGenreLabel(modelData) : qsTr("All games")
-                icon.name: modelData ? root.genreIcon(modelData) : MD.Token.icon.apps
-                mdState.type: CatalogFacade.catalogGenreFilter === modelData ? MD.Enum.BtFilledTonal : MD.Enum.BtText
+                icon.name: excluded ? MD.Token.icon.visibility_off
+                                    : modelData ? root.genreIcon(modelData) : MD.Token.icon.apps
+                mdState.type: selected ? MD.Enum.BtFilledTonal : MD.Enum.BtText
                 // Keep the icon and label aligned down the entire list.
                 contentItem: RowLayout {
                     spacing: MD.Token.spacing.medium
@@ -194,7 +215,7 @@ Rectangle {
 
         MD.Button {
             objectName: "moreGenres"
-            visible: !root.refining && !genreSearch.text.trim()
+            visible: !root.refining && !root.excluding && !genreSearch.text.trim()
                      && root.navigation.ranked.length > root.navigation.primary.length
             text: root.expanded ? qsTr("Fewer genres") : qsTr("More genres")
             mdState.type: MD.Enum.BtText

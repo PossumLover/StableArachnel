@@ -142,6 +142,9 @@ Item {
     property real _lastBytesSample: 0
     property real _lastBytesAtMs: 0
     property real estimatedRateBps: 0
+    readonly property bool trackRate: visible && enabled && Window.active
+                                      && Window.visibility !== Window.Minimized
+                                      && status === "downloading" && jobId.length > 0
 
     readonly property real effectiveTotalBytes: {
         const jobTotal = root.totalBytes || 0
@@ -308,50 +311,43 @@ Item {
         return ""
     }
 
+    function resetRate() {
+        _lastBytesAtMs = 0
+        estimatedRateBps = 0
+        rateExpiry.stop()
+    }
+
+    onTrackRateChanged: resetRate()
+    onJobIdChanged: resetRate()
+    onTotalBytesChanged: resetRate()
+
+    // Only estimate from actual byte events. Percent-based size estimates
+    // can change abruptly when metadata arrives or a delegate is reused.
     onBytesDownloadedChanged: {
-        if (root.isPaused)
+        if (!trackRate)
             return
-        const now = Date.now()
-        const sample = root.effectiveDownloaded
-        if (_lastBytesAtMs > 0 && sample > _lastBytesSample) {
-            const dt = (now - _lastBytesAtMs) / 1000
-            const delta = sample - _lastBytesSample
-            if (dt > 0.4 && delta > 0)
-                root.estimatedRateBps = delta / dt
+        if (bytesDownloaded <= 0) {
+            resetRate()
+            return
         }
-        _lastBytesSample = sample
+        const now = Date.now()
+        const elapsed = now - _lastBytesAtMs
+        if (!_lastBytesAtMs || bytesDownloaded < _lastBytesSample || elapsed < 0 || elapsed > 3000) {
+            resetRate()
+        } else if (elapsed < 500) {
+            return
+        } else {
+            estimatedRateBps = (bytesDownloaded - _lastBytesSample) * 1000 / elapsed
+            rateExpiry.restart()
+        }
+        _lastBytesSample = bytesDownloaded
         _lastBytesAtMs = now
     }
 
-    onStatusChanged: {
-        if (root.isPaused) {
-            _lastBytesSample = root.effectiveDownloaded
-            _lastBytesAtMs = 0
-            estimatedRateBps = 0
-        }
-    }
-
-    onProgressChanged: {
-        if ((root.bytesDownloaded || 0) <= 0)
-            _lastBytesSample = root.effectiveDownloaded
-    }
-
     Timer {
-        interval: 250
-        running: root.inProgress && !root.isPaused && !root.isInstalling
-        repeat: true
-        onTriggered: {
-            const sample = root.effectiveDownloaded
-            const now = Date.now()
-            if (_lastBytesAtMs > 0 && sample > _lastBytesSample) {
-                const dt = (now - _lastBytesAtMs) / 1000
-                const delta = sample - _lastBytesSample
-                if (dt > 0.1 && delta > 0 && delta < 80 * 1024 * 1024)
-                    root.estimatedRateBps = delta / dt
-            }
-            _lastBytesSample = sample
-            _lastBytesAtMs = now
-        }
+        id: rateExpiry
+        interval: 3000
+        onTriggered: root.resetRate()
     }
 
     // No implicitWidth binding: both call sites put this card in a layout with

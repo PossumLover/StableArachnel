@@ -1160,6 +1160,64 @@ bool installPathTaken(const LibraryStore* store, const QString& installPath)
     return false;
 }
 
+bool canScanDirectory(const QFileInfo& info)
+{
+    if (!info.isDir() || !info.isReadable())
+        return false;
+#ifdef Q_OS_UNIX
+    return info.isExecutable(); // Directory traversal requires search permission.
+#else
+    return true;
+#endif
+}
+
+void discoverInstall(const QFileInfo& folder, const QString& libraryId,
+                     const LibraryController::ScanInput& input,
+                     QVector<LibraryController::ScanCandidate>& out)
+{
+    const QString folderName = folder.fileName();
+    if (folderName.compare(QStringLiteral("downloads"), Qt::CaseInsensitive) == 0)
+        return;
+
+    auto& report = *input.report;
+    const QString installPath = QDir::cleanPath(folder.absoluteFilePath());
+    if (input.knownPaths.contains(installPath.toLower())) {
+        ++report.skipped;
+        return;
+    }
+
+    // Only folders Sprout itself installed (marker written on commit).
+    if (!hasInstallMarker(installPath))
+        return;
+    const InstallMarker marker = readInstallMarker(installPath);
+    const QString markerId = marker.id.trimmed();
+    const QString id = isUsableMarkerId(markerId) ? markerId : folderName;
+    if (input.knownIds.contains(id)) {
+        ++report.skipped;
+        return;
+    }
+
+    const QString executable = findGameExecutableInTree(installPath);
+    if (executable.isEmpty()) {
+        ++report.unavailable;
+        return;
+    }
+
+    LibraryController::ScanCandidate c;
+    c.id = id;
+    c.folderName = folderName;
+    c.installPath = installPath;
+    c.executable = executable;
+    c.libraryId = libraryId;
+    const QString markerSourceId = marker.sourceId.trimmed();
+    c.sourceIdFromMarker = !markerSourceId.isEmpty();
+    c.sourceId = c.sourceIdFromMarker ? markerSourceId : guessSourceIdFromFolder(folderName);
+    c.versionFromMarker = !marker.version.isEmpty() || !marker.uploadDate.isEmpty();
+    c.version = marker.version;
+    c.uploadDate = marker.uploadDate;
+    out.append(std::move(c));
+}
+
 } // namespace
 
 int LibraryController::scanInstalledGames()
@@ -1167,9 +1225,13 @@ int LibraryController::scanInstalledGames()
     return commitScanCandidates(discoverInstallCandidates(scanInput()));
 }
 
-LibraryController::ScanInput LibraryController::scanInput() const
+LibraryController::ScanInput LibraryController::scanInput()
 {
     ScanInput input;
+    if (!m_activeScan.expired())
+        return input;
+    input.report = std::make_shared<ScanReport>();
+    m_activeScan = input.report;
     if (!m_settings || !m_store)
         return input;
     input.libraries = m_settings->storageLibraries()->libraries();
@@ -1184,51 +1246,22 @@ LibraryController::ScanInput LibraryController::scanInput() const
 QVector<LibraryController::ScanCandidate> LibraryController::discoverInstallCandidates(const ScanInput& input)
 {
     QVector<ScanCandidate> out;
+    if (!input.report)
+        return out;
+    auto& report = *input.report;
     for (const StorageLibrary& library : input.libraries) {
-        const QString rootPath = normalizedStoragePath(library.path);
-        if (rootPath.isEmpty() || !QFileInfo::exists(rootPath))
+        const QString rootPath = QDir::fromNativeSeparators(library.path.trimmed());
+        if (rootPath.isEmpty() || !canScanDirectory(QFileInfo(rootPath))) {
+            ++report.inaccessible;
             continue;
+        }
 
+        ++report.scanned;
         QDir root(rootPath);
         const QFileInfoList dirs =
             root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-        for (const QFileInfo& dirInfo : dirs) {
-            const QString folderName = dirInfo.fileName();
-            if (folderName.compare(QStringLiteral("downloads"), Qt::CaseInsensitive) == 0)
-                continue;
-
-            const QString installPath = QDir::cleanPath(dirInfo.absoluteFilePath());
-            if (input.knownPaths.contains(installPath.toLower()))
-                continue;
-
-            // Only folders Arachnel itself installed (marker written on commit).
-            if (!hasInstallMarker(installPath))
-                continue;
-
-            const InstallMarker marker = readInstallMarker(installPath);
-            const QString markerId = marker.id.trimmed();
-            const QString id = isUsableMarkerId(markerId) ? markerId : folderName;
-            if (input.knownIds.contains(id))
-                continue;
-
-            const QString executable = findGameExecutableInTree(installPath);
-            if (executable.isEmpty())
-                continue;
-
-            ScanCandidate c;
-            c.id = id;
-            c.folderName = folderName;
-            c.installPath = installPath;
-            c.executable = executable;
-            c.libraryId = library.id;
-            const QString markerSourceId = marker.sourceId.trimmed();
-            c.sourceIdFromMarker = !markerSourceId.isEmpty();
-            c.sourceId = c.sourceIdFromMarker ? markerSourceId : guessSourceIdFromFolder(folderName);
-            c.versionFromMarker = !marker.version.isEmpty() || !marker.uploadDate.isEmpty();
-            c.version = marker.version;
-            c.uploadDate = marker.uploadDate;
-            out.append(std::move(c));
-        }
+        for (const QFileInfo& folder : dirs)
+            discoverInstall(folder, library.id, input, out);
     }
     return out;
 }
@@ -1282,21 +1315,30 @@ void LibraryController::applyCatalogToRecoveredGame(LibraryGame& game, const Sca
     game.components = components;
 }
 
-int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candidates)
+int LibraryController::commitScanCandidates(const QVector<ScanCandidate>& candidates, ScanReport* report)
 {
     if (!m_settings || !m_store)
         return 0;
 
-    stampKnownInstalls();
+    // Legacy marker migration belongs to startup. A manual refresh must not
+    // synchronously probe every known install (including disconnected drives).
+    if (!report)
+        stampKnownInstalls();
 
     int added = 0;
     for (const ScanCandidate& c : candidates) {
         const auto root = m_settings->storageLibraries()->libraryPath(c.libraryId);
         if (root.isEmpty() || QDir(root).absolutePath() != QFileInfo(c.installPath).absolutePath()
-            || !QFileInfo::exists(c.executable))
+            || !QFileInfo::exists(c.executable)) {
+            if (report)
+                ++report->unavailable;
             continue;
-        if (m_store->gameById(c.id) || installPathTaken(m_store, c.installPath))
+        }
+        if (m_store->gameById(c.id) || installPathTaken(m_store, c.installPath)) {
+            if (report)
+                ++report->skipped;
             continue;
+        }
 
         LibraryGame game;
         game.id = c.id;

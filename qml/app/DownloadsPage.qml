@@ -11,18 +11,29 @@ Item {
     readonly property int pageMargin: Appearance.pageMargin
     property var expandedGroups: ({})
     readonly property bool downloadsEmpty: groupsModel.count === 0 && !Core.pluginAutoUpdating
+    readonly property bool pageActive: visible && enabled && Window.active
+                                       && Window.visibility !== Window.Minimized
+
+    onPageActiveChanged: {
+        if (pageActive)
+            refreshGroups()
+    }
 
     ListModel {
         id: groupsModel
     }
 
     function refreshGroups() {
-        refreshDebounce.restart()
+        // Bound refresh latency even when progress events arrive continuously.
+        if (!refreshDebounce.running)
+            refreshDebounce.start()
     }
 
     function applyGroups(nextGroups) {
         const next = nextGroups || []
         const list = jobsList
+        if (root.pageActive)
+            history.updateGroups(next)
 
         let structural = groupsModel.count !== next.length
         if (!structural) {
@@ -142,6 +153,14 @@ Item {
                 mdState.type: MD.Enum.BtText
                 onClicked: InstallFacade.clearFinishedJobs()
             }
+        }
+
+        TransferHistory {
+            id: history
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pageMargin
+            Layout.rightMargin: root.pageMargin
+            active: root.pageActive
         }
 
         ColumnLayout {

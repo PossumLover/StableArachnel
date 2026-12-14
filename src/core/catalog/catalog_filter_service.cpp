@@ -31,6 +31,13 @@ CatalogFilterService::CatalogFilterService(CatalogModel* model, QObject* parent)
     m_refilterTimer->setSingleShot(true);
     m_refilterTimer->setInterval(120);
     connect(m_refilterTimer, &QTimer::timeout, this, [this]() { applyFilter(m_activeQuery); });
+    if (m_model) {
+        connect(m_model, &CatalogModel::excludedGenresChanged, this, [this]() {
+            if (m_model->excludedGenres().contains(m_genreFilter))
+                m_genreFilter.clear();
+            notifyFiltersChanged();
+        });
+    }
 }
 
 void CatalogFilterService::stop()
@@ -125,6 +132,7 @@ bool CatalogFilterService::rowMatches(const CatalogFilterRow& row, const FilterS
         && (snap.recencyFilter <= 0 || (row.uploadDay > 0 && row.uploadDay >= snap.cutoffDay))
         && (!snap.hasAddonsFilter || (row.flags & kFilterFlagHasAddons))
         && (!snap.genreBit || (row.genreBits & snap.genreBit))
+        && !(row.genreBits & snap.excludedGenreBits)
         && matchesPlayMode(row.playModeMask, snap.playModeFilter);
 }
 
@@ -683,6 +691,8 @@ void CatalogFilterService::applyFilter(const QString& query)
     snap.recencyFilter = m_recencyFilter;
     snap.hasAddonsFilter = m_hasAddonsFilter;
     snap.genreBit = curatedGenreBit(m_genreFilter);
+    for (const QString& key : m_model->excludedGenres())
+        snap.excludedGenreBits |= curatedGenreBit(key);
     snap.playModeFilter = m_playModeFilter;
     snap.hideAdult = m_hideAdult;
     snap.sortMode = m_model->sortMode();
@@ -760,6 +770,18 @@ void CatalogFilterService::setGenreFilter(const QString& genre)
     if (m_genreFilter == next)
         return;
     m_genreFilter = next;
+    notifyGenreSelectionChanged();
+}
+
+void CatalogFilterService::notifyGenreSelectionChanged()
+{
+    // The latest selection wins. Changing exclusions also triggers the refilter.
+    if (m_model && m_model->excludedGenres().contains(m_genreFilter)) {
+        QStringList keys = m_model->excludedGenres();
+        keys.removeAll(m_genreFilter);
+        m_model->setExcludedGenres(keys);
+        return;
+    }
     notifyFiltersChanged();
 }
 
@@ -815,6 +837,8 @@ int CatalogFilterService::activeFilterCount() const
         ++count;
     if (!m_genreFilter.isEmpty())
         ++count;
+    if (m_model)
+        count += m_model->excludedGenres().size();
     if (m_playModeFilter > 0)
         ++count;
     count += m_hiddenSourceIds.size();
@@ -823,16 +847,21 @@ int CatalogFilterService::activeFilterCount() const
 
 void CatalogFilterService::clearFilters()
 {
-    const bool hiddenChanged = !m_hiddenSourceIds.isEmpty();
-    if (hiddenChanged)
+    if (!activeFilterCount())
+        return;
+    if (!m_hiddenSourceIds.isEmpty())
         ++m_facetRevision;
     m_hiddenSourceIds.clear();
-    setFilters(-1, 0, 0, false, {}, 0);
-    if (hiddenChanged && m_typeFilter == -1 && m_sizeFilter == 0 && m_recencyFilter == 0
-        && !m_hasAddonsFilter && m_genreFilter.isEmpty() && m_playModeFilter == 0) {
-        // setFilters no-op'd because side filters were already clear.
+    m_typeFilter = -1;
+    m_sizeFilter = 0;
+    m_recencyFilter = 0;
+    m_hasAddonsFilter = false;
+    m_genreFilter.clear();
+    m_playModeFilter = 0;
+    if (m_model && !m_model->excludedGenres().isEmpty())
+        m_model->setExcludedGenres({});
+    else
         notifyFiltersChanged();
-    }
 }
 
 void CatalogFilterService::setFilters(int typeFilter, int sizeFilter, int recencyFilter,
@@ -855,7 +884,7 @@ void CatalogFilterService::setFilters(int typeFilter, int sizeFilter, int recenc
     m_hasAddonsFilter = hasAddonsFilter;
     m_genreFilter = nextGenre;
     m_playModeFilter = nextPlay;
-    notifyFiltersChanged();
+    notifyGenreSelectionChanged();
 }
 
 void CatalogFilterService::applyPresentation(int sortMode, int typeFilter, int sizeFilter,
@@ -882,8 +911,9 @@ void CatalogFilterService::applyPresentation(int sortMode, int typeFilter, int s
     m_playModeFilter = nextPlay;
 
     if (changed)
-        emit filtersChanged();
-    applyFilter(m_activeQuery);
+        notifyGenreSelectionChanged();
+    else
+        applyFilter(m_activeQuery);
 }
 
 } // namespace arachnel::core

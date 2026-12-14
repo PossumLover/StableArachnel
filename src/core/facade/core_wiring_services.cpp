@@ -1,4 +1,5 @@
 #include "core_controller_impl.h"
+#include "library_recovery.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -335,6 +336,8 @@ void CoreController::createLibraryFacade()
         m_jobStore, m_libraryController, m_launchController, m_pluginHost, m_protonManager,
         m_coverCache, m_metadataService, m_gameUpdates, m_quitRequested, *m_catalogFacade},
         std::move(hooks), this);
+    connect(&LibraryRecovery::instance(), &LibraryRecovery::recovered,
+            m_libraryFacade, &LibraryFacade::syncLibraryFromStore);
     connect(m_libraryFacade, &LibraryFacade::noticeRequested, this,
             [this](const QString& message) { showNotice(message); });
 }

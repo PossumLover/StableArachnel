@@ -199,14 +199,19 @@ MD.ApplicationWindow {
         })
     }
 
-    Component.onCompleted: {
-        Appearance.apply()
-        if (Qt.platform.os === "linux")
-            Core.refreshProtonLatestRelease()
+    function showStartupDialogs() {
         if (!Core.settings.onboardingCompleted)
             Qt.callLater(function () { onboardingSheet.openWizard() })
         else if (Core.hasPendingCrashReport())
             Qt.callLater(function () { crashReportDialog.open() })
+    }
+
+    Component.onCompleted: {
+        Appearance.apply()
+        if (Qt.platform.os === "linux")
+            Core.refreshProtonLatestRelease()
+        if (!LibraryRecovery.pending)
+            showStartupDialogs()
         // After first paint, warm Discover/Catalog so the first rail click isn't a cold create.
         catalogWarmTimer.start()
         if ((Core.pendingDeepLinkGameId || "").length > 0) {
@@ -237,7 +242,7 @@ MD.ApplicationWindow {
     // Hang watchdog writes a pending report while the app is still alive.
     Timer {
         interval: 4000
-        running: root.active
+        running: root.active && !LibraryRecovery.pending
         repeat: true
         onTriggered: {
             if (!Core.hasPendingCrashReport())
@@ -568,6 +573,10 @@ MD.ApplicationWindow {
 
     SelectLaunchOptionDialog {
         id: selectLaunchOptionDialog
+    }
+
+    LibraryRecoveryDialog {
+        onClosed: root.showStartupDialogs()
     }
 
     CrashReportDialog {

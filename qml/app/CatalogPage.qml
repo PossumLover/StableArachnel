@@ -95,6 +95,7 @@ Item {
         property int recencyFilter: 0
         property bool hasAddonsFilter: false
         property string genreFilter: ""
+        property string excludedGenres: ""
         property int playModeFilter: 0
     }
 
@@ -117,15 +118,18 @@ Item {
         catalogPrefs.recencyFilter = CatalogFacade.catalogRecencyFilter
         catalogPrefs.hasAddonsFilter = CatalogFacade.catalogHasAddonsFilter
         catalogPrefs.genreFilter = CatalogFacade.catalogGenreFilter
+        catalogPrefs.excludedGenres = Core.catalog.excludedGenres.join(",")
         catalogPrefs.playModeFilter = CatalogFacade.catalogPlayModeFilter
     }
 
     function restoreCatalogFilters() {
         root.restoringFilters = true
+        Core.catalog.excludedGenres = catalogPrefs.excludedGenres.split(",")
         CatalogFacade.applyCatalogPresentation(catalogPrefs.sortMode, catalogPrefs.typeFilter, catalogPrefs.sizeFilter,
                                       catalogPrefs.recencyFilter, catalogPrefs.hasAddonsFilter,
                                       catalogPrefs.genreFilter, catalogPrefs.playModeFilter)
         catalogPrefs.genreFilter = CatalogFacade.catalogGenreFilter
+        catalogPrefs.excludedGenres = Core.catalog.excludedGenres.join(",")
         root.restoringFilters = false
     }
 

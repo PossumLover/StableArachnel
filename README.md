@@ -44,6 +44,10 @@ Switching between UC-ONLINE2, Online Fix and original files is covered in the [c
 
 TorBox setup and protected Hydra catalogs: [download guide](docs/torbox-hydra.md)
 
+## Mods
+
+[Workshop, local mods, backups and profiles](docs/mods.md)
+
 ## Plugins
 
 Arachnel doesn't ship a game catalog. A plugin is a small add-on that talks to a source, fills Catalog, and handles download, install, and Play.

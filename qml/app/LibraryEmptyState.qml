@@ -28,7 +28,7 @@ Item {
             Item {
                 id: emptyHero
                 Layout.fillWidth: true
-                Layout.preferredHeight: 280
+                Layout.preferredHeight: Math.max(280, heroContent.implicitHeight + 2 * MD.Token.spacing.large)
                 clip: true
 
                 layer.enabled: true
@@ -68,6 +68,7 @@ Item {
                 }
 
                 ColumnLayout {
+                    id: heroContent
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -125,6 +126,13 @@ Item {
                             mdState.type: MD.Enum.BtText
                             onClicked: sourceHelpDialog.open()
                         }
+                    }
+
+                    MD.Button {
+                        text: qsTr("Already installed?")
+                        icon.name: MD.Token.icon.folder_open
+                        mdState.type: MD.Enum.BtText
+                        onClicked: page.showInstalledGames()
                     }
                 }
             }

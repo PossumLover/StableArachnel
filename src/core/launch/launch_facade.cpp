@@ -68,6 +68,11 @@ void LibraryFacade::touchLastPlayed(const QString& gameId)
         syncLibraryFromStore();
 }
 
+bool LibraryFacade::launchPendingForMods() const
+{
+    return m_services.launchController && m_services.launchController->launchPending();
+}
+
 void LibraryFacade::launchGame(const QString& gameId, const QString& optionId)
 {
     const auto* game = m_services.libraryStore.gameById(gameId);

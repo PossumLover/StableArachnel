@@ -117,6 +117,10 @@
         <source>Downloads</source>
         <translation>Загрузки</translation>
     </message>
+    <message>
+        <source>Browse</source>
+        <translation>Обзор</translation>
+    </message>
 </context>
 <context>
     <name>BookmarksPage</name>
@@ -232,6 +236,14 @@
         <location line="+6"/>
         <source>Clear all filters</source>
         <translation>Сбросить все фильтры</translation>
+    </message>
+    <message>
+        <source>Exclude genres</source>
+        <translation>Исключить жанры</translation>
+    </message>
+    <message>
+        <source>Exclude %1</source>
+        <translation>Исключить «%1»</translation>
     </message>
 </context>
 <context>
@@ -785,6 +797,10 @@
         <location line="+11"/>
         <source>Hidden: %1</source>
         <translation>Скрыто: %1</translation>
+    </message>
+    <message>
+        <source>Excluded: %1</source>
+        <translation>Исключено: %1</translation>
     </message>
 </context>
 <context>
@@ -3271,6 +3287,34 @@
         <source>Wait for the plugin update to finish.</source>
         <translation>Дождитесь окончания обновления плагина.</translation>
     </message>
+    <message>
+        <source>Add a drive in Settings → Storage first.</source>
+        <translation>Сначала добавьте диск в разделе «Настройки → Хранилище».</translation>
+    </message>
+    <message>
+        <source>Already in your library: %1</source>
+        <translation>Уже в вашей библиотеке: %1</translation>
+    </message>
+    <message>
+        <source>Could not access %1 storage location(s).</source>
+        <translation>Недоступных хранилищ: %1.</translation>
+    </message>
+    <message>
+        <source>Game folder or executable unavailable: %1</source>
+        <translation>Папка игры или исполняемый файл недоступны: %1</translation>
+    </message>
+    <message>
+        <source>Startup scan in progress. Try again shortly.</source>
+        <translation>Идёт сканирование при запуске. Повторите попытку чуть позже.</translation>
+    </message>
+    <message>
+        <source>Library scan unavailable.</source>
+        <translation>Сканирование библиотеки недоступно.</translation>
+    </message>
+    <message>
+        <source>Could not complete the library scan.</source>
+        <translation>Не удалось завершить сканирование библиотеки.</translation>
+    </message>
 </context>
 <context>
     <name>CrashReportDialog</name>
@@ -4187,6 +4231,10 @@
     <message>
         <source>Updating source…</source>
         <translation>Обновление источника…</translation>
+    </message>
+    <message>
+        <source>Mods</source>
+        <translation>Моды</translation>
     </message>
 </context>
 <context>
@@ -5256,6 +5304,18 @@
         <source>Source</source>
         <translation>Источник</translation>
     </message>
+    <message>
+        <source>Browse games</source>
+        <translation>Посмотреть игры</translation>
+    </message>
+    <message>
+        <source>Already installed?</source>
+        <translation>Игры уже установлены?</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Обзор</translation>
+    </message>
 </context>
 <context>
     <name>LibraryGameCard</name>
@@ -5355,6 +5415,18 @@
         <location line="+1"/>
         <source>Downloading %1%</source>
         <translation>Загрузка %1%</translation>
+    </message>
+    <message>
+        <source>Game shortcuts (%1)</source>
+        <translation>Ярлыки игр (%1)</translation>
+    </message>
+    <message>
+        <source>Open and search</source>
+        <translation>Открыть и найти</translation>
+    </message>
+    <message>
+        <source>Add shortcuts</source>
+        <translation>Добавить ярлыки</translation>
     </message>
 </context>
 <context>
@@ -7039,6 +7111,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Make default</source>
         <translation>Сделать основным</translation>
     </message>
+    <message>
+        <source>Scanning drives…</source>
+        <translation>Сканирование дисков…</translation>
+    </message>
+    <message>
+        <source>Find games installed by Sprout on all listed drives. For Steam or local shortcuts, open Library.</source>
+        <translation>Найти на всех дисках из списка игры, установленные через Sprout. Чтобы добавить ярлыки игр из Steam или с компьютера, откройте раздел «Библиотека».</translation>
+    </message>
 </context>
 <context>
     <name>SettingsUpdatesPage</name>
@@ -7819,6 +7899,1062 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>The exit code alone does not identify the cause. Check the game log and selected executable.</source>
         <translation>Одного кода выхода недостаточно для определения причины. Проверьте журнал игры и выбранный исполняемый файл.</translation>
+    </message>
+</context>
+<context>
+    <name>ExternalGamesDialog</name>
+    <message>
+        <source>Choose Steam shortcuts</source>
+        <translation>Выбор ярлыков Steam</translation>
+    </message>
+    <message>
+        <source>Game shortcuts (%1)</source>
+        <translation>Ярлыки игр (%1)</translation>
+    </message>
+    <message>
+        <source>Scan Steam</source>
+        <translation>Найти игры в Steam</translation>
+    </message>
+    <message>
+        <source>Choose Steam folder</source>
+        <translation>Выбрать папку Steam</translation>
+    </message>
+    <message>
+        <source>Add local game</source>
+        <translation>Добавить локальную игру</translation>
+    </message>
+    <message>
+        <source>Search by name, folder or Steam ID</source>
+        <translation>Поиск по названию, папке или Steam ID</translation>
+    </message>
+    <message>
+        <source>Scanning Steam libraries…</source>
+        <translation>Поиск игр в библиотеках Steam…</translation>
+    </message>
+    <message>
+        <source>No matching games.</source>
+        <translation>Подходящих игр нет.</translation>
+    </message>
+    <message>
+        <source>No new Steam games found. Try choosing a Steam library folder.</source>
+        <translation>Новых игр Steam не найдено. Попробуйте выбрать папку библиотеки Steam.</translation>
+    </message>
+    <message>
+        <source>No shortcuts yet.</source>
+        <translation>Ярлыков пока нет.</translation>
+    </message>
+    <message>
+        <source>Steam %1 · %2</source>
+        <translation>Steam %1 · %2</translation>
+    </message>
+    <message>
+        <source>Local · %1</source>
+        <translation>Локальная игра · %1</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Играть</translation>
+    </message>
+    <message>
+        <source>Remove shortcut</source>
+        <translation>Удалить ярлык</translation>
+    </message>
+    <message>
+        <source>Select results</source>
+        <translation>Выбрать найденные игры</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <source>Add selected (%1)</source>
+        <translation>Добавить выбранные (%1)</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Choose the Steam folder containing steamapps</source>
+        <translation>Выберите папку Steam, в которой находится папка steamapps</translation>
+    </message>
+    <message>
+        <source>Choose the local game folder</source>
+        <translation>Выберите папку локальной игры</translation>
+    </message>
+    <message>
+        <source>Choose the game executable</source>
+        <translation>Выберите исполняемый файл игры</translation>
+    </message>
+    <message>
+        <source>Executables (*.exe *.EXE)</source>
+        <translation>Исполняемые файлы (*.exe *.EXE)</translation>
+    </message>
+    <message>
+        <source>Installed by Sprout? Scan the drives in Settings → Storage to restore marked games to your library.</source>
+        <translation>Устанавливали игры через Sprout? Просканируйте диски в разделе «Настройки → Хранилище», чтобы вернуть в библиотеку игры с отметкой Sprout.</translation>
+    </message>
+    <message>
+        <source>Scanning drives…</source>
+        <translation>Сканирование дисков…</translation>
+    </message>
+    <message>
+        <source>Scan drives</source>
+        <translation>Сканировать диски</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts are skipped. Only the games you select will be added.</source>
+        <translation>Будут добавлены только выбранные игры. Существующие ярлыки будут пропущены.</translation>
+    </message>
+    <message>
+        <source>Installed elsewhere? Choose Steam games or a local executable to add shortcuts. Removing a shortcut leaves the game files in place.</source>
+        <translation>Устанавливали игры другим способом? Чтобы добавить ярлыки, выберите игры из Steam или укажите исполняемый файл на компьютере. При удалении ярлыка файлы игры остаются на месте.</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts skipped: %1. Only the games you select will be added.</source>
+        <translation>Пропущено существующих ярлыков: %1. Будут добавлены только выбранные игры.</translation>
+    </message>
+</context>
+<context>
+    <name>LibraryRecoveryDialog</name>
+    <message>
+        <source>Start with an empty library?</source>
+        <translation>Начать с пустой библиотеки?</translation>
+    </message>
+    <message>
+        <source>Recover your library</source>
+        <translation>Восстановление библиотеки</translation>
+    </message>
+    <message>
+        <source>Sprout will create an empty library. Future changes may replace the backup. Installed games and game saves are not deleted.</source>
+        <translation>Sprout создаст пустую библиотеку. При последующих изменениях резервная копия может быть перезаписана. Установленные игры и сохранения останутся на месте.</translation>
+    </message>
+    <message>
+        <source>Sprout could not load library.json. Library changes are paused. The original file will be kept before any replacement.</source>
+        <translation>Не удалось загрузить library.json. Библиотеку временно нельзя изменять. Перед заменой Sprout сохранит исходный файл.</translation>
+    </message>
+    <message>
+        <source>Backup from %1 · Games: %2</source>
+        <translation>Резервная копия от %1 · Игр: %2</translation>
+    </message>
+    <message>
+        <source>No valid library backup was found.</source>
+        <translation>Не найдено ни одной пригодной для восстановления копии библиотеки.</translation>
+    </message>
+    <message>
+        <source>Restore backup</source>
+        <translation>Восстановить из резервной копии</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Create empty library</source>
+        <translation>Создать пустую библиотеку</translation>
+    </message>
+    <message>
+        <source>Start empty…</source>
+        <translation>Начать с пустой библиотеки…</translation>
+    </message>
+    <message>
+        <source>Quit without changes</source>
+        <translation>Выйти без изменений</translation>
+    </message>
+</context>
+<context>
+    <name>ModBrowse</name>
+    <message>
+        <source>Provider</source>
+        <translation>Источник</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Найти</translation>
+    </message>
+    <message>
+        <source>Hide options</source>
+        <translation>Скрыть параметры</translation>
+    </message>
+    <message>
+        <source>Provider options</source>
+        <translation>Параметры источника</translation>
+    </message>
+    <message>
+        <source>Open Workshop in browser</source>
+        <translation>Открыть Steam Workshop в браузере</translation>
+    </message>
+    <message>
+        <source>API key (not saved)</source>
+        <translation>Ключ API (не сохраняется)</translation>
+    </message>
+    <message>
+        <source>Numeric game ID (optional)</source>
+        <translation>Числовой ID игры (необязательно)</translation>
+    </message>
+    <message>
+        <source>Game slug (optional)</source>
+        <translation>Код игры из URL (необязательно)</translation>
+    </message>
+    <message>
+        <source>Installed SteamCMD executable path (optional)</source>
+        <translation>Путь к исполняемому файлу SteamCMD (необязательно)</translation>
+    </message>
+    <message>
+        <source>Steam library path (optional)</source>
+        <translation>Путь к библиотеке Steam (необязательно)</translation>
+    </message>
+    <message>
+        <source>No results found.</source>
+        <translation>Ничего не найдено.</translation>
+    </message>
+    <message>
+        <source>Search this provider to find mods for your game.</source>
+        <translation>Воспользуйтесь поиском по этому источнику, чтобы найти моды для игры.</translation>
+    </message>
+    <message>
+        <source>Requires: %1</source>
+        <translation>Зависимости: %1</translation>
+    </message>
+    <message>
+        <source>Open page</source>
+        <translation>Открыть страницу</translation>
+    </message>
+    <message>
+        <source>Download for review</source>
+        <translation>Скачать для проверки</translation>
+    </message>
+    <message>
+        <source>Workshop link, ID or search terms</source>
+        <translation>Ссылка на мод в Мастерской, ID или поисковый запрос</translation>
+    </message>
+    <message>
+        <source>Mod name</source>
+        <translation>Название мода</translation>
+    </message>
+    <message>
+        <source>List local</source>
+        <translation>Показать локальные моды</translation>
+    </message>
+    <message>
+        <source>Paste a Workshop link or ID. Leave it blank to list local and cached items. Text search online requires a Steam Web API key.</source>
+        <translation>Вставьте ссылку на мод в Мастерской или его ID. Оставьте поле пустым, чтобы увидеть локальные моды и моды из кэша. Для текстового поиска в интернете нужен ключ Steam Web API.</translation>
+    </message>
+    <message>
+        <source>Different version available</source>
+        <translation>Доступна другая версия</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Установлен</translation>
+    </message>
+    <message>
+        <source>Steam library</source>
+        <translation>Библиотека Steam</translation>
+    </message>
+    <message>
+        <source>Cached</source>
+        <translation>В кэше</translation>
+    </message>
+    <message>
+        <source>Review update</source>
+        <translation>Подробности обновления</translation>
+    </message>
+    <message>
+        <source>Review installation</source>
+        <translation>Подробности установки</translation>
+    </message>
+</context>
+<context>
+    <name>ModImport</name>
+    <message>
+        <source>Import a local mod</source>
+        <translation>Импорт локального мода</translation>
+    </message>
+    <message>
+        <source>Mod name (optional)</source>
+        <translation>Название мода (необязательно)</translation>
+    </message>
+    <message>
+        <source>Drop a ZIP, 7z, DLL or extracted folder here to review it.</source>
+        <translation>Перетащите сюда архив ZIP или 7z, файл DLL или папку с распакованным модом для проверки.</translation>
+    </message>
+    <message>
+        <source>Choose file</source>
+        <translation>Выбрать файл</translation>
+    </message>
+    <message>
+        <source>Choose folder</source>
+        <translation>Выбрать папку</translation>
+    </message>
+    <message>
+        <source>Choose a mod file</source>
+        <translation>Выберите файл мода</translation>
+    </message>
+    <message>
+        <source>Mod files (*.zip *.7z *.dll *.ZIP *.7Z *.DLL)</source>
+        <translation>Файлы модов (*.zip *.7z *.dll *.ZIP *.7Z *.DLL)</translation>
+    </message>
+    <message>
+        <source>Choose an extracted mod folder</source>
+        <translation>Выберите папку с распакованным модом</translation>
+    </message>
+</context>
+<context>
+    <name>ModList</name>
+    <message>
+        <source>No mods installed. Browse for mods or import a local package.</source>
+        <translation>Моды не установлены. Найдите моды в каталоге или импортируйте локальный пакет.</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Обновление</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>Новый</translation>
+    </message>
+    <message>
+        <source>Enable %1</source>
+        <translation>Включить %1</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Destination: %1</source>
+        <translation>Место установки: %1</translation>
+    </message>
+    <message>
+        <source>Game folder</source>
+        <translation>Папка игры</translation>
+    </message>
+    <message>
+        <source>Requires: %1</source>
+        <translation>Зависимости: %1</translation>
+    </message>
+    <message>
+        <source>Existing files to replace: %1</source>
+        <translation>Будут заменены существующие файлы: %1</translation>
+    </message>
+    <message>
+        <source>Hide files (%1)</source>
+        <translation>Скрыть файлы (%1)</translation>
+    </message>
+    <message>
+        <source>Show files (%1)</source>
+        <translation>Показать файлы (%1)</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>Показать все</translation>
+    </message>
+    <message>
+        <source>%1 enabled · %2 installed</source>
+        <translation>Включено: %1 · Установлено: %2</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Проверить наличие обновлений</translation>
+    </message>
+    <message>
+        <source>Update (stays disabled)</source>
+        <translation>Обновление без включения</translation>
+    </message>
+</context>
+<context>
+    <name>ModManagerDialog</name>
+    <message>
+        <source>Mods · %1</source>
+        <translation>Моды · %1</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Установленные</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Каталог</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Импорт</translation>
+    </message>
+    <message>
+        <source>Modpacks</source>
+        <translation>Сборки модов</translation>
+    </message>
+    <message>
+        <source>Review installation</source>
+        <translation>Проверка перед установкой</translation>
+    </message>
+    <message>
+        <source>Only install mods you trust. Mods can run executable code and replace game files.</source>
+        <translation>Устанавливайте только те моды, которым доверяете. Моды могут выполнять код и заменять файлы игры.</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>Выполняется…</translation>
+    </message>
+    <message>
+        <source>Could not open mods for this game.</source>
+        <translation>Не удалось открыть раздел модов для этой игры.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop</source>
+        <translation>Steam Workshop</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <source>Delete profile?</source>
+        <translation>Удалить профиль?</translation>
+    </message>
+    <message>
+        <source>Remove mod?</source>
+        <translation>Удалить мод?</translation>
+    </message>
+    <message>
+        <source>Delete the saved profile “%1”?</source>
+        <translation>Удалить сохранённый профиль «%1»?</translation>
+    </message>
+    <message>
+        <source>Remove “%1” and its files? Other mods may depend on it.</source>
+        <translation>Удалить мод «%1» и его файлы? От него могут зависеть другие моды.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+</context>
+<context>
+    <name>ModPacks</name>
+    <message>
+        <source>Profiles</source>
+        <translation>Профили</translation>
+    </message>
+    <message>
+        <source>Save the current selection of enabled mods or apply a saved selection.</source>
+        <translation>Сохраните текущий набор включённых модов или примените сохранённый набор.</translation>
+    </message>
+    <message>
+        <source>Profile name</source>
+        <translation>Название профиля</translation>
+    </message>
+    <message>
+        <source>Save profile</source>
+        <translation>Сохранить профиль</translation>
+    </message>
+    <message>
+        <source>Saved profiles</source>
+        <translation>Сохранённые профили</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Применить</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Modpack ZIP</source>
+        <translation>ZIP-архив сборки модов</translation>
+    </message>
+    <message>
+        <source>Include configuration files</source>
+        <translation>Включить файлы настроек</translation>
+    </message>
+    <message>
+        <source>Configuration files may contain personal information. Review them before sharing.</source>
+        <translation>Файлы настроек могут содержать личные данные. Проверьте их перед отправкой.</translation>
+    </message>
+    <message>
+        <source>Export enabled mods</source>
+        <translation>Экспортировать включённые моды</translation>
+    </message>
+    <message>
+        <source>Import modpack</source>
+        <translation>Импортировать сборку модов</translation>
+    </message>
+    <message>
+        <source>Modpacks (*.zip *.ZIP)</source>
+        <translation>Сборки модов (*.zip *.ZIP)</translation>
+    </message>
+    <message>
+        <source>Modpacks (*.zip)</source>
+        <translation>Сборки модов (*.zip)</translation>
+    </message>
+</context>
+<context>
+    <name>ModTarget</name>
+    <message>
+        <source>Install location</source>
+        <translation>Место установки</translation>
+    </message>
+</context>
+<context>
+    <name>Mods</name>
+    <message>
+        <source>Choose an empty folder for the extracted mod.</source>
+        <translation>Выберите пустую папку для распаковки мода.</translation>
+    </message>
+    <message>
+        <source>Cannot open the mod archive or it exceeds the size limit.</source>
+        <translation>Не удалось открыть архив мода или его размер превышает допустимый.</translation>
+    </message>
+    <message>
+        <source>Cannot create a temporary mod folder.</source>
+        <translation>Не удалось создать временную папку для мода.</translation>
+    </message>
+    <message>
+        <source>Install 7-Zip to import .7z mod archives.</source>
+        <translation>Для импорта модов из архивов .7z установите 7-Zip.</translation>
+    </message>
+    <message>
+        <source>Cannot extract the mod archive. It may be corrupt, unsafe, unsupported or too large.</source>
+        <translation>Не удалось распаковать архив мода. Возможно, он повреждён, небезопасен, не поддерживается или слишком велик.</translation>
+    </message>
+    <message>
+        <source>Cannot move the extracted mod into the destination folder.</source>
+        <translation>Не удалось переместить распакованный мод в выбранную папку.</translation>
+    </message>
+    <message>
+        <source>Invalid mod folder or ZIP output path.</source>
+        <translation>Неверно указана папка мода или путь для сохранения ZIP-архива.</translation>
+    </message>
+    <message>
+        <source>Save the ZIP file outside the mod folder.</source>
+        <translation>Сохраните ZIP-архив за пределами папки мода.</translation>
+    </message>
+    <message>
+        <source>The mod folder contains unsafe, unreadable or oversized entries.</source>
+        <translation>В папке мода есть небезопасные, недоступные для чтения или слишком большие объекты.</translation>
+    </message>
+    <message>
+        <source>Cannot write the mod ZIP file.</source>
+        <translation>Не удалось записать ZIP-архив мода.</translation>
+    </message>
+    <message>
+        <source>The modpack is incomplete or invalid.</source>
+        <translation>Сборка модов неполная или имеет неверный формат.</translation>
+    </message>
+    <message>
+        <source>Could not read or update the mod profiles.</source>
+        <translation>Не удалось прочитать или обновить профили модов.</translation>
+    </message>
+    <message>
+        <source>Invalid profile name.</source>
+        <translation>Недопустимое название профиля.</translation>
+    </message>
+    <message>
+        <source>Could not copy BepInEx configuration.</source>
+        <translation>Не удалось скопировать настройки BepInEx.</translation>
+    </message>
+    <message>
+        <source>BepInEx configuration</source>
+        <translation>Настройки BepInEx</translation>
+    </message>
+    <message>
+        <source>Enable at least one mod to export a modpack.</source>
+        <translation>Чтобы экспортировать сборку, включите хотя бы один мод.</translation>
+    </message>
+    <message>
+        <source>Could not create the modpack folder.</source>
+        <translation>Не удалось создать папку для сборки модов.</translation>
+    </message>
+    <message>
+        <source>Could not copy the modpack files.</source>
+        <translation>Не удалось скопировать файлы сборки модов.</translation>
+    </message>
+    <message>
+        <source>Could not save the modpack manifest.</source>
+        <translation>Не удалось сохранить манифест сборки модов.</translation>
+    </message>
+    <message>
+        <source>This modpack is for a different game.</source>
+        <translation>Эта сборка модов предназначена для другой игры.</translation>
+    </message>
+    <message>
+        <source>Modpack file verification failed.</source>
+        <translation>Файлы сборки модов не прошли проверку.</translation>
+    </message>
+    <message>
+        <source>Package layout not recognized. Select a placement that matches the mod.</source>
+        <translation>Не удалось распознать структуру пакета. Выберите подходящее место установки мода.</translation>
+    </message>
+    <message>
+        <source>Import the official BepInEx loader from a local package.</source>
+        <translation>Импортируйте официальный загрузчик BepInEx из локального пакета.</translation>
+    </message>
+    <message>
+        <source>The bepinex ID is reserved for the BepInEx loader package.</source>
+        <translation>ID bepinex зарезервирован для пакета загрузчика BepInEx.</translation>
+    </message>
+    <message>
+        <source>Could not identify a unique Content/Paks folder. Select another placement.</source>
+        <translation>Не удалось однозначно определить папку Content/Paks. Выберите другое место установки.</translation>
+    </message>
+    <message>
+        <source>The mod destination is not a safe game folder.</source>
+        <translation>Устанавливать мод в выбранную папку игры небезопасно.</translation>
+    </message>
+    <message>
+        <source>A mod file has an unsafe destination.</source>
+        <translation>Для файла мода указан небезопасный путь установки.</translation>
+    </message>
+    <message>
+        <source>The package contains a reserved compatibility or loader file.</source>
+        <translation>Пакет содержит файл, зарезервированный для обеспечения совместимости или работы загрузчика.</translation>
+    </message>
+    <message>
+        <source>The package would overwrite an existing game or loader file.</source>
+        <translation>При установке пакета будет перезаписан существующий файл игры или загрузчика.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Автоматически</translation>
+    </message>
+    <message>
+        <source>Teardown (Documents/Teardown/mods)</source>
+        <translation>Teardown (Documents/Teardown/mods)</translation>
+    </message>
+    <message>
+        <source>Teardown (game folder: mods/&lt;id&gt;)</source>
+        <translation>Teardown (папка игры: mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>RimWorld (Mods/&lt;id&gt;)</source>
+        <translation>RimWorld (Mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>Don't Starve Together (mods/&lt;id&gt;)</source>
+        <translation>Don't Starve Together (mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>BepInEx plugin (requires BepInEx)</source>
+        <translation>Плагин BepInEx (требуется BepInEx)</translation>
+    </message>
+    <message>
+        <source>BepInEx loader (official local package)</source>
+        <translation>Загрузчик BepInEx (официальный локальный пакет)</translation>
+    </message>
+    <message>
+        <source>Unreal Engine (Content/Paks/~mods)</source>
+        <translation>Unreal Engine (Content/Paks/~mods)</translation>
+    </message>
+    <message>
+        <source>Generic (mods/&lt;id&gt;)</source>
+        <translation>Универсальный вариант (mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>Game root (reviewed packages only)</source>
+        <translation>Корневая папка игры (только для проверенных пакетов)</translation>
+    </message>
+    <message>
+        <source>Invalid mod ID.</source>
+        <translation>Неверный ID мода.</translation>
+    </message>
+    <message>
+        <source>Select valid game and extracted package folders.</source>
+        <translation>Укажите корректные пути к папке игры и папке с распакованным пакетом.</translation>
+    </message>
+    <message>
+        <source>The package is empty or contains unsafe files.</source>
+        <translation>Пакет пуст или содержит небезопасные файлы.</translation>
+    </message>
+    <message>
+        <source>Download this mod manually from its provider page.</source>
+        <translation>Скачайте мод вручную с его страницы на сайте источника.</translation>
+    </message>
+    <message>
+        <source>The mod provider returned an invalid response.</source>
+        <translation>Источник модов вернул некорректный ответ.</translation>
+    </message>
+    <message>
+        <source>Access denied. Check the provider API key and permissions.</source>
+        <translation>Доступ запрещён. Проверьте ключ API источника и права доступа.</translation>
+    </message>
+    <message>
+        <source>The mod provider rate limit was reached. Try again later.</source>
+        <translation>Достигнут лимит запросов к источнику модов. Повторите попытку позже.</translation>
+    </message>
+    <message>
+        <source>Mod provider request failed (HTTP %1).</source>
+        <translation>Ошибка запроса к источнику модов (HTTP %1).</translation>
+    </message>
+    <message>
+        <source>Could not connect to the mod provider.</source>
+        <translation>Не удалось подключиться к источнику модов.</translation>
+    </message>
+    <message>
+        <source>The mod provider response is too large.</source>
+        <translation>Ответ источника модов слишком велик.</translation>
+    </message>
+    <message>
+        <source>Could not write the mod archive.</source>
+        <translation>Не удалось записать архив мода.</translation>
+    </message>
+    <message>
+        <source>The mod provider request timed out.</source>
+        <translation>Истекло время ожидания ответа от источника модов.</translation>
+    </message>
+    <message>
+        <source>Unknown mod provider.</source>
+        <translation>Неизвестный источник модов.</translation>
+    </message>
+    <message>
+        <source>No game mapping for this provider. Check the game override.</source>
+        <translation>Не удалось определить игру для этого источника. Проверьте идентификатор игры, заданный вручную.</translation>
+    </message>
+    <message>
+        <source>Enter a valid API key for this provider.</source>
+        <translation>Введите действующий ключ API для этого источника.</translation>
+    </message>
+    <message>
+        <source>Could not open the mod archive for writing.</source>
+        <translation>Не удалось открыть архив мода для записи.</translation>
+    </message>
+    <message>
+        <source>The download is not a ZIP archive.</source>
+        <translation>Скачанный файл не является ZIP-архивом.</translation>
+    </message>
+    <message>
+        <source>Could not save the mod archive.</source>
+        <translation>Не удалось сохранить архив мода.</translation>
+    </message>
+    <message>
+        <source>This game is unavailable for the supplied CurseForge key.</source>
+        <translation>С указанным ключом CurseForge эта игра недоступна.</translation>
+    </message>
+    <message>
+        <source>Reserved or duplicate destination: %1</source>
+        <translation>Путь назначения зарезервирован или указан несколько раз: %1</translation>
+    </message>
+    <message>
+        <source>Cannot replace %1.</source>
+        <translation>Не удалось заменить %1.</translation>
+    </message>
+    <message>
+        <source>The installation exceeds 8 GiB or 50,000 files.</source>
+        <translation>Превышен лимит установки: 8 ГиБ или 50 000 файлов.</translation>
+    </message>
+    <message>
+        <source>Could not read %1.</source>
+        <translation>Не удалось прочитать %1.</translation>
+    </message>
+    <message>
+        <source>Teardown requires an individual mod folder with info.txt.</source>
+        <translation>Для каждого мода Teardown нужна отдельная папка с файлом info.txt.</translation>
+    </message>
+    <message>
+        <source>Links and special files cannot be installed.</source>
+        <translation>Установка ссылок и специальных файлов не поддерживается.</translation>
+    </message>
+    <message>
+        <source>The mod has no files.</source>
+        <translation>В моде нет файлов.</translation>
+    </message>
+    <message>
+        <source>Choose a mod folder, ZIP, 7z or DLL file.</source>
+        <translation>Выберите папку мода, архив ZIP или 7z либо файл DLL.</translation>
+    </message>
+    <message>
+        <source>Files changed after review. Import again.</source>
+        <translation>После проверки файлы изменились. Повторите импорт.</translation>
+    </message>
+    <message>
+        <source>Invalid mod data or damaged mod ledger.</source>
+        <translation>Данные мода некорректны или реестр модов повреждён.</translation>
+    </message>
+    <message>
+        <source>Unsafe or conflicting mod path: %1</source>
+        <translation>Путь мода небезопасен или конфликтует с другим путём: %1</translation>
+    </message>
+    <message>
+        <source>Could not read or write %1.</source>
+        <translation>Не удалось прочитать или записать %1.</translation>
+    </message>
+    <message>
+        <source>File changed or missing: %1</source>
+        <translation>Файл изменён или отсутствует: %1</translation>
+    </message>
+    <message>
+        <source>%1 requires %2.</source>
+        <translation>Для %1 требуется %2.</translation>
+    </message>
+    <message>
+        <source>Circular mod dependency.</source>
+        <translation>Обнаружена циклическая зависимость между модами.</translation>
+    </message>
+    <message>
+        <source>Mod package contains no files.</source>
+        <translation>В пакете мода нет файлов.</translation>
+    </message>
+    <message>
+        <source>Mod rollback is incomplete. Backups have been retained.</source>
+        <translation>Не удалось полностью отменить изменения мода. Резервные копии сохранены.</translation>
+    </message>
+    <message>
+        <source>The mod ledger is missing. Cached files have been retained.</source>
+        <translation>Реестр модов не найден. Файлы в кеше сохранены.</translation>
+    </message>
+    <message>
+        <source>Subscribe to this item in Steam, wait for it to finish downloading, then refresh installed Workshop items.</source>
+        <translation>Подпишитесь на этот материал в Steam, дождитесь окончания загрузки и обновите список установленных материалов Steam Workshop.</translation>
+    </message>
+    <message>
+        <source>Workshop item %1</source>
+        <translation>Материал Steam Workshop %1</translation>
+    </message>
+    <message>
+        <source>Steam returned an invalid Workshop response.</source>
+        <translation>Steam вернул некорректный ответ на запрос к Steam Workshop.</translation>
+    </message>
+    <message>
+        <source>This Workshop item does not match the selected Steam app ID.</source>
+        <translation>Материал Steam Workshop не соответствует выбранному ID приложения Steam.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop is offline.</source>
+        <translation>Steam Workshop недоступен.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop request failed. Check your connection and, for text search, your Steam Web API key.</source>
+        <translation>Ошибка запроса к Steam Workshop. Проверьте подключение к сети, а для поиска по тексту — ещё и ключ Steam Web API.</translation>
+    </message>
+    <message>
+        <source>A valid Steam app ID is required.</source>
+        <translation>Требуется действительный ID приложения Steam.</translation>
+    </message>
+    <message>
+        <source>Enter a valid Steam Workshop item URL or published ID.</source>
+        <translation>Введите корректную ссылку на материал Steam Workshop или ID публикации.</translation>
+    </message>
+    <message>
+        <source>Provide a Steam Web API key for text search, paste an item URL or ID, or clear the search to list installed items.</source>
+        <translation>Для поиска по тексту укажите ключ Steam Web API. Можно также вставить ссылку или ID материала либо очистить поле поиска, чтобы увидеть установленные материалы.</translation>
+    </message>
+    <message>
+        <source>Could not verify the downloaded Workshop file.</source>
+        <translation>Не удалось проверить файл, скачанный из Steam Workshop.</translation>
+    </message>
+    <message>
+        <source>The Workshop item changed. Refresh the search and try again.</source>
+        <translation>Материал Steam Workshop изменился. Обновите результаты поиска и повторите попытку.</translation>
+    </message>
+    <message>
+        <source>Could not safely copy and verify this installed Workshop item.</source>
+        <translation>Не удалось безопасно скопировать и проверить установленный материал Steam Workshop.</translation>
+    </message>
+    <message>
+        <source>Invalid Workshop item or Steam app ID.</source>
+        <translation>Неверный материал Steam Workshop или ID приложения Steam.</translation>
+    </message>
+    <message>
+        <source>Select an empty folder for the Workshop item.</source>
+        <translation>Выберите пустую папку для материала Steam Workshop.</translation>
+    </message>
+    <message>
+        <source>Could not save game shortcuts.</source>
+        <translation>Не удалось сохранить ярлыки игр.</translation>
+    </message>
+    <message>
+        <source>Choose an executable inside the selected game folder.</source>
+        <translation>Выберите исполняемый файл в указанной папке игры.</translation>
+    </message>
+    <message>
+        <source>This shortcut is already in your library.</source>
+        <translation>Этот ярлык уже есть в вашей библиотеке.</translation>
+    </message>
+    <message>
+        <source>Could not open this shortcut. Check the game installation.</source>
+        <translation>Не удалось запустить игру по этому ярлыку. Проверьте, правильно ли установлена игра.</translation>
+    </message>
+    <message>
+        <source>Wait for the mod operation to finish before launching.</source>
+        <translation>Перед запуском игры дождитесь завершения операции с модами.</translation>
+    </message>
+    <message>
+        <source>Project Zomboid (Zomboid/mods)</source>
+        <translation>Project Zomboid (Zomboid/mods)</translation>
+    </message>
+    <message>
+        <source>Select a single Project Zomboid mod with mod.info.</source>
+        <translation>Выберите один мод для Project Zomboid с файлом mod.info.</translation>
+    </message>
+    <message>
+        <source>Cached version is out of date.</source>
+        <translation>Версия в кэше устарела.</translation>
+    </message>
+    <message>
+        <source>Cached copy. Update status unknown.</source>
+        <translation>Копия из кэша. Неизвестно, есть ли обновления.</translation>
+    </message>
+    <message>
+        <source>Cached and verified.</source>
+        <translation>Мод сохранён в кэше и проверен.</translation>
+    </message>
+    <message>
+        <source>Could not verify the cached Workshop item.</source>
+        <translation>Не удалось проверить сохранённый в кэше мод из Мастерской.</translation>
+    </message>
+    <message>
+        <source>Could not save the verified Workshop item to the cache.</source>
+        <translation>Не удалось сохранить в кэше проверенный мод из Мастерской.</translation>
+    </message>
+    <message>
+        <source>Wait for the mod operation to finish before clearing application data.</source>
+        <translation>Перед очисткой данных приложения дождитесь завершения операции с модами.</translation>
+    </message>
+</context>
+<context>
+    <name>TransferHistory</name>
+    <message>
+        <source>Download speed</source>
+        <translation>Скорость загрузки</translation>
+    </message>
+    <message>
+        <source>Measuring download speed…</source>
+        <translation>Измерение скорости загрузки…</translation>
+    </message>
+    <message>
+        <source>Current %1, peak %2 over the last %3 seconds.</source>
+        <translation>Текущая скорость: %1, максимальная за последние %3 с: %2.</translation>
+    </message>
+    <message>
+        <source>No data received for %1 seconds.</source>
+        <translation>Данные не поступают уже %1 с.</translation>
+    </message>
+    <message>
+        <source>%1 %2/s</source>
+        <translation>%1 %2/с</translation>
+    </message>
+    <message>
+        <source>Last 60 s</source>
+        <translation>Последние 60 с</translation>
+    </message>
+    <message>
+        <source>Peak %1</source>
+        <translation>Максимум: %1</translation>
+    </message>
+</context>
+<context>
+    <name>arachnel::core::LibraryRecovery</name>
+    <message>
+        <source>Cannot replace a linked library file: %1</source>
+        <translation>Нельзя заменить файл библиотеки, если он является ссылкой: %1</translation>
+    </message>
+    <message>
+        <source>Could not verify the preserved library file: %1</source>
+        <translation>Не удалось проверить сохранённый файл библиотеки: %1</translation>
+    </message>
+    <message>
+        <source>Cannot read %1. Check file access and retry.</source>
+        <translation>Не удалось прочитать %1. Проверьте права доступа к файлу и повторите попытку.</translation>
+    </message>
+    <message>
+        <source>The updated library contains invalid game records.</source>
+        <translation>В обновлённой библиотеке есть некорректные записи об играх.</translation>
+    </message>
+    <message>
+        <source>Cannot safely replace %1. Check the file or restart Sprout.</source>
+        <translation>Не удаётся безопасно заменить %1. Проверьте файл или перезапустите Sprout.</translation>
+    </message>
+    <message>
+        <source>The library changed or is inaccessible. Retry before continuing.</source>
+        <translation>Библиотека изменилась или недоступна. Прежде чем продолжить, повторите попытку.</translation>
+    </message>
+    <message>
+        <source>The backup changed. Review the new details before restoring.</source>
+        <translation>Резервная копия изменилась. Перед восстановлением проверьте обновлённые сведения.</translation>
+    </message>
+</context>
+<context>
+    <name>arachnel::mods::ModManager</name>
+    <message>
+        <source>Install the game before managing mods.</source>
+        <translation>Чтобы управлять модами, сначала установите игру.</translation>
+    </message>
+    <message>
+        <source>The installation changed. Reopen Mods.</source>
+        <translation>Данные об установке игры изменились. Снова откройте раздел «Моды».</translation>
+    </message>
+    <message>
+        <source>Close the game and finish any pending launch or update before changing mods.</source>
+        <translation>Перед изменением модов дождитесь завершения запуска или обновления игры и закройте её.</translation>
+    </message>
+    <message>
+        <source>No items found. Try another search or paste an item link.</source>
+        <translation>Ничего не найдено. Измените запрос или вставьте ссылку на материал.</translation>
+    </message>
+    <message>
+        <source>Installation complete.</source>
+        <translation>Установка завершена.</translation>
+    </message>
+    <message>
+        <source>Mod enabled.</source>
+        <translation>Мод включён.</translation>
+    </message>
+    <message>
+        <source>Mod disabled.</source>
+        <translation>Мод отключён.</translation>
+    </message>
+    <message>
+        <source>Mod removed.</source>
+        <translation>Мод удалён.</translation>
+    </message>
+    <message>
+        <source>Profile saved.</source>
+        <translation>Профиль сохранён.</translation>
+    </message>
+    <message>
+        <source>Profile activated.</source>
+        <translation>Профиль активирован.</translation>
+    </message>
+    <message>
+        <source>Profile deleted.</source>
+        <translation>Профиль удалён.</translation>
+    </message>
+    <message>
+        <source>Choose a local ZIP destination.</source>
+        <translation>Выберите место для сохранения ZIP-архива на компьютере.</translation>
+    </message>
+    <message>
+        <source>Modpack exported.</source>
+        <translation>Сборка модов экспортирована.</translation>
+    </message>
+    <message>
+        <source>Start the game once to create its local mod folder, then reopen Mods.</source>
+        <translation>Запустите игру один раз, чтобы она создала локальную папку для модов, затем снова откройте раздел «Моды».</translation>
     </message>
 </context>
 </TS>

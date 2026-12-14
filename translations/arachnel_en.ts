@@ -117,6 +117,10 @@
         <source>Downloads</source>
         <translation>Downloads</translation>
     </message>
+    <message>
+        <source>Browse</source>
+        <translation>Browse</translation>
+    </message>
 </context>
 <context>
     <name>BookmarksPage</name>
@@ -231,6 +235,14 @@
         <location line="+6"/>
         <source>Clear all filters</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exclude genres</source>
+        <translation>Exclude genres</translation>
+    </message>
+    <message>
+        <source>Exclude %1</source>
+        <translation>Exclude %1</translation>
     </message>
 </context>
 <context>
@@ -784,6 +796,10 @@
         <location line="+11"/>
         <source>Hidden: %1</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Excluded: %1</source>
+        <translation>Excluded: %1</translation>
     </message>
 </context>
 <context>
@@ -3260,6 +3276,34 @@
         <source>Wait for the plugin update to finish.</source>
         <translation>Wait for the plugin update to finish.</translation>
     </message>
+    <message>
+        <source>Add a drive in Settings → Storage first.</source>
+        <translation>Add a drive in Settings → Storage first.</translation>
+    </message>
+    <message>
+        <source>Already in your library: %1</source>
+        <translation>Already in your library: %1</translation>
+    </message>
+    <message>
+        <source>Could not access %1 storage location(s).</source>
+        <translation>Could not access %1 storage location(s).</translation>
+    </message>
+    <message>
+        <source>Game folder or executable unavailable: %1</source>
+        <translation>Game folder or executable unavailable: %1</translation>
+    </message>
+    <message>
+        <source>Startup scan in progress. Try again shortly.</source>
+        <translation>Startup scan in progress. Try again shortly.</translation>
+    </message>
+    <message>
+        <source>Library scan unavailable.</source>
+        <translation>Library scan unavailable.</translation>
+    </message>
+    <message>
+        <source>Could not complete the library scan.</source>
+        <translation>Could not complete the library scan.</translation>
+    </message>
 </context>
 <context>
     <name>CrashReportDialog</name>
@@ -4170,6 +4214,10 @@
         <source>Updating source…</source>
         <translation>Updating source…</translation>
     </message>
+    <message>
+        <source>Mods</source>
+        <translation>Mods</translation>
+    </message>
 </context>
 <context>
     <name>GameDetailsMediaPreview</name>
@@ -5061,6 +5109,18 @@
         <source>Source</source>
         <translation>Source</translation>
     </message>
+    <message>
+        <source>Browse games</source>
+        <translation>Browse games</translation>
+    </message>
+    <message>
+        <source>Already installed?</source>
+        <translation>Already installed?</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Browse</translation>
+    </message>
 </context>
 <context>
     <name>LibraryGameCard</name>
@@ -5159,6 +5219,18 @@
         <location line="+1"/>
         <source>Downloading %1%</source>
         <translation>Downloading %1%</translation>
+    </message>
+    <message>
+        <source>Game shortcuts (%1)</source>
+        <translation>Game shortcuts (%1)</translation>
+    </message>
+    <message>
+        <source>Open and search</source>
+        <translation>Open and search</translation>
+    </message>
+    <message>
+        <source>Add shortcuts</source>
+        <translation>Add shortcuts</translation>
     </message>
 </context>
 <context>
@@ -6839,6 +6911,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Make default</source>
         <translation>Make default</translation>
     </message>
+    <message>
+        <source>Scanning drives…</source>
+        <translation>Scanning drives…</translation>
+    </message>
+    <message>
+        <source>Find games installed by Sprout on all listed drives. For Steam or local shortcuts, open Library.</source>
+        <translation>Find games installed by Sprout on all listed drives. For Steam or local shortcuts, open Library.</translation>
+    </message>
 </context>
 <context>
     <name>SettingsUpdatesPage</name>
@@ -7619,6 +7699,1062 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>The exit code alone does not identify the cause. Check the game log and selected executable.</source>
         <translation>The exit code alone does not identify the cause. Check the game log and selected executable.</translation>
+    </message>
+</context>
+<context>
+    <name>ExternalGamesDialog</name>
+    <message>
+        <source>Choose Steam shortcuts</source>
+        <translation>Choose Steam shortcuts</translation>
+    </message>
+    <message>
+        <source>Game shortcuts (%1)</source>
+        <translation>Game shortcuts (%1)</translation>
+    </message>
+    <message>
+        <source>Scan Steam</source>
+        <translation>Scan Steam</translation>
+    </message>
+    <message>
+        <source>Choose Steam folder</source>
+        <translation>Choose Steam folder</translation>
+    </message>
+    <message>
+        <source>Add local game</source>
+        <translation>Add local game</translation>
+    </message>
+    <message>
+        <source>Search by name, folder or Steam ID</source>
+        <translation>Search by name, folder or Steam ID</translation>
+    </message>
+    <message>
+        <source>Scanning Steam libraries…</source>
+        <translation>Scanning Steam libraries…</translation>
+    </message>
+    <message>
+        <source>No matching games.</source>
+        <translation>No matching games.</translation>
+    </message>
+    <message>
+        <source>No new Steam games found. Try choosing a Steam library folder.</source>
+        <translation>No new Steam games found. Try choosing a Steam library folder.</translation>
+    </message>
+    <message>
+        <source>No shortcuts yet.</source>
+        <translation>No shortcuts yet.</translation>
+    </message>
+    <message>
+        <source>Steam %1 · %2</source>
+        <translation>Steam %1 · %2</translation>
+    </message>
+    <message>
+        <source>Local · %1</source>
+        <translation>Local · %1</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>Remove shortcut</source>
+        <translation>Remove shortcut</translation>
+    </message>
+    <message>
+        <source>Select results</source>
+        <translation>Select results</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Add selected (%1)</source>
+        <translation>Add selected (%1)</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Choose the Steam folder containing steamapps</source>
+        <translation>Choose the Steam folder containing steamapps</translation>
+    </message>
+    <message>
+        <source>Choose the local game folder</source>
+        <translation>Choose the local game folder</translation>
+    </message>
+    <message>
+        <source>Choose the game executable</source>
+        <translation>Choose the game executable</translation>
+    </message>
+    <message>
+        <source>Executables (*.exe *.EXE)</source>
+        <translation>Executables (*.exe *.EXE)</translation>
+    </message>
+    <message>
+        <source>Installed by Sprout? Scan the drives in Settings → Storage to restore marked games to your library.</source>
+        <translation>Installed by Sprout? Scan the drives in Settings → Storage to restore marked games to your library.</translation>
+    </message>
+    <message>
+        <source>Scanning drives…</source>
+        <translation>Scanning drives…</translation>
+    </message>
+    <message>
+        <source>Scan drives</source>
+        <translation>Scan drives</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts are skipped. Only the games you select will be added.</source>
+        <translation>Existing shortcuts are skipped. Only the games you select will be added.</translation>
+    </message>
+    <message>
+        <source>Installed elsewhere? Choose Steam games or a local executable to add shortcuts. Removing a shortcut leaves the game files in place.</source>
+        <translation>Installed elsewhere? Choose Steam games or a local executable to add shortcuts. Removing a shortcut leaves the game files in place.</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts skipped: %1. Only the games you select will be added.</source>
+        <translation>Existing shortcuts skipped: %1. Only the games you select will be added.</translation>
+    </message>
+</context>
+<context>
+    <name>LibraryRecoveryDialog</name>
+    <message>
+        <source>Start with an empty library?</source>
+        <translation>Start with an empty library?</translation>
+    </message>
+    <message>
+        <source>Recover your library</source>
+        <translation>Recover your library</translation>
+    </message>
+    <message>
+        <source>Sprout will create an empty library. Future changes may replace the backup. Installed games and game saves are not deleted.</source>
+        <translation>Sprout will create an empty library. Future changes may replace the backup. Installed games and game saves are not deleted.</translation>
+    </message>
+    <message>
+        <source>Sprout could not load library.json. Library changes are paused. The original file will be kept before any replacement.</source>
+        <translation>Sprout could not load library.json. Library changes are paused. The original file will be kept before any replacement.</translation>
+    </message>
+    <message>
+        <source>Backup from %1 · Games: %2</source>
+        <translation>Backup from %1 · Games: %2</translation>
+    </message>
+    <message>
+        <source>No valid library backup was found.</source>
+        <translation>No valid library backup was found.</translation>
+    </message>
+    <message>
+        <source>Restore backup</source>
+        <translation>Restore backup</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Create empty library</source>
+        <translation>Create empty library</translation>
+    </message>
+    <message>
+        <source>Start empty…</source>
+        <translation>Start empty…</translation>
+    </message>
+    <message>
+        <source>Quit without changes</source>
+        <translation>Quit without changes</translation>
+    </message>
+</context>
+<context>
+    <name>ModBrowse</name>
+    <message>
+        <source>Provider</source>
+        <translation>Provider</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>Hide options</source>
+        <translation>Hide options</translation>
+    </message>
+    <message>
+        <source>Provider options</source>
+        <translation>Provider options</translation>
+    </message>
+    <message>
+        <source>Open Workshop in browser</source>
+        <translation>Open Workshop in browser</translation>
+    </message>
+    <message>
+        <source>API key (not saved)</source>
+        <translation>API key (not saved)</translation>
+    </message>
+    <message>
+        <source>Numeric game ID (optional)</source>
+        <translation>Numeric game ID (optional)</translation>
+    </message>
+    <message>
+        <source>Game slug (optional)</source>
+        <translation>Game slug (optional)</translation>
+    </message>
+    <message>
+        <source>Installed SteamCMD executable path (optional)</source>
+        <translation>Installed SteamCMD executable path (optional)</translation>
+    </message>
+    <message>
+        <source>Steam library path (optional)</source>
+        <translation>Steam library path (optional)</translation>
+    </message>
+    <message>
+        <source>No results found.</source>
+        <translation>No results found.</translation>
+    </message>
+    <message>
+        <source>Search this provider to find mods for your game.</source>
+        <translation>Search this provider to find mods for your game.</translation>
+    </message>
+    <message>
+        <source>Requires: %1</source>
+        <translation>Requires: %1</translation>
+    </message>
+    <message>
+        <source>Open page</source>
+        <translation>Open page</translation>
+    </message>
+    <message>
+        <source>Download for review</source>
+        <translation>Download for review</translation>
+    </message>
+    <message>
+        <source>Workshop link, ID or search terms</source>
+        <translation>Workshop link, ID or search terms</translation>
+    </message>
+    <message>
+        <source>Mod name</source>
+        <translation>Mod name</translation>
+    </message>
+    <message>
+        <source>List local</source>
+        <translation>List local</translation>
+    </message>
+    <message>
+        <source>Paste a Workshop link or ID. Leave it blank to list local and cached items. Text search online requires a Steam Web API key.</source>
+        <translation>Paste a Workshop link or ID. Leave it blank to list local and cached items. Text search online requires a Steam Web API key.</translation>
+    </message>
+    <message>
+        <source>Different version available</source>
+        <translation>Different version available</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Installed</translation>
+    </message>
+    <message>
+        <source>Steam library</source>
+        <translation>Steam library</translation>
+    </message>
+    <message>
+        <source>Cached</source>
+        <translation>Cached</translation>
+    </message>
+    <message>
+        <source>Review update</source>
+        <translation>Review update</translation>
+    </message>
+    <message>
+        <source>Review installation</source>
+        <translation>Review installation</translation>
+    </message>
+</context>
+<context>
+    <name>ModImport</name>
+    <message>
+        <source>Import a local mod</source>
+        <translation>Import a local mod</translation>
+    </message>
+    <message>
+        <source>Mod name (optional)</source>
+        <translation>Mod name (optional)</translation>
+    </message>
+    <message>
+        <source>Drop a ZIP, 7z, DLL or extracted folder here to review it.</source>
+        <translation>Drop a ZIP, 7z, DLL or extracted folder here to review it.</translation>
+    </message>
+    <message>
+        <source>Choose file</source>
+        <translation>Choose file</translation>
+    </message>
+    <message>
+        <source>Choose folder</source>
+        <translation>Choose folder</translation>
+    </message>
+    <message>
+        <source>Choose a mod file</source>
+        <translation>Choose a mod file</translation>
+    </message>
+    <message>
+        <source>Mod files (*.zip *.7z *.dll *.ZIP *.7Z *.DLL)</source>
+        <translation>Mod files (*.zip *.7z *.dll *.ZIP *.7Z *.DLL)</translation>
+    </message>
+    <message>
+        <source>Choose an extracted mod folder</source>
+        <translation>Choose an extracted mod folder</translation>
+    </message>
+</context>
+<context>
+    <name>ModList</name>
+    <message>
+        <source>No mods installed. Browse for mods or import a local package.</source>
+        <translation>No mods installed. Browse for mods or import a local package.</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Update</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>New</translation>
+    </message>
+    <message>
+        <source>Enable %1</source>
+        <translation>Enable %1</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+    <message>
+        <source>Destination: %1</source>
+        <translation>Destination: %1</translation>
+    </message>
+    <message>
+        <source>Game folder</source>
+        <translation>Game folder</translation>
+    </message>
+    <message>
+        <source>Requires: %1</source>
+        <translation>Requires: %1</translation>
+    </message>
+    <message>
+        <source>Existing files to replace: %1</source>
+        <translation>Existing files to replace: %1</translation>
+    </message>
+    <message>
+        <source>Hide files (%1)</source>
+        <translation>Hide files (%1)</translation>
+    </message>
+    <message>
+        <source>Show files (%1)</source>
+        <translation>Show files (%1)</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>Show all</translation>
+    </message>
+    <message>
+        <source>%1 enabled · %2 installed</source>
+        <translation>%1 enabled · %2 installed</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Check for updates</translation>
+    </message>
+    <message>
+        <source>Update (stays disabled)</source>
+        <translation>Update (stays disabled)</translation>
+    </message>
+</context>
+<context>
+    <name>ModManagerDialog</name>
+    <message>
+        <source>Mods · %1</source>
+        <translation>Mods · %1</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Installed</translation>
+    </message>
+    <message>
+        <source>Browse</source>
+        <translation>Browse</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>Import</translation>
+    </message>
+    <message>
+        <source>Modpacks</source>
+        <translation>Modpacks</translation>
+    </message>
+    <message>
+        <source>Review installation</source>
+        <translation>Review installation</translation>
+    </message>
+    <message>
+        <source>Only install mods you trust. Mods can run executable code and replace game files.</source>
+        <translation>Only install mods you trust. Mods can run executable code and replace game files.</translation>
+    </message>
+    <message>
+        <source>Working…</source>
+        <translation>Working…</translation>
+    </message>
+    <message>
+        <source>Could not open mods for this game.</source>
+        <translation>Could not open mods for this game.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop</source>
+        <translation>Steam Workshop</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>Delete profile?</source>
+        <translation>Delete profile?</translation>
+    </message>
+    <message>
+        <source>Remove mod?</source>
+        <translation>Remove mod?</translation>
+    </message>
+    <message>
+        <source>Delete the saved profile “%1”?</source>
+        <translation>Delete the saved profile “%1”?</translation>
+    </message>
+    <message>
+        <source>Remove “%1” and its files? Other mods may depend on it.</source>
+        <translation>Remove “%1” and its files? Other mods may depend on it.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Remove</translation>
+    </message>
+</context>
+<context>
+    <name>ModPacks</name>
+    <message>
+        <source>Profiles</source>
+        <translation>Profiles</translation>
+    </message>
+    <message>
+        <source>Save the current selection of enabled mods or apply a saved selection.</source>
+        <translation>Save the current selection of enabled mods or apply a saved selection.</translation>
+    </message>
+    <message>
+        <source>Profile name</source>
+        <translation>Profile name</translation>
+    </message>
+    <message>
+        <source>Save profile</source>
+        <translation>Save profile</translation>
+    </message>
+    <message>
+        <source>Saved profiles</source>
+        <translation>Saved profiles</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>Modpack ZIP</source>
+        <translation>Modpack ZIP</translation>
+    </message>
+    <message>
+        <source>Include configuration files</source>
+        <translation>Include configuration files</translation>
+    </message>
+    <message>
+        <source>Configuration files may contain personal information. Review them before sharing.</source>
+        <translation>Configuration files may contain personal information. Review them before sharing.</translation>
+    </message>
+    <message>
+        <source>Export enabled mods</source>
+        <translation>Export enabled mods</translation>
+    </message>
+    <message>
+        <source>Import modpack</source>
+        <translation>Import modpack</translation>
+    </message>
+    <message>
+        <source>Modpacks (*.zip *.ZIP)</source>
+        <translation>Modpacks (*.zip *.ZIP)</translation>
+    </message>
+    <message>
+        <source>Modpacks (*.zip)</source>
+        <translation>Modpacks (*.zip)</translation>
+    </message>
+</context>
+<context>
+    <name>ModTarget</name>
+    <message>
+        <source>Install location</source>
+        <translation>Install location</translation>
+    </message>
+</context>
+<context>
+    <name>Mods</name>
+    <message>
+        <source>Choose an empty folder for the extracted mod.</source>
+        <translation>Choose an empty folder for the extracted mod.</translation>
+    </message>
+    <message>
+        <source>Cannot open the mod archive or it exceeds the size limit.</source>
+        <translation>Cannot open the mod archive or it exceeds the size limit.</translation>
+    </message>
+    <message>
+        <source>Cannot create a temporary mod folder.</source>
+        <translation>Cannot create a temporary mod folder.</translation>
+    </message>
+    <message>
+        <source>Install 7-Zip to import .7z mod archives.</source>
+        <translation>Install 7-Zip to import .7z mod archives.</translation>
+    </message>
+    <message>
+        <source>Cannot extract the mod archive. It may be corrupt, unsafe, unsupported or too large.</source>
+        <translation>Cannot extract the mod archive. It may be corrupt, unsafe, unsupported or too large.</translation>
+    </message>
+    <message>
+        <source>Cannot move the extracted mod into the destination folder.</source>
+        <translation>Cannot move the extracted mod into the destination folder.</translation>
+    </message>
+    <message>
+        <source>Invalid mod folder or ZIP output path.</source>
+        <translation>Invalid mod folder or ZIP output path.</translation>
+    </message>
+    <message>
+        <source>Save the ZIP file outside the mod folder.</source>
+        <translation>Save the ZIP file outside the mod folder.</translation>
+    </message>
+    <message>
+        <source>The mod folder contains unsafe, unreadable or oversized entries.</source>
+        <translation>The mod folder contains unsafe, unreadable or oversized entries.</translation>
+    </message>
+    <message>
+        <source>Cannot write the mod ZIP file.</source>
+        <translation>Cannot write the mod ZIP file.</translation>
+    </message>
+    <message>
+        <source>The modpack is incomplete or invalid.</source>
+        <translation>The modpack is incomplete or invalid.</translation>
+    </message>
+    <message>
+        <source>Could not read or update the mod profiles.</source>
+        <translation>Could not read or update the mod profiles.</translation>
+    </message>
+    <message>
+        <source>Invalid profile name.</source>
+        <translation>Invalid profile name.</translation>
+    </message>
+    <message>
+        <source>Could not copy BepInEx configuration.</source>
+        <translation>Could not copy BepInEx configuration.</translation>
+    </message>
+    <message>
+        <source>BepInEx configuration</source>
+        <translation>BepInEx configuration</translation>
+    </message>
+    <message>
+        <source>Enable at least one mod to export a modpack.</source>
+        <translation>Enable at least one mod to export a modpack.</translation>
+    </message>
+    <message>
+        <source>Could not create the modpack folder.</source>
+        <translation>Could not create the modpack folder.</translation>
+    </message>
+    <message>
+        <source>Could not copy the modpack files.</source>
+        <translation>Could not copy the modpack files.</translation>
+    </message>
+    <message>
+        <source>Could not save the modpack manifest.</source>
+        <translation>Could not save the modpack manifest.</translation>
+    </message>
+    <message>
+        <source>This modpack is for a different game.</source>
+        <translation>This modpack is for a different game.</translation>
+    </message>
+    <message>
+        <source>Modpack file verification failed.</source>
+        <translation>Modpack file verification failed.</translation>
+    </message>
+    <message>
+        <source>Package layout not recognized. Select a placement that matches the mod.</source>
+        <translation>Package layout not recognized. Select a placement that matches the mod.</translation>
+    </message>
+    <message>
+        <source>Import the official BepInEx loader from a local package.</source>
+        <translation>Import the official BepInEx loader from a local package.</translation>
+    </message>
+    <message>
+        <source>The bepinex ID is reserved for the BepInEx loader package.</source>
+        <translation>The bepinex ID is reserved for the BepInEx loader package.</translation>
+    </message>
+    <message>
+        <source>Could not identify a unique Content/Paks folder. Select another placement.</source>
+        <translation>Could not identify a unique Content/Paks folder. Select another placement.</translation>
+    </message>
+    <message>
+        <source>The mod destination is not a safe game folder.</source>
+        <translation>The mod destination is not a safe game folder.</translation>
+    </message>
+    <message>
+        <source>A mod file has an unsafe destination.</source>
+        <translation>A mod file has an unsafe destination.</translation>
+    </message>
+    <message>
+        <source>The package contains a reserved compatibility or loader file.</source>
+        <translation>The package contains a reserved compatibility or loader file.</translation>
+    </message>
+    <message>
+        <source>The package would overwrite an existing game or loader file.</source>
+        <translation>The package would overwrite an existing game or loader file.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Teardown (Documents/Teardown/mods)</source>
+        <translation>Teardown (Documents/Teardown/mods)</translation>
+    </message>
+    <message>
+        <source>Teardown (game folder: mods/&lt;id&gt;)</source>
+        <translation>Teardown (game folder: mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>RimWorld (Mods/&lt;id&gt;)</source>
+        <translation>RimWorld (Mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>Don't Starve Together (mods/&lt;id&gt;)</source>
+        <translation>Don't Starve Together (mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>BepInEx plugin (requires BepInEx)</source>
+        <translation>BepInEx plugin (requires BepInEx)</translation>
+    </message>
+    <message>
+        <source>BepInEx loader (official local package)</source>
+        <translation>BepInEx loader (official local package)</translation>
+    </message>
+    <message>
+        <source>Unreal Engine (Content/Paks/~mods)</source>
+        <translation>Unreal Engine (Content/Paks/~mods)</translation>
+    </message>
+    <message>
+        <source>Generic (mods/&lt;id&gt;)</source>
+        <translation>Generic (mods/&lt;id&gt;)</translation>
+    </message>
+    <message>
+        <source>Game root (reviewed packages only)</source>
+        <translation>Game root (reviewed packages only)</translation>
+    </message>
+    <message>
+        <source>Invalid mod ID.</source>
+        <translation>Invalid mod ID.</translation>
+    </message>
+    <message>
+        <source>Select valid game and extracted package folders.</source>
+        <translation>Select valid game and extracted package folders.</translation>
+    </message>
+    <message>
+        <source>The package is empty or contains unsafe files.</source>
+        <translation>The package is empty or contains unsafe files.</translation>
+    </message>
+    <message>
+        <source>Download this mod manually from its provider page.</source>
+        <translation>Download this mod manually from its provider page.</translation>
+    </message>
+    <message>
+        <source>The mod provider returned an invalid response.</source>
+        <translation>The mod provider returned an invalid response.</translation>
+    </message>
+    <message>
+        <source>Access denied. Check the provider API key and permissions.</source>
+        <translation>Access denied. Check the provider API key and permissions.</translation>
+    </message>
+    <message>
+        <source>The mod provider rate limit was reached. Try again later.</source>
+        <translation>The mod provider rate limit was reached. Try again later.</translation>
+    </message>
+    <message>
+        <source>Mod provider request failed (HTTP %1).</source>
+        <translation>Mod provider request failed (HTTP %1).</translation>
+    </message>
+    <message>
+        <source>Could not connect to the mod provider.</source>
+        <translation>Could not connect to the mod provider.</translation>
+    </message>
+    <message>
+        <source>The mod provider response is too large.</source>
+        <translation>The mod provider response is too large.</translation>
+    </message>
+    <message>
+        <source>Could not write the mod archive.</source>
+        <translation>Could not write the mod archive.</translation>
+    </message>
+    <message>
+        <source>The mod provider request timed out.</source>
+        <translation>The mod provider request timed out.</translation>
+    </message>
+    <message>
+        <source>Unknown mod provider.</source>
+        <translation>Unknown mod provider.</translation>
+    </message>
+    <message>
+        <source>No game mapping for this provider. Check the game override.</source>
+        <translation>No game mapping for this provider. Check the game override.</translation>
+    </message>
+    <message>
+        <source>Enter a valid API key for this provider.</source>
+        <translation>Enter a valid API key for this provider.</translation>
+    </message>
+    <message>
+        <source>Could not open the mod archive for writing.</source>
+        <translation>Could not open the mod archive for writing.</translation>
+    </message>
+    <message>
+        <source>The download is not a ZIP archive.</source>
+        <translation>The download is not a ZIP archive.</translation>
+    </message>
+    <message>
+        <source>Could not save the mod archive.</source>
+        <translation>Could not save the mod archive.</translation>
+    </message>
+    <message>
+        <source>This game is unavailable for the supplied CurseForge key.</source>
+        <translation>This game is unavailable for the supplied CurseForge key.</translation>
+    </message>
+    <message>
+        <source>Reserved or duplicate destination: %1</source>
+        <translation>Reserved or duplicate destination: %1</translation>
+    </message>
+    <message>
+        <source>Cannot replace %1.</source>
+        <translation>Cannot replace %1.</translation>
+    </message>
+    <message>
+        <source>The installation exceeds 8 GiB or 50,000 files.</source>
+        <translation>The installation exceeds 8 GiB or 50,000 files.</translation>
+    </message>
+    <message>
+        <source>Could not read %1.</source>
+        <translation>Could not read %1.</translation>
+    </message>
+    <message>
+        <source>Teardown requires an individual mod folder with info.txt.</source>
+        <translation>Teardown requires an individual mod folder with info.txt.</translation>
+    </message>
+    <message>
+        <source>Links and special files cannot be installed.</source>
+        <translation>Links and special files cannot be installed.</translation>
+    </message>
+    <message>
+        <source>The mod has no files.</source>
+        <translation>The mod has no files.</translation>
+    </message>
+    <message>
+        <source>Choose a mod folder, ZIP, 7z or DLL file.</source>
+        <translation>Choose a mod folder, ZIP, 7z or DLL file.</translation>
+    </message>
+    <message>
+        <source>Files changed after review. Import again.</source>
+        <translation>Files changed after review. Import again.</translation>
+    </message>
+    <message>
+        <source>Invalid mod data or damaged mod ledger.</source>
+        <translation>Invalid mod data or damaged mod ledger.</translation>
+    </message>
+    <message>
+        <source>Unsafe or conflicting mod path: %1</source>
+        <translation>Unsafe or conflicting mod path: %1</translation>
+    </message>
+    <message>
+        <source>Could not read or write %1.</source>
+        <translation>Could not read or write %1.</translation>
+    </message>
+    <message>
+        <source>File changed or missing: %1</source>
+        <translation>File changed or missing: %1</translation>
+    </message>
+    <message>
+        <source>%1 requires %2.</source>
+        <translation>%1 requires %2.</translation>
+    </message>
+    <message>
+        <source>Circular mod dependency.</source>
+        <translation>Circular mod dependency.</translation>
+    </message>
+    <message>
+        <source>Mod package contains no files.</source>
+        <translation>Mod package contains no files.</translation>
+    </message>
+    <message>
+        <source>Mod rollback is incomplete. Backups have been retained.</source>
+        <translation>Mod rollback is incomplete. Backups have been retained.</translation>
+    </message>
+    <message>
+        <source>The mod ledger is missing. Cached files have been retained.</source>
+        <translation>The mod ledger is missing. Cached files have been retained.</translation>
+    </message>
+    <message>
+        <source>Subscribe to this item in Steam, wait for it to finish downloading, then refresh installed Workshop items.</source>
+        <translation>Subscribe to this item in Steam, wait for it to finish downloading, then refresh installed Workshop items.</translation>
+    </message>
+    <message>
+        <source>Workshop item %1</source>
+        <translation>Workshop item %1</translation>
+    </message>
+    <message>
+        <source>Steam returned an invalid Workshop response.</source>
+        <translation>Steam returned an invalid Workshop response.</translation>
+    </message>
+    <message>
+        <source>This Workshop item does not match the selected Steam app ID.</source>
+        <translation>This Workshop item does not match the selected Steam app ID.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop is offline.</source>
+        <translation>Steam Workshop is offline.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop request failed. Check your connection and, for text search, your Steam Web API key.</source>
+        <translation>Steam Workshop request failed. Check your connection and, for text search, your Steam Web API key.</translation>
+    </message>
+    <message>
+        <source>A valid Steam app ID is required.</source>
+        <translation>A valid Steam app ID is required.</translation>
+    </message>
+    <message>
+        <source>Enter a valid Steam Workshop item URL or published ID.</source>
+        <translation>Enter a valid Steam Workshop item URL or published ID.</translation>
+    </message>
+    <message>
+        <source>Provide a Steam Web API key for text search, paste an item URL or ID, or clear the search to list installed items.</source>
+        <translation>Provide a Steam Web API key for text search, paste an item URL or ID, or clear the search to list installed items.</translation>
+    </message>
+    <message>
+        <source>Could not verify the downloaded Workshop file.</source>
+        <translation>Could not verify the downloaded Workshop file.</translation>
+    </message>
+    <message>
+        <source>The Workshop item changed. Refresh the search and try again.</source>
+        <translation>The Workshop item changed. Refresh the search and try again.</translation>
+    </message>
+    <message>
+        <source>Could not safely copy and verify this installed Workshop item.</source>
+        <translation>Could not safely copy and verify this installed Workshop item.</translation>
+    </message>
+    <message>
+        <source>Invalid Workshop item or Steam app ID.</source>
+        <translation>Invalid Workshop item or Steam app ID.</translation>
+    </message>
+    <message>
+        <source>Select an empty folder for the Workshop item.</source>
+        <translation>Select an empty folder for the Workshop item.</translation>
+    </message>
+    <message>
+        <source>Could not save game shortcuts.</source>
+        <translation>Could not save game shortcuts.</translation>
+    </message>
+    <message>
+        <source>Choose an executable inside the selected game folder.</source>
+        <translation>Choose an executable inside the selected game folder.</translation>
+    </message>
+    <message>
+        <source>This shortcut is already in your library.</source>
+        <translation>This shortcut is already in your library.</translation>
+    </message>
+    <message>
+        <source>Could not open this shortcut. Check the game installation.</source>
+        <translation>Could not open this shortcut. Check the game installation.</translation>
+    </message>
+    <message>
+        <source>Wait for the mod operation to finish before launching.</source>
+        <translation>Wait for the mod operation to finish before launching.</translation>
+    </message>
+    <message>
+        <source>Project Zomboid (Zomboid/mods)</source>
+        <translation>Project Zomboid (Zomboid/mods)</translation>
+    </message>
+    <message>
+        <source>Select a single Project Zomboid mod with mod.info.</source>
+        <translation>Select a single Project Zomboid mod with mod.info.</translation>
+    </message>
+    <message>
+        <source>Cached version is out of date.</source>
+        <translation>Cached version is out of date.</translation>
+    </message>
+    <message>
+        <source>Cached copy. Update status unknown.</source>
+        <translation>Cached copy. Update status unknown.</translation>
+    </message>
+    <message>
+        <source>Cached and verified.</source>
+        <translation>Cached and verified.</translation>
+    </message>
+    <message>
+        <source>Could not verify the cached Workshop item.</source>
+        <translation>Could not verify the cached Workshop item.</translation>
+    </message>
+    <message>
+        <source>Could not save the verified Workshop item to the cache.</source>
+        <translation>Could not save the verified Workshop item to the cache.</translation>
+    </message>
+    <message>
+        <source>Wait for the mod operation to finish before clearing application data.</source>
+        <translation>Wait for the mod operation to finish before clearing application data.</translation>
+    </message>
+</context>
+<context>
+    <name>TransferHistory</name>
+    <message>
+        <source>Download speed</source>
+        <translation>Download speed</translation>
+    </message>
+    <message>
+        <source>Measuring download speed…</source>
+        <translation>Measuring download speed…</translation>
+    </message>
+    <message>
+        <source>Current %1, peak %2 over the last %3 seconds.</source>
+        <translation>Current %1, peak %2 over the last %3 seconds.</translation>
+    </message>
+    <message>
+        <source>No data received for %1 seconds.</source>
+        <translation>No data received for %1 seconds.</translation>
+    </message>
+    <message>
+        <source>%1 %2/s</source>
+        <translation>%1 %2/s</translation>
+    </message>
+    <message>
+        <source>Last 60 s</source>
+        <translation>Last 60 s</translation>
+    </message>
+    <message>
+        <source>Peak %1</source>
+        <translation>Peak %1</translation>
+    </message>
+</context>
+<context>
+    <name>arachnel::core::LibraryRecovery</name>
+    <message>
+        <source>Cannot replace a linked library file: %1</source>
+        <translation>Cannot replace a linked library file: %1</translation>
+    </message>
+    <message>
+        <source>Could not verify the preserved library file: %1</source>
+        <translation>Could not verify the preserved library file: %1</translation>
+    </message>
+    <message>
+        <source>Cannot read %1. Check file access and retry.</source>
+        <translation>Cannot read %1. Check file access and retry.</translation>
+    </message>
+    <message>
+        <source>The updated library contains invalid game records.</source>
+        <translation>The updated library contains invalid game records.</translation>
+    </message>
+    <message>
+        <source>Cannot safely replace %1. Check the file or restart Sprout.</source>
+        <translation>Cannot safely replace %1. Check the file or restart Sprout.</translation>
+    </message>
+    <message>
+        <source>The library changed or is inaccessible. Retry before continuing.</source>
+        <translation>The library changed or is inaccessible. Retry before continuing.</translation>
+    </message>
+    <message>
+        <source>The backup changed. Review the new details before restoring.</source>
+        <translation>The backup changed. Review the new details before restoring.</translation>
+    </message>
+</context>
+<context>
+    <name>arachnel::mods::ModManager</name>
+    <message>
+        <source>Install the game before managing mods.</source>
+        <translation>Install the game before managing mods.</translation>
+    </message>
+    <message>
+        <source>The installation changed. Reopen Mods.</source>
+        <translation>The installation changed. Reopen Mods.</translation>
+    </message>
+    <message>
+        <source>Close the game and finish any pending launch or update before changing mods.</source>
+        <translation>Close the game and finish any pending launch or update before changing mods.</translation>
+    </message>
+    <message>
+        <source>No items found. Try another search or paste an item link.</source>
+        <translation>No items found. Try another search or paste an item link.</translation>
+    </message>
+    <message>
+        <source>Installation complete.</source>
+        <translation>Installation complete.</translation>
+    </message>
+    <message>
+        <source>Mod enabled.</source>
+        <translation>Mod enabled.</translation>
+    </message>
+    <message>
+        <source>Mod disabled.</source>
+        <translation>Mod disabled.</translation>
+    </message>
+    <message>
+        <source>Mod removed.</source>
+        <translation>Mod removed.</translation>
+    </message>
+    <message>
+        <source>Profile saved.</source>
+        <translation>Profile saved.</translation>
+    </message>
+    <message>
+        <source>Profile activated.</source>
+        <translation>Profile activated.</translation>
+    </message>
+    <message>
+        <source>Profile deleted.</source>
+        <translation>Profile deleted.</translation>
+    </message>
+    <message>
+        <source>Choose a local ZIP destination.</source>
+        <translation>Choose a local ZIP destination.</translation>
+    </message>
+    <message>
+        <source>Modpack exported.</source>
+        <translation>Modpack exported.</translation>
+    </message>
+    <message>
+        <source>Start the game once to create its local mod folder, then reopen Mods.</source>
+        <translation>Start the game once to create its local mod folder, then reopen Mods.</translation>
     </message>
 </context>
 </TS>

@@ -227,10 +227,20 @@ void CoreFlowTests::rescanInstallIdentity()
         known.id = expectedId;
         core.m_libraryStore.upsertGame(known);
     }
-    auto* scanner = core.m_libraryController;
-    const auto candidates = LibraryController::discoverInstallCandidates(scanner->scanInput());
-    QCOMPARE(candidates.size(), alreadyKnown ? 0 : 1);
-    QCOMPARE(scanner->commitScanCandidates(candidates), alreadyKnown ? 0 : 1);
+    auto* facade = core.libraryFacade();
+    QSignalSpy started(facade, &LibraryFacade::installedGamesScanStarted);
+    QSignalSpy finished(facade, &LibraryFacade::installedGamesScanFinished);
+    facade->scanInstalledGames();
+    facade->scanInstalledGames();
+    QCOMPARE(started.size(), 1);
+    QVERIFY(finished.isEmpty());
+    if (!alreadyKnown)
+        QVERIFY(!core.m_libraryStore.gameById(expectedId));
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(0).toInt(), alreadyKnown ? 0 : 1);
+    QCOMPARE(finished.first().at(1).toInt(), alreadyKnown ? 1 : 0);
+    QCOMPARE(finished.first().at(2).toInt(), 0);
+    QVERIFY(!finished.first().at(3).toString().isEmpty());
 
     const auto* game = core.m_libraryStore.gameById(expectedId);
     QVERIFY(game);
@@ -238,6 +248,38 @@ void CoreFlowTests::rescanInstallIdentity()
     if (!alreadyKnown) {
         QCOMPARE(game->title, entry.title);
         QCOMPARE(game->sourceId, expectedSourceId);
+    }
+
+    // The second pass sees a known path (or marker id) and a missing drive.
+    core.m_settings.storageLibraries()->setLibraries({
+        {"test-library", "Test", library.path(), true},
+        {"missing", "Missing", library.filePath("missing"), false}});
+    facade->scanInstalledGames();
+    QCOMPARE(started.size(), 2);
+    QTRY_COMPARE(finished.size(), 2);
+    QCOMPARE(finished.last().at(0).toInt(), 0);
+    QCOMPARE(finished.last().at(1).toInt(), 1);
+    QCOMPARE(finished.last().at(2).toInt(), 1);
+    QVERIFY(finished.last().at(3).toString() != finished.first().at(3).toString());
+
+    if (alreadyKnown) {
+        // An empty, readable drive must not look like a failed scan.
+        const QString empty = library.filePath("empty");
+        QVERIFY(QDir().mkpath(empty));
+        core.m_settings.storageLibraries()->setLibraries({{"empty", "Empty", empty, true}});
+        facade->scanInstalledGames();
+        QTRY_COMPARE(finished.size(), 3);
+        QCOMPARE(finished.last().at(0).toInt(), 0);
+        QCOMPARE(finished.last().at(1).toInt(), 0);
+        QCOMPARE(finished.last().at(2).toInt(), 0);
+        const auto emptyMessage = finished.last().at(3).toString();
+        QVERIFY(!emptyMessage.isEmpty());
+
+        QVERIFY(QDir().rmdir(empty));
+        facade->scanInstalledGames();
+        QTRY_COMPARE(finished.size(), 4);
+        QCOMPARE(finished.last().at(2).toInt(), 1);
+        QVERIFY(finished.last().at(3).toString() != emptyMessage);
     }
 }
 

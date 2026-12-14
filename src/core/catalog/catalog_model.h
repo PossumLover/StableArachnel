@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -19,6 +20,7 @@ class CatalogModel : public QAbstractListModel
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
+    Q_PROPERTY(QStringList excludedGenres READ excludedGenres WRITE setExcludedGenres NOTIFY excludedGenresChanged)
     /** Index rail stops for the current sort: [{label, row}, ...]. */
     Q_PROPERTY(QVariantList scrubStops READ scrubStops NOTIFY scrubStopsChanged)
     /** True while a huge visible-row swap is in progress. QML must unbind GridView/ListView. */
@@ -68,6 +70,8 @@ public:
 
     int count() const { return m_indices.size(); }
     int sortMode() const { return static_cast<int>(m_sortMode); }
+    const QStringList& excludedGenres() const { return m_excludedGenres; }
+    void setExcludedGenres(const QStringList& genres);
     bool bulkUpdating() const { return m_bulkUpdating; }
     void beginBulkUpdate();
     void endBulkUpdate();
@@ -104,6 +108,7 @@ public:
 signals:
     void countChanged();
     void sortModeChanged();
+    void excludedGenresChanged();
     void scrubStopsChanged();
     void bulkUpdatingChanged();
 
@@ -122,6 +127,7 @@ private:
     QVector<int> m_indices;
     QHash<QString, int> m_idToRow;
     SortMode m_sortMode = SortNewest;
+    QStringList m_excludedGenres;
     mutable QVariantList m_scrubStops;
     mutable bool m_scrubStopsDirty = true;
     bool m_bulkUpdating = false;

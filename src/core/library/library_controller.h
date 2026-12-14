@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <functional>
+#include <memory>
 
 namespace arachnel::core {
 
@@ -96,15 +97,23 @@ public:
         QString version;
         QString uploadDate;
     };
+    struct ScanReport {
+        int skipped = 0;
+        int inaccessible = 0;
+        int scanned = 0;
+        int unavailable = 0;
+    };
     struct ScanInput {
         QVector<StorageLibrary> libraries;
         QSet<QString> knownIds;
         QSet<QString> knownPaths;
+        std::shared_ptr<ScanReport> report;
     };
-    ScanInput scanInput() const;
+    /** Reserve discovery until the snapshot is released. A null report means busy. */
+    ScanInput scanInput();
     static QVector<ScanCandidate> discoverInstallCandidates(const ScanInput& input);
     /** Apply discover results on the UI thread (catalog hooks / store). */
-    int commitScanCandidates(const QVector<ScanCandidate>& candidates);
+    int commitScanCandidates(const QVector<ScanCandidate>& candidates, ScanReport* report = nullptr);
 
 private:
     void sync() const;
@@ -145,6 +154,7 @@ private:
     void addCatalogFeatures(QVariantMap& info, const QString& entryId) const;
     void addInstallDetails(QVariantMap& info, const QString& entryId) const;
 
+    std::weak_ptr<ScanReport> m_activeScan;
     mutable QHash<QString, FsProbe> m_fsProbe;
     mutable QHash<QString, ExeProbe> m_exeProbe;
     LibraryModel* m_library;
