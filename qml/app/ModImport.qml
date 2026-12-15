@@ -18,17 +18,15 @@ ModForm {
             manager.importLocal(url, target.key, name.text.trim())
     }
 
-    Rectangle {
+    ModCard {
         Layout.fillWidth: true
-        implicitHeight: settings.implicitHeight + 32
-        radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container_low
+        implicitHeight: settings.implicitHeight + 2 * inset
 
         ColumnLayout {
             id: settings
             anchors.centerIn: parent
-            width: parent.width - 32
-            spacing: MD.Token.spacing.medium
+            width: parent.width - 2 * parent.inset
+            spacing: MD.Token.spacing.small
 
             RowLayout {
                 spacing: MD.Token.spacing.small
@@ -47,14 +45,15 @@ ModForm {
             GridLayout {
                 Layout.fillWidth: true
                 columns: settings.width >= 640 ? 2 : 1
-                columnSpacing: MD.Token.spacing.large
+                uniformCellWidths: true
+                columnSpacing: MD.Token.spacing.medium
                 rowSpacing: MD.Token.spacing.small
                 ModTarget {
                     id: target
                     Layout.minimumWidth: 0
                     targets: root.manager.targets
                 }
-                MD.TextField {
+                AppTextField {
                     id: name
                     objectName: "modName"
                     Layout.fillWidth: true
@@ -62,18 +61,15 @@ ModForm {
                     Layout.preferredWidth: 240
                     placeholderText: qsTr("Mod name (optional)")
                     Accessible.name: placeholderText
-                    typescale: MD.Token.typescale.body_large
-                mdState.dense: true
                 }
             }
         }
     }
-    Rectangle {
+    ModCard {
         Layout.fillWidth: true
-        implicitHeight: actions.implicitHeight + (root.height < 400 ? 32 : 64)
-        radius: MD.Token.shape.corner.large
-        color: drop.containsDrag ? MD.Token.color.primary_container : MD.Token.color.surface_container
-        border.color: drop.containsDrag ? MD.Token.color.primary : MD.Token.color.outline_variant
+        implicitHeight: actions.implicitHeight + 2 * inset
+        highlighted: drop.containsDrag
+        border.color: drop.containsDrag ? MD.Token.color.primary : "transparent"
 
         DropArea {
             id: drop
@@ -90,8 +86,8 @@ ModForm {
         ColumnLayout {
             id: actions
             anchors.centerIn: parent
-            width: parent.width - 32
-            spacing: MD.Token.spacing.medium
+            width: parent.width - 2 * parent.inset
+            spacing: MD.Token.spacing.small
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: root.height < 400 ? 44 : 64
@@ -110,7 +106,7 @@ ModForm {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: drop.containsDrag ? qsTr("Release to review") : qsTr("Drop a mod here")
-                typescale: MD.Token.typescale.title_large
+                typescale: MD.Token.typescale.title_medium
                 font.weight: Font.DemiBold
                 color: drop.containsDrag ? MD.Token.color.on_primary_container : MD.Token.color.on_surface
             }

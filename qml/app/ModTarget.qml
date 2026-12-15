@@ -9,11 +9,12 @@ RowLayout {
     readonly property string key: targets[picker.currentIndex]?.key ?? "auto"
 
     Layout.fillWidth: true
-    MD.Label { id: label; text: qsTr("Install location") }
-    MD.ComboBox {
+    MD.Label { id: label; typescale: MD.Token.typescale.body_medium; text: qsTr("Install location") }
+    LauncherComboBox {
         id: picker
         objectName: "modTarget"
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         Accessible.name: label.text
         model: root.targets
         textRole: "label"

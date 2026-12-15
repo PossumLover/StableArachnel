@@ -14,21 +14,19 @@ ModForm {
         contentY = 0
     }
 
-    component Section: Rectangle {
+    component Section: ModCard {
         id: section
         required property string title
         required property string iconName
         default property alias fields: contents.data
         Layout.fillWidth: true
-        implicitHeight: contents.implicitHeight + (root.height < 420 ? 20 : 32)
-        radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container_low
+        implicitHeight: contents.implicitHeight + 2 * inset
 
         readonly property ColumnLayout layout: ColumnLayout {
             id: contents
             parent: section
             anchors.centerIn: parent
-            width: section.width - 32
+            width: section.width - 2 * section.inset
             spacing: MD.Token.spacing.small
             RowLayout {
                 spacing: MD.Token.spacing.small
@@ -68,15 +66,13 @@ ModForm {
             columns: profileCard.layout.width >= 200 + saveProfile.implicitWidth ? 2 : 1
             columnSpacing: MD.Token.spacing.medium
             rowSpacing: MD.Token.spacing.small
-            MD.TextField {
+            AppTextField {
                 id: profileName
                 objectName: "modProfileName"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 placeholderText: qsTr("Profile name")
                 Accessible.name: placeholderText
-                typescale: MD.Token.typescale.body_large
-                mdState.dense: true
             }
             MD.Button {
                 id: saveProfile
@@ -93,7 +89,7 @@ ModForm {
             columns: profileCard.layout.width >= 200 + profileActions.implicitWidth ? 2 : 1
             columnSpacing: MD.Token.spacing.medium
             rowSpacing: MD.Token.spacing.small
-            MD.ComboBox {
+            LauncherComboBox {
                 id: profiles
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0

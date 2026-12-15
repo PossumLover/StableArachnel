@@ -94,6 +94,33 @@ MD.Pane {
             compare(fake.action, ["fetch", 0, "plugins"])
         }
 
+        function test_workshopLayout() {
+            control("modTab1").clicked()
+            control("modOptions").checked = true
+            const grid = control("modOptionsGrid")
+            const cmd = control("modSteamCmd")
+            const library = control("modSteamLibrary")
+            const api = control("modApiKey")
+            const provider = control("modProvider")
+            const query = control("modQuery")
+            const original = dialog.width
+            try {
+                for (const width of [926, 720, 960]) {
+                    dialog.width = width
+                    tryCompare(grid, "columns", width === 720 ? 1 : 2)
+                    tryVerify(() => [cmd, library, api].every(field =>
+                        field.width >= 300 && field.x >= 0 && field.x + field.width <= grid.width + 1))
+                    tryVerify(() => Math.abs(cmd.width - library.width) <= 1)
+                    tryVerify(() => width === 720 ? library.y >= cmd.y + cmd.height
+                                                  : library.x >= cmd.x + cmd.width)
+                    compare(provider.background.radius, provider.background.height / 2)
+                    verify(!!findChild(query, "searchIcon"))
+                }
+            } finally {
+                dialog.width = original
+            }
+        }
+
         function test_automaticWorkshopSetup() {
             control("modTab1").clicked()
             const options = control("modOptions")

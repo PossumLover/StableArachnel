@@ -60,7 +60,7 @@ ListView {
         MD.Label {
             Layout.fillWidth: true
             text: qsTr("No mods installed")
-            typescale: MD.Token.typescale.title_large
+            typescale: MD.Token.typescale.title_medium
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -75,7 +75,7 @@ ListView {
         }
     }
 
-    delegate: Rectangle {
+    delegate: ModCard {
         id: card
         required property var modelData
         readonly property var entry: modelData
@@ -83,8 +83,6 @@ ListView {
         property int shown: list.review ? 10 : 0
         width: list.width - 16
         height: details.implicitHeight + 24
-        radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container_low
 
         ColumnLayout {
             id: details

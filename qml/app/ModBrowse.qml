@@ -19,7 +19,7 @@ ModForm {
         providers.currentIndex = 0
         clearKey()
         slug.clear()
-        query.clear()
+        query.text = ""
         steamCmd.clear()
         library.clear()
         target.selection = ""
@@ -30,7 +30,7 @@ ModForm {
 
     function showWorkshop() {
         providers.currentIndex = 0
-        query.clear()
+        query.text = ""
         settings.checked = false
         contentY = 0
         search()
@@ -65,126 +65,131 @@ ModForm {
         return /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s\\]*)?$/i.test(String(url))
     }
 
-    component Field: MD.TextField {
+    component Field: AppTextField {
         Layout.fillWidth: true
-        Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 320
         Accessible.name: placeholderText
-        mdState.dense: true
-        typescale: MD.Token.typescale.body_large
     }
 
-    RowLayout {
+    ModCard {
         Layout.fillWidth: true
-        MD.ComboBox {
-            id: providers
-            objectName: "modProvider"
-            Accessible.name: qsTr("Provider")
-            Layout.preferredWidth: 184
-            Layout.minimumWidth: 152
-            model: ["Steam Workshop", "Thunderstore", "Nexus Mods", "CurseForge"]
-            onCurrentIndexChanged: {
-                if (apiKey) {
-                    root.clearKey()
-                    if (root.manager && root.manager.clearSearch)
-                        root.manager.clearSearch()
-                }
-                if (slug)
-                    slug.clear()
-                root.searched = false
-            }
-        }
-        Item { Layout.fillWidth: true }
-        MD.Button {
-            objectName: "modWorkshopLink"
-            Accessible.name: qsTr("Open Workshop")
-            display: root.width < 590 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-            visible: root.workshop && /^[1-9]\d*$/.test(root.manager.appId)
-            text: qsTr("Open Workshop")
-            icon.name: MD.Token.icon.open_in_new
-            mdState.type: MD.Enum.BtText
-            onClicked: Qt.openUrlExternally("https://steamcommunity.com/app/" + root.manager.appId + "/workshop/")
-        }
-        MD.Button {
-            id: settings
-            objectName: "modOptions"
-            checkable: true
-            text: qsTr("Options")
-            icon.name: MD.Token.icon.tune
-            mdState.type: checked ? MD.Enum.BtFilledTonal : MD.Enum.BtText
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        Field {
-            id: query
-            objectName: "modQuery"
-            placeholderText: root.workshop ? qsTr("Paste a Workshop link or item ID") : qsTr("Mod name")
-            onAccepted: root.search()
-        }
-        MD.Button {
-            id: submit
-            objectName: "modSearch"
-            text: root.workshop && !query.text.trim() ? qsTr("List local") : qsTr("Search")
-            icon.name: root.workshop && !query.text.trim() ? MD.Token.icon.folder_open : MD.Token.icon.search
-            mdState.type: MD.Enum.BtFilled
-            enabled: (root.workshop || query.text.trim().length > 0) && slug.acceptableInput
-            onClicked: root.search()
-        }
-    }
-    Rectangle {
-        implicitHeight: options.implicitHeight + 32
-        radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container_low
-        Layout.fillWidth: true
-        visible: settings.checked
-        GridLayout {
-            id: options
-            columns: width > 720 ? 2 : 1
+        implicitHeight: controls.implicitHeight + 2 * inset
+        ColumnLayout {
+            id: controls
             anchors.centerIn: parent
-            width: parent.width - 32
-            columnSpacing: 16
-            rowSpacing: 10
-            ModTarget { id: target; targets: root.manager.targets }
-            Field {
-                id: apiKey
-                objectName: "modApiKey"
-                placeholderText: qsTr("API key (not saved)")
-                echoMode: TextInput.Password
-                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            }
-            Field {
-                id: slug
-                visible: !root.workshop
-                placeholderText: root.provider === "curseforge" ? qsTr("Numeric game ID (optional)")
-                                                              : qsTr("Game slug (optional)")
-                validator: RegularExpressionValidator {
-                    regularExpression: root.provider === "curseforge" ? /^\d*$/ : /.*/
+            width: parent.width - 2 * parent.inset
+            spacing: MD.Token.spacing.medium_small
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.small
+                LauncherComboBox {
+                    id: providers
+                    objectName: "modProvider"
+                    Accessible.name: qsTr("Provider")
+                    model: ["Steam Workshop", "Thunderstore", "Nexus Mods", "CurseForge"]
+                    onCurrentIndexChanged: {
+                        if (apiKey) {
+                            root.clearKey()
+                            if (root.manager && root.manager.clearSearch)
+                                root.manager.clearSearch()
+                        }
+                        if (slug)
+                            slug.clear()
+                        root.searched = false
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                MD.Button {
+                    objectName: "modWorkshopLink"
+                    Accessible.name: qsTr("Open Workshop")
+                    display: root.width < 590 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+                    visible: root.workshop && /^[1-9]\d*$/.test(root.manager.appId)
+                    text: qsTr("Open Workshop")
+                    icon.name: MD.Token.icon.open_in_new
+                    mdState.type: MD.Enum.BtText
+                    onClicked: Qt.openUrlExternally("https://steamcommunity.com/app/" + root.manager.appId + "/workshop/")
+                }
+                MD.Button {
+                    id: settings
+                    objectName: "modOptions"
+                    checkable: true
+                    text: qsTr("Options")
+                    icon.name: MD.Token.icon.tune
+                    mdState.type: checked ? MD.Enum.BtFilledTonal : MD.Enum.BtText
                 }
             }
-            Field {
-                id: steamCmd
-                visible: root.workshop
-                placeholderText: qsTr("SteamCMD path (automatic by default)")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.small
+                LauncherSearchField {
+                    id: query
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    objectName: "modQuery"
+                    placeholderText: root.workshop ? qsTr("Paste a Workshop link or item ID") : qsTr("Mod name")
+                    onAccepted: root.search()
+                }
+                MD.Button {
+                    id: submit
+                    objectName: "modSearch"
+                    text: root.workshop && !query.text.trim() ? qsTr("List local") : qsTr("Search")
+                    icon.name: root.workshop && !query.text.trim() ? MD.Token.icon.folder_open : MD.Token.icon.search
+                    mdState.type: MD.Enum.BtFilled
+                    enabled: (root.workshop || query.text.trim().length > 0) && slug.acceptableInput
+                    onClicked: root.search()
+                }
             }
-            Field {
-                id: library
-                visible: root.workshop
-                placeholderText: qsTr("Steam library path (optional)")
+            GridLayout {
+                id: options
+                objectName: "modOptionsGrid"
+                visible: settings.checked
+                Layout.fillWidth: true
+                columns: controls.width >= 720 ? 2 : 1
+                uniformCellWidths: true
+                columnSpacing: MD.Token.spacing.medium
+                rowSpacing: MD.Token.spacing.medium_small
+                ModTarget { id: target; targets: root.manager.targets }
+                Field {
+                    id: apiKey
+                    objectName: "modApiKey"
+                    placeholderText: qsTr("API key (not saved)")
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                }
+                Field {
+                    id: slug
+                    visible: !root.workshop
+                    placeholderText: root.provider === "curseforge" ? qsTr("Numeric game ID (optional)")
+                                                                  : qsTr("Game slug (optional)")
+                    validator: RegularExpressionValidator {
+                        regularExpression: root.provider === "curseforge" ? /^\d*$/ : /.*/
+                    }
+                }
+                Field {
+                    id: steamCmd
+                    objectName: "modSteamCmd"
+                    visible: root.workshop
+                    placeholderText: qsTr("SteamCMD path (automatic by default)")
+                }
+                Field {
+                    id: library
+                    objectName: "modSteamLibrary"
+                    visible: root.workshop
+                    placeholderText: qsTr("Steam library path (optional)")
+                }
             }
         }
     }
-    Rectangle {
+    ModCard {
         Layout.fillWidth: true
         visible: !root.manager.busy && (!root.searched || !results.count)
-        implicitHeight: guide.implicitHeight + 48
-        radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container
+        implicitHeight: guide.implicitHeight + 2 * inset
         ColumnLayout {
             id: guide
             anchors.centerIn: parent
             width: Math.min(parent.width - 48, 520)
-            spacing: 10
+            spacing: MD.Token.spacing.small
             MD.Icon {
                 Layout.alignment: Qt.AlignHCenter
                 name: root.workshop ? MD.Token.icon.link : MD.Token.icon.search
@@ -195,14 +200,15 @@ ModForm {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                typescale: MD.Token.typescale.title_large
+                typescale: MD.Token.typescale.title_medium
+                font.weight: Font.DemiBold
                 text: root.searched && (root.lastQuery || !root.workshop) ? qsTr("No results found") : root.workshop ? qsTr("Add a Workshop mod") : qsTr("Find a mod")
             }
             MD.Label {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                typescale: MD.Token.typescale.body_large
+                typescale: MD.Token.typescale.body_medium
                 color: MD.Token.color.on_surface_variant
                 text: root.workshop ? qsTr("Open Workshop, copy an item link and paste it above. Sprout sets up SteamCMD when needed.")
                       : root.provider === "thunderstore" ? qsTr("Search by mod name. You can change the game in Options.")
@@ -239,7 +245,7 @@ ModForm {
     Repeater {
         id: results
         model: root.searched ? root.manager.results : []
-        delegate: Rectangle {
+        delegate: ModCard {
             id: result
             required property var modelData
             required property int index
@@ -248,8 +254,6 @@ ModForm {
             readonly property bool showImage: !!modelData.thumbnail && thumbnail.status !== Image.Error
             Layout.fillWidth: true
             implicitHeight: Math.max(info.implicitHeight, showImage ? 104 : 0) + 24
-            color: MD.Token.color.surface_container_low
-            radius: MD.Token.shape.corner.large
             Image {
                 id: thumbnail
                 visible: result.showImage
@@ -271,12 +275,14 @@ ModForm {
                 MD.Label {
                     Layout.fillWidth: true
                     typescale: MD.Token.typescale.title_medium
+                    font.weight: Font.DemiBold
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     text: [result.modelData.name, root.workshop ? "" : result.modelData.version].filter(Boolean).join(" · ")
                 }
                 MD.Label {
                     Layout.fillWidth: true
+                    typescale: MD.Token.typescale.body_small
                     visible: text.length > 0
                     color: MD.Token.color.primary
                     wrapMode: Text.Wrap
@@ -289,6 +295,7 @@ ModForm {
                 }
                 MD.Label {
                     Layout.fillWidth: true
+                    typescale: MD.Token.typescale.body_medium
                     visible: !!text
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
