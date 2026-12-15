@@ -5051,6 +5051,14 @@
         <source>Launch a game from your library - it will appear here.</source>
         <translation>Launch a game from your library - it will appear here.</translation>
     </message>
+    <message>
+        <source>Shortcuts (%1)</source>
+        <translation>Shortcuts (%1)</translation>
+    </message>
+    <message>
+        <source>Add shortcuts</source>
+        <translation>Add shortcuts</translation>
+    </message>
 </context>
 <context>
     <name>LibraryEmptyState</name>
@@ -7815,6 +7823,78 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Existing shortcuts skipped: %1. Only the games you select will be added.</source>
         <translation>Existing shortcuts skipped: %1. Only the games you select will be added.</translation>
     </message>
+    <message>
+        <source>Choose Steam games</source>
+        <translation>Choose Steam games</translation>
+    </message>
+    <message>
+        <source>Add installed games</source>
+        <translation>Add installed games</translation>
+    </message>
+    <message>
+        <source>Steam shortcuts</source>
+        <translation>Steam shortcuts</translation>
+    </message>
+    <message>
+        <source>Find installed Steam games, then choose which shortcuts to add.</source>
+        <translation>Find installed Steam games, then choose which shortcuts to add.</translation>
+    </message>
+    <message>
+        <source>Local shortcut</source>
+        <translation>Local shortcut</translation>
+    </message>
+    <message>
+        <source>Choose a game folder, then select its executable.</source>
+        <translation>Choose a game folder, then select its executable.</translation>
+    </message>
+    <message>
+        <source>Restore Sprout games</source>
+        <translation>Restore Sprout games</translation>
+    </message>
+    <message>
+        <source>Find Sprout installations on the drives selected in Storage settings.</source>
+        <translation>Find Sprout installations on the drives selected in Storage settings.</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts skipped: %1</source>
+        <translation>Existing shortcuts skipped: %1</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>%1 selected</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Select all</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>Remove shortcut for %1</source>
+        <translation>Remove shortcut for %1</translation>
+    </message>
+    <message>
+        <source>No matching games</source>
+        <translation>No matching games</translation>
+    </message>
+    <message>
+        <source>No new Steam games found</source>
+        <translation>No new Steam games found</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Clear search</translation>
+    </message>
+    <message>
+        <source>Removing a shortcut keeps the game files on your device.</source>
+        <translation>Removing a shortcut keeps the game files on your device.</translation>
+    </message>
+    <message>
+        <source>Add games</source>
+        <translation>Add games</translation>
+    </message>
 </context>
 <context>
     <name>LibraryRecoveryDialog</name>
@@ -7969,6 +8049,58 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Review installation</source>
         <translation>Review installation</translation>
     </message>
+    <message>
+        <source>Open Workshop</source>
+        <translation>Open Workshop</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Options</translation>
+    </message>
+    <message>
+        <source>Paste a Workshop link or item ID</source>
+        <translation>Paste a Workshop link or item ID</translation>
+    </message>
+    <message>
+        <source>SteamCMD path (automatic by default)</source>
+        <translation>SteamCMD path (automatic by default)</translation>
+    </message>
+    <message>
+        <source>No results found</source>
+        <translation>No results found</translation>
+    </message>
+    <message>
+        <source>Add a Workshop mod</source>
+        <translation>Add a Workshop mod</translation>
+    </message>
+    <message>
+        <source>Find a mod</source>
+        <translation>Find a mod</translation>
+    </message>
+    <message>
+        <source>Open Workshop, copy an item link and paste it above. Sprout sets up SteamCMD when needed.</source>
+        <translation>Open Workshop, copy an item link and paste it above. Sprout sets up SteamCMD when needed.</translation>
+    </message>
+    <message>
+        <source>Search by mod name. You can change the game in Options.</source>
+        <translation>Search by mod name. You can change the game in Options.</translation>
+    </message>
+    <message>
+        <source>Enter your API key in Options, then search by mod name.</source>
+        <translation>Enter your API key in Options, then search by mod name.</translation>
+    </message>
+    <message>
+        <source>List local finds Steam subscriptions and cached mods. Only online text search needs an API key.</source>
+        <translation>List local finds Steam subscriptions and cached mods. Only online text search needs an API key.</translation>
+    </message>
+    <message>
+        <source>Local mods (%1)</source>
+        <translation>Local mods (%1)</translation>
+    </message>
+    <message>
+        <source>Results (%1)</source>
+        <translation>Results (%1)</translation>
+    </message>
 </context>
 <context>
     <name>ModImport</name>
@@ -8003,6 +8135,18 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Choose an extracted mod folder</source>
         <translation>Choose an extracted mod folder</translation>
+    </message>
+    <message>
+        <source>Release to review</source>
+        <translation>Release to review</translation>
+    </message>
+    <message>
+        <source>Drop a mod here</source>
+        <translation>Drop a mod here</translation>
+    </message>
+    <message>
+        <source>Choose a ZIP, 7z, DLL or extracted folder to review before installing.</source>
+        <translation>Choose a ZIP, 7z, DLL or extracted folder to review before installing.</translation>
     </message>
 </context>
 <context>
@@ -8066,6 +8210,22 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Update (stays disabled)</source>
         <translation>Update (stays disabled)</translation>
+    </message>
+    <message>
+        <source>No mods installed</source>
+        <translation>No mods installed</translation>
+    </message>
+    <message>
+        <source>Find mods in Browse or use Import to add a file or folder from your computer.</source>
+        <translation>Find mods in Browse or use Import to add a file or folder from your computer.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop</source>
+        <translation>Steam Workshop</translation>
+    </message>
+    <message>
+        <source>Local</source>
+        <translation>Local</translation>
     </message>
 </context>
 <context>
@@ -8212,6 +8372,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Modpacks (*.zip)</source>
         <translation>Modpacks (*.zip)</translation>
+    </message>
+    <message>
+        <source>No saved profiles yet. Name your selection of enabled mods to use it again later.</source>
+        <translation>No saved profiles yet. Name your selection of enabled mods to use it again later.</translation>
+    </message>
+    <message>
+        <source>Enable at least one mod to export a modpack, or import an existing ZIP.</source>
+        <translation>Enable at least one mod to export a modpack, or import an existing ZIP.</translation>
     </message>
 </context>
 <context>
@@ -8634,6 +8802,30 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Wait for the mod operation to finish before clearing application data.</source>
         <translation>Wait for the mod operation to finish before clearing application data.</translation>
+    </message>
+    <message>
+        <source>Downloading with SteamCMD. First-time setup and updates may take a few minutes.</source>
+        <translation>Downloading with SteamCMD. First-time setup and updates may take a few minutes.</translation>
+    </message>
+    <message>
+        <source>SteamCMD could not start or timed out. Check your connection and try again.</source>
+        <translation>SteamCMD could not start or timed out. Check your connection and try again.</translation>
+    </message>
+    <message>
+        <source>SteamCMD could not download this item anonymously. Open its page, subscribe in Steam, then choose List local.</source>
+        <translation>SteamCMD could not download this item anonymously. Open its page, subscribe in Steam, then choose List local.</translation>
+    </message>
+    <message>
+        <source>Invalid SteamCMD path. Clear it to use automatic setup.</source>
+        <translation>Invalid SteamCMD path. Clear it to use automatic setup.</translation>
+    </message>
+    <message>
+        <source>Could not set up SteamCMD. Retry or choose your own SteamCMD path in options.</source>
+        <translation>Could not set up SteamCMD. Retry or choose your own SteamCMD path in options.</translation>
+    </message>
+    <message>
+        <source>SteamCMD is busy. Try again shortly.</source>
+        <translation>SteamCMD is busy. Try again shortly.</translation>
     </message>
 </context>
 <context>

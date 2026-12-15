@@ -194,7 +194,7 @@ void ModManager::search(const QString& provider, const QString& query, const QVa
         QString error;
         auto items = provider == "workshop" ? searchWorkshop(ctx, query.trimmed(), options, &error)
                                             : searchMods(ctx, provider, query.trimmed(), options, &error);
-        if (items.isEmpty() && error.isEmpty())
+        if (items.isEmpty() && error.isEmpty() && provider != "workshop")
             error = tr("No items found. Try another search or paste an item link.");
         return ModTask{{error.isEmpty(), error}, items, {}};
     });
@@ -210,6 +210,11 @@ void ModManager::fetch(int index, const QString& targetKey)
     run(Job::Preview, [ctx = m_ctx, item, options = m_options, targetKey] {
         return stageDownload(ctx, item, options, targetKey);
     });
+    if (m_busy && item.value("source") == "workshop" && !item.value("installed").toBool()
+        && !item.value("cached").toBool() && item.value("fileUrl").toUrl().isEmpty()) {
+        m_message = QCoreApplication::translate("Mods", "Downloading with SteamCMD. First-time setup and updates may take a few minutes.");
+        emit changed();
+    }
 }
 
 void ModManager::importLocal(const QUrl& file, const QString& targetKey, const QString& name)

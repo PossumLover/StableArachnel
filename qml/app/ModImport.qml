@@ -18,25 +18,62 @@ ModForm {
             manager.importLocal(url, target.key, name.text.trim())
     }
 
-    MD.Label {
-        text: qsTr("Import a local mod")
-        typescale: MD.Token.typescale.title_medium
-    }
-    ModTarget { id: target; targets: root.manager.targets }
-    MD.TextField {
-        id: name
-        objectName: "modName"
+    Rectangle {
         Layout.fillWidth: true
-        placeholderText: qsTr("Mod name (optional)")
-        Accessible.name: placeholderText
-        mdState.dense: true
+        implicitHeight: settings.implicitHeight + 32
+        radius: MD.Token.shape.corner.large
+        color: MD.Token.color.surface_container_low
+
+        ColumnLayout {
+            id: settings
+            anchors.centerIn: parent
+            width: parent.width - 32
+            spacing: MD.Token.spacing.medium
+
+            RowLayout {
+                spacing: MD.Token.spacing.small
+                MD.Icon {
+                    name: MD.Token.icon.tune
+                    color: MD.Token.color.primary
+                }
+                MD.Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Import a local mod")
+                    typescale: MD.Token.typescale.title_medium
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.Wrap
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: settings.width >= 640 ? 2 : 1
+                columnSpacing: MD.Token.spacing.large
+                rowSpacing: MD.Token.spacing.small
+                ModTarget {
+                    id: target
+                    Layout.minimumWidth: 0
+                    targets: root.manager.targets
+                }
+                MD.TextField {
+                    id: name
+                    objectName: "modName"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 240
+                    placeholderText: qsTr("Mod name (optional)")
+                    Accessible.name: placeholderText
+                    typescale: MD.Token.typescale.body_large
+                mdState.dense: true
+                }
+            }
+        }
     }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: actions.implicitHeight + 48
+        implicitHeight: actions.implicitHeight + (root.height < 400 ? 32 : 64)
         radius: MD.Token.shape.corner.large
         color: drop.containsDrag ? MD.Token.color.primary_container : MD.Token.color.surface_container
-        border.color: MD.Token.color.outline
+        border.color: drop.containsDrag ? MD.Token.color.primary : MD.Token.color.outline_variant
 
         DropArea {
             id: drop
@@ -55,19 +92,52 @@ ModForm {
             anchors.centerIn: parent
             width: parent.width - 32
             spacing: MD.Token.spacing.medium
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: root.height < 400 ? 44 : 64
+                implicitHeight: implicitWidth
+                radius: width / 2
+                color: MD.Token.color.primary_container
+                MD.Icon {
+                    anchors.centerIn: parent
+                    name: MD.Token.icon.upload_file
+                    size: parent.width / 2
+                    color: MD.Token.color.on_primary_container
+                }
+            }
             MD.Label {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: qsTr("Drop a ZIP, 7z, DLL or extracted folder here to review it.")
+                text: drop.containsDrag ? qsTr("Release to review") : qsTr("Drop a mod here")
+                typescale: MD.Token.typescale.title_large
+                font.weight: Font.DemiBold
+                color: drop.containsDrag ? MD.Token.color.on_primary_container : MD.Token.color.on_surface
             }
-            RowLayout {
+            MD.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("Choose a ZIP, 7z, DLL or extracted folder to review before installing.")
+                typescale: MD.Token.typescale.body_medium
+                color: drop.containsDrag ? MD.Token.color.on_primary_container : MD.Token.color.on_surface_variant
+            }
+            GridLayout {
                 Layout.alignment: Qt.AlignHCenter
+                columns: actions.width >= chooseFile.implicitWidth + chooseFolder.implicitWidth + columnSpacing ? 2 : 1
+                columnSpacing: MD.Token.spacing.small
+                rowSpacing: MD.Token.spacing.small
                 MD.Button {
+                    id: chooseFile
+                    Layout.fillWidth: true
+                    icon.name: MD.Token.icon.description
                     text: qsTr("Choose file")
                     onClicked: file.open()
                 }
                 MD.Button {
+                    id: chooseFolder
+                    Layout.fillWidth: true
+                    icon.name: MD.Token.icon.folder_open
                     text: qsTr("Choose folder")
                     mdState.type: MD.Enum.BtFilledTonal
                     onClicked: folder.open()

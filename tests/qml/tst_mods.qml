@@ -94,6 +94,17 @@ MD.Pane {
             compare(fake.action, ["fetch", 0, "plugins"])
         }
 
+        function test_automaticWorkshopSetup() {
+            control("modTab1").clicked()
+            const options = control("modOptions")
+            verify(!options.checked)
+            options.checked = true
+            control("modQuery").text = "2713320687"
+            control("modSearch").clicked()
+            compare(fake.action, ["search", "workshop", "2713320687", false])
+            verify(!options.checked)
+        }
+
         function test_keyLifetime() {
             control("modTab1").clicked()
             const provider = control("modProvider")

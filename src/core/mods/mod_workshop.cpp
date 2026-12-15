@@ -14,6 +14,8 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QLockFile>
+#include <QStandardPaths>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -80,6 +82,15 @@ QVariantMap makeItem(const QString& app, const QString& id, const QString& versi
             {"summary", QString()}, {"downloadable", true}, {"cached", false},
             {"cacheStatus", "missing"},
             {"url", "https://steamcommunity.com/sharedfiles/filedetails/?id=" + id}};
+}
+
+bool automaticSteamCmd()
+{
+#if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86))
+    return true;
+#else
+    return false;
+#endif
 }
 
 QString steamCmd(const QVariantMap& options)
@@ -337,7 +348,7 @@ QVariantList lookup(const QString& app, const QString& id, const QString& text,
     if (!transfer(request, post, buffer, 8 * 1024 * 1024, 20000, &offline)) {
         return fail(error, QCoreApplication::translate("Mods", "Steam Workshop request failed. Check your connection and, for text search, your Steam Web API key.") + " " + unavailable());
     }
-    return workshop_detail::parseDetails(buffer.data(), app, id, !steamCmd(options).isEmpty(), error);
+    return workshop_detail::parseDetails(buffer.data(), app, id, automaticSteamCmd() || !steamCmd(options).isEmpty(), error);
 }
 
 QVariantList localResults(const ModContext& context, const QVariantMap& options,
@@ -739,6 +750,54 @@ void matchAvailable(const ModContext& context, const QVariantMap& options, QVari
     }
 }
 
+// Valve's bootstrapper updates itself. Pin only the original installer archive,
+// and publish a complete installation atomically under the per-user tools folder.
+#ifdef Q_OS_WIN
+constexpr auto cmdBinary = "steamcmd.exe";
+constexpr auto cmdArchive = "steamcmd.zip";
+constexpr auto cmdHash = "7669b170dee42db8ee2273775ed7dfb2d173bdba1b849f70d2c7b379290bce13";
+#else
+constexpr auto cmdBinary = "steamcmd.sh";
+constexpr auto cmdArchive = "steamcmd_linux.tar.gz";
+constexpr auto cmdHash = "cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c";
+#endif
+
+bool unpackCmd(const QString& archive, const QString& target)
+{
+#ifdef Q_OS_WIN
+    return extractModArchive(archive, target).ok;
+#else
+    const auto tar = QStandardPaths::findExecutable("tar", {"/usr/bin", "/bin"});
+    QProcess unpack;
+    if (tar.isEmpty())
+        return false;
+    unpack.start(tar, {"-xzf", archive, "-C", target});
+    return unpack.waitForFinished(30000) && unpack.exitStatus() == QProcess::NormalExit
+        && unpack.exitCode() == 0;
+#endif
+}
+
+bool installCmd(const QDir& tools)
+{
+    QTemporaryDir tmp(tools.filePath(".setup-XXXXXX"));
+    if (!tmp.isValid())
+        return false;
+    const QString archive = tmp.filePath(cmdArchive);
+    QFile file(archive);
+    const QUrl url(QStringLiteral("https://steamcdn-a.akamaihd.net/client/installer/") + cmdArchive);
+    if (!file.open(QIODevice::ReadWrite | QIODevice::NewOnly)
+        || !transfer(QNetworkRequest(url), {}, file, 16 * 1024 * 1024, 120000)
+        || !file.seek(0) || QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256).toHex() != cmdHash)
+        return false;
+    file.close();
+    const auto target = tmp.filePath("steamcmd");
+    if (!QDir().mkpath(target) || !unpackCmd(archive, target))
+        return false;
+    const QFileInfo exe(QDir(target), cmdBinary);
+    return plain(exe) && exe.isFile() && exe.isExecutable()
+        && QDir().rename(target, tools.filePath("steamcmd"));
+}
+
 ModResult runSteamCmd(const QString& executable, const QString& app, const QString& id,
                       const QDir& destination)
 {
@@ -753,16 +812,60 @@ ModResult runSteamCmd(const QString& executable, const QString& app, const QStri
     process.start(executable, {"+@ShutdownOnFailedCommand", "1", "+@NoPromptForPassword", "1",
         "+force_install_dir", QDir::toNativeSeparators(staging.path()), "+login", "anonymous",
         "+workshop_download_item", app, id, "validate", "+quit"});
-    if (!process.waitForStarted(10000) || !process.waitForFinished(300000)) {
+    if (!process.waitForStarted(10000) || !process.waitForFinished(600000)) {
         process.kill();
         process.waitForFinished(5000);
-        return {false, unavailable()};
+        return {false, QCoreApplication::translate("Mods", "SteamCMD could not start or timed out. Check your connection and try again.")};
     }
     const auto content = contentRoot(staging.path(), app);
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0
         || content.isEmpty() || !copyFolder(QFileInfo(QDir(content), id), destination))
-        return {false, unavailable()};
+        return {false, QCoreApplication::translate("Mods", "SteamCMD could not download this item anonymously. Open its page, subscribe in Steam, then choose List local.")};
     return {true, {}};
+}
+
+ModResult downloadWithCmd(const QVariantMap& options, const QString& app, const QString& id,
+                          const QDir& destination)
+{
+    if (!options.value("steamCmd").toString().trimmed().isEmpty()) {
+        const auto custom = steamCmd(options);
+        if (custom.isEmpty())
+            return {false, QCoreApplication::translate("Mods", "Invalid SteamCMD path. Clear it to use automatic setup.")};
+        return runSteamCmd(custom, app, id, destination);
+    }
+    if (!automaticSteamCmd())
+        return {false, unavailable()};
+    const QDir tools(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/tools");
+    const auto folder = tools.filePath("steamcmd");
+    const auto setupError = QCoreApplication::translate("Mods", "Could not set up SteamCMD. Retry or choose your own SteamCMD path in options.");
+    if (!safeDirectory(folder) || !QDir().mkpath(tools.path()))
+        return {false, setupError};
+    QLockFile lock(tools.filePath("steamcmd.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock())
+        return {false, QCoreApplication::translate("Mods", "SteamCMD is busy. Try again shortly.")};
+    const bool bootstrap = !QFileInfo::exists(folder);
+    if (bootstrap && !installCmd(tools))
+        return {false, setupError};
+    const QFileInfo exe(QDir(folder), cmdBinary);
+    if (!plain(exe) || !exe.isFile() || !exe.isExecutable())
+        return {false, setupError};
+    // The Windows bootstrapper relaunches itself during updates. Its exit code
+    // does not reliably reflect the result of commands passed to the new child.
+    if (bootstrap) {
+        QProcess init;
+        init.setWorkingDirectory(folder);
+        init.setStandardInputFile(QProcess::nullDevice());
+        init.setStandardOutputFile(QProcess::nullDevice());
+        init.setStandardErrorFile(QProcess::nullDevice());
+        init.start(exe.absoluteFilePath(), {"+quit"});
+        if (!init.waitForStarted(10000) || !init.waitForFinished(600000)) {
+            init.kill();
+            init.waitForFinished(5000);
+            return {false, setupError};
+        }
+    }
+    return runSteamCmd(exe.absoluteFilePath(), app, id, destination);
 }
 
 ModResult fetchPublicFile(const QVariantMap& item, const QDir& destination)
@@ -861,10 +964,10 @@ ModResult fetchRemote(const QVariantMap& fresh, const QVariantMap& options, cons
         return {false, unavailable()};
     if (!fresh.value("fileUrl").toUrl().isEmpty()) {
         const auto result = fetchPublicFile(fresh, destination);
-        if (result.ok || !destination.isEmpty(entries) || steamCmd(options).isEmpty())
+        if (result.ok || !destination.isEmpty(entries) || (!automaticSteamCmd() && steamCmd(options).isEmpty()))
             return result;
     }
-    return runSteamCmd(steamCmd(options), fresh.value("appId").toString(),
+    return downloadWithCmd(options, fresh.value("appId").toString(),
                        fresh.value("sourceId").toString(), destination);
 }
 

@@ -5246,6 +5246,14 @@
         <source>Launch a game from your library - it will appear here.</source>
         <translation>Запустите игру из библиотеки, и она появится здесь.</translation>
     </message>
+    <message>
+        <source>Shortcuts (%1)</source>
+        <translation>Ярлыки (%1)</translation>
+    </message>
+    <message>
+        <source>Add shortcuts</source>
+        <translation>Добавить ярлыки</translation>
+    </message>
 </context>
 <context>
     <name>LibraryEmptyState</name>
@@ -8015,6 +8023,78 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Existing shortcuts skipped: %1. Only the games you select will be added.</source>
         <translation>Пропущено существующих ярлыков: %1. Будут добавлены только выбранные игры.</translation>
     </message>
+    <message>
+        <source>Choose Steam games</source>
+        <translation>Выберите игры Steam</translation>
+    </message>
+    <message>
+        <source>Add installed games</source>
+        <translation>Добавить установленные игры</translation>
+    </message>
+    <message>
+        <source>Steam shortcuts</source>
+        <translation>Ярлыки Steam</translation>
+    </message>
+    <message>
+        <source>Find installed Steam games, then choose which shortcuts to add.</source>
+        <translation>Найдите установленные игры Steam и выберите ярлыки для добавления.</translation>
+    </message>
+    <message>
+        <source>Local shortcut</source>
+        <translation>Локальный ярлык</translation>
+    </message>
+    <message>
+        <source>Choose a game folder, then select its executable.</source>
+        <translation>Выберите папку игры, затем её исполняемый файл.</translation>
+    </message>
+    <message>
+        <source>Restore Sprout games</source>
+        <translation>Восстановить игры Sprout</translation>
+    </message>
+    <message>
+        <source>Find Sprout installations on the drives selected in Storage settings.</source>
+        <translation>Найти игры Sprout на дисках, выбранных в настройках хранилища.</translation>
+    </message>
+    <message>
+        <source>Existing shortcuts skipped: %1</source>
+        <translation>Пропущено существующих ярлыков: %1</translation>
+    </message>
+    <message>
+        <source>%1 selected</source>
+        <translation>Выбрано: %1</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Выбрать все</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Снять выделение</translation>
+    </message>
+    <message>
+        <source>Remove shortcut for %1</source>
+        <translation>Удалить ярлык %1</translation>
+    </message>
+    <message>
+        <source>No matching games</source>
+        <translation>Нет подходящих игр</translation>
+    </message>
+    <message>
+        <source>No new Steam games found</source>
+        <translation>Новых игр Steam не найдено</translation>
+    </message>
+    <message>
+        <source>Clear search</source>
+        <translation>Очистить поиск</translation>
+    </message>
+    <message>
+        <source>Removing a shortcut keeps the game files on your device.</source>
+        <translation>После удаления ярлыка файлы игры останутся на устройстве.</translation>
+    </message>
+    <message>
+        <source>Add games</source>
+        <translation>Добавить игры</translation>
+    </message>
 </context>
 <context>
     <name>LibraryRecoveryDialog</name>
@@ -8169,6 +8249,58 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <source>Review installation</source>
         <translation>Подробности установки</translation>
     </message>
+    <message>
+        <source>Open Workshop</source>
+        <translation>Открыть мастерскую</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Параметры</translation>
+    </message>
+    <message>
+        <source>Paste a Workshop link or item ID</source>
+        <translation>Вставьте ссылку или ID из мастерской</translation>
+    </message>
+    <message>
+        <source>SteamCMD path (automatic by default)</source>
+        <translation>Путь к SteamCMD (по умолчанию автоматически)</translation>
+    </message>
+    <message>
+        <source>No results found</source>
+        <translation>Ничего не найдено</translation>
+    </message>
+    <message>
+        <source>Add a Workshop mod</source>
+        <translation>Добавить мод из мастерской</translation>
+    </message>
+    <message>
+        <source>Find a mod</source>
+        <translation>Найти мод</translation>
+    </message>
+    <message>
+        <source>Open Workshop, copy an item link and paste it above. Sprout sets up SteamCMD when needed.</source>
+        <translation>Откройте мастерскую, скопируйте ссылку на мод и вставьте её выше. При необходимости Sprout настроит SteamCMD.</translation>
+    </message>
+    <message>
+        <source>Search by mod name. You can change the game in Options.</source>
+        <translation>Ищите по названию мода. Игру можно изменить в параметрах.</translation>
+    </message>
+    <message>
+        <source>Enter your API key in Options, then search by mod name.</source>
+        <translation>Введите ключ API в параметрах и найдите мод по названию.</translation>
+    </message>
+    <message>
+        <source>List local finds Steam subscriptions and cached mods. Only online text search needs an API key.</source>
+        <translation>В локальном списке находятся подписки Steam и моды из кеша. Ключ API нужен только для поиска по тексту в сети.</translation>
+    </message>
+    <message>
+        <source>Local mods (%1)</source>
+        <translation>Локальные моды (%1)</translation>
+    </message>
+    <message>
+        <source>Results (%1)</source>
+        <translation>Результаты (%1)</translation>
+    </message>
 </context>
 <context>
     <name>ModImport</name>
@@ -8203,6 +8335,18 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Choose an extracted mod folder</source>
         <translation>Выберите папку с распакованным модом</translation>
+    </message>
+    <message>
+        <source>Release to review</source>
+        <translation>Отпустите для просмотра</translation>
+    </message>
+    <message>
+        <source>Drop a mod here</source>
+        <translation>Перетащите мод сюда</translation>
+    </message>
+    <message>
+        <source>Choose a ZIP, 7z, DLL or extracted folder to review before installing.</source>
+        <translation>Выберите ZIP, 7z, DLL или распакованную папку для просмотра перед установкой.</translation>
     </message>
 </context>
 <context>
@@ -8266,6 +8410,22 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Update (stays disabled)</source>
         <translation>Обновление без включения</translation>
+    </message>
+    <message>
+        <source>No mods installed</source>
+        <translation>Нет установленных модов</translation>
+    </message>
+    <message>
+        <source>Find mods in Browse or use Import to add a file or folder from your computer.</source>
+        <translation>Найдите моды на вкладке обзора или импортируйте файл или папку с компьютера.</translation>
+    </message>
+    <message>
+        <source>Steam Workshop</source>
+        <translation>Мастерская Steam</translation>
+    </message>
+    <message>
+        <source>Local</source>
+        <translation>Локальный</translation>
     </message>
 </context>
 <context>
@@ -8412,6 +8572,14 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Modpacks (*.zip)</source>
         <translation>Сборки модов (*.zip)</translation>
+    </message>
+    <message>
+        <source>No saved profiles yet. Name your selection of enabled mods to use it again later.</source>
+        <translation>Профилей пока нет. Сохраните набор включённых модов под именем, чтобы использовать его снова.</translation>
+    </message>
+    <message>
+        <source>Enable at least one mod to export a modpack, or import an existing ZIP.</source>
+        <translation>Для экспорта включите хотя бы один мод или импортируйте готовый ZIP.</translation>
     </message>
 </context>
 <context>
@@ -8834,6 +9002,30 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
     <message>
         <source>Wait for the mod operation to finish before clearing application data.</source>
         <translation>Перед очисткой данных приложения дождитесь завершения операции с модами.</translation>
+    </message>
+    <message>
+        <source>Downloading with SteamCMD. First-time setup and updates may take a few minutes.</source>
+        <translation>Загрузка через SteamCMD. Первая настройка и обновления могут занять несколько минут.</translation>
+    </message>
+    <message>
+        <source>SteamCMD could not start or timed out. Check your connection and try again.</source>
+        <translation>Не удалось запустить SteamCMD или истекло время ожидания. Проверьте подключение и повторите попытку.</translation>
+    </message>
+    <message>
+        <source>SteamCMD could not download this item anonymously. Open its page, subscribe in Steam, then choose List local.</source>
+        <translation>SteamCMD не удалось загрузить мод анонимно. Откройте его страницу, подпишитесь в Steam и откройте локальный список.</translation>
+    </message>
+    <message>
+        <source>Invalid SteamCMD path. Clear it to use automatic setup.</source>
+        <translation>Неверный путь к SteamCMD. Очистите поле для автоматической настройки.</translation>
+    </message>
+    <message>
+        <source>Could not set up SteamCMD. Retry or choose your own SteamCMD path in options.</source>
+        <translation>Не удалось настроить SteamCMD. Повторите попытку или укажите путь к SteamCMD в параметрах.</translation>
+    </message>
+    <message>
+        <source>SteamCMD is busy. Try again shortly.</source>
+        <translation>SteamCMD занят. Повторите попытку чуть позже.</translation>
     </message>
 </context>
 <context>

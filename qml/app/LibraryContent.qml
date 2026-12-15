@@ -68,6 +68,15 @@ Item {
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                     spacing: MD.Token.spacing.small
 
+                DetailsChip {
+                    objectName: "libraryShortcuts"
+                    icon.name: ExternalGames.shortcuts.length ? MD.Token.icon.link : MD.Token.icon.add
+                    text: ExternalGames.shortcuts.length
+                          ? qsTr("Shortcuts (%1)").arg(ExternalGames.shortcuts.length)
+                          : qsTr("Add shortcuts")
+                    onClicked: page.showInstalledGames()
+                }
+
                 Repeater {
                     model: [
                         { icon: MD.Token.icon.sports_esports, text: Core.libraryView.count < Core.library.count

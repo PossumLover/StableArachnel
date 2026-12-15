@@ -13,7 +13,10 @@ ListView {
 
     header: MD.Label {
         visible: !list.review && list.count > 0
-        height: !list.review && list.count > 0 ? 32 : 0
+        width: list.width - 16
+        height: !list.review && list.count > 0 ? implicitHeight + 16 : 0
+        verticalAlignment: Text.AlignVCenter
+        wrapMode: Text.Wrap
         text: qsTr("%1 enabled · %2 installed").arg(list.activeCount).arg(list.count)
         typescale: MD.Token.typescale.label_large
         color: MD.Token.color.on_surface_variant
@@ -33,15 +36,43 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: MD.ScrollBar {}
 
-    MD.Label {
+    ColumnLayout {
         parent: list
         anchors.centerIn: parent
         visible: !list.count && !list.review && !list.manager.busy
-        text: qsTr("No mods installed. Browse for mods or import a local package.")
-        color: MD.Token.color.on_surface_variant
-        width: parent.width
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
+        width: Math.min(400, parent.width - 32)
+        spacing: MD.Token.spacing.small
+        Rectangle {
+            visible: list.height >= 200
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: MD.Token.spacing.small
+            implicitWidth: 72
+            implicitHeight: 72
+            radius: width / 2
+            color: MD.Token.color.primary_container
+            MD.Icon {
+                anchors.centerIn: parent
+                name: MD.Token.icon.extension
+                size: 36
+                color: MD.Token.color.on_primary_container
+            }
+        }
+        MD.Label {
+            Layout.fillWidth: true
+            text: qsTr("No mods installed")
+            typescale: MD.Token.typescale.title_large
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
+        MD.Label {
+            Layout.fillWidth: true
+            text: qsTr("Find mods in Browse or use Import to add a file or folder from your computer.")
+            typescale: MD.Token.typescale.body_medium
+            color: MD.Token.color.on_surface_variant
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
     }
 
     delegate: Rectangle {
@@ -53,7 +84,7 @@ ListView {
         width: list.width - 16
         height: details.implicitHeight + 24
         radius: MD.Token.shape.corner.large
-        color: MD.Token.color.surface_container
+        color: MD.Token.color.surface_container_low
 
         ColumnLayout {
             id: details
@@ -63,25 +94,53 @@ ListView {
             spacing: MD.Token.spacing.extra_small
             RowLayout {
                 Layout.fillWidth: true
-                MD.Label {
+                spacing: MD.Token.spacing.medium
+                Rectangle {
+                    visible: card.width >= 360
+                    implicitWidth: 40
+                    implicitHeight: 40
+                    radius: MD.Token.shape.corner.medium
+                    color: card.entry.enabled === false ? MD.Token.color.surface_container_highest
+                                                        : MD.Token.color.primary_container
+                    MD.Icon {
+                        anchors.centerIn: parent
+                        name: MD.Token.icon.extension
+                        size: 22
+                        color: card.entry.enabled === false ? MD.Token.color.on_surface_variant
+                                                            : MD.Token.color.on_primary_container
+                    }
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    typescale: MD.Token.typescale.title_medium
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap
-                    text: [card.entry.name || card.entry.id, list.versionText(card.entry),
-                           card.entry.source === "workshop" ? "Steam Workshop" : card.entry.source].filter(Boolean).join(" · ")
-                }
-                MD.Label {
-                    visible: list.review
-                    text: card.entry.enabled === false ? qsTr("Update (stays disabled)")
-                          : card.entry.updating ? qsTr("Update") : qsTr("New")
-                    color: MD.Token.color.primary
-                }
-                MD.Button {
-                    visible: !list.review && ["workshop", "thunderstore", "nexus", "curseforge"].includes(card.entry.source)
-                    text: qsTr("Check for updates")
-                    mdState.type: MD.Enum.BtText
-                    onClicked: list.checkRequested(card.entry)
+                    spacing: 0
+                    MD.Label {
+                        Layout.fillWidth: true
+                        typescale: MD.Token.typescale.title_medium
+                        font.weight: Font.DemiBold
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        text: card.entry.name || card.entry.id
+                    }
+                    MD.Label {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        typescale: MD.Token.typescale.body_small
+                        color: MD.Token.color.on_surface_variant
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        text: [card.entry.source === "workshop" ? qsTr("Steam Workshop")
+                             : card.entry.source === "local" ? qsTr("Local") : card.entry.source,
+                               list.versionText(card.entry)].filter(Boolean).join(" · ")
+                    }
+                    MD.Label {
+                        Layout.fillWidth: true
+                        visible: list.review
+                        typescale: MD.Token.typescale.label_large
+                        wrapMode: Text.Wrap
+                        text: card.entry.enabled === false ? qsTr("Update (stays disabled)")
+                              : card.entry.updating ? qsTr("Update") : qsTr("New")
+                        color: MD.Token.color.primary
+                    }
                 }
                 MD.Switch {
                     objectName: "modEnabled_" + card.entry.id
@@ -94,16 +153,11 @@ ListView {
                         list.manager.setEnabled(card.entry.id, requested)
                     }
                 }
-                MD.Button {
-                    objectName: "modRemove_" + card.entry.id
-                    visible: !list.review
-                    text: qsTr("Remove")
-                    mdState.type: MD.Enum.BtText
-                    onClicked: list.removeRequested(card.entry)
-                }
             }
             MD.Label {
                 Layout.fillWidth: true
+                Layout.topMargin: MD.Token.spacing.extra_small
+                typescale: MD.Token.typescale.body_medium
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: qsTr("Destination: %1").arg(card.entry.target || qsTr("Game folder"))
@@ -113,6 +167,7 @@ ListView {
             MD.Label {
                 Layout.fillWidth: true
                 visible: !!card.entry.dependencies?.length
+                typescale: MD.Token.typescale.body_medium
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: qsTr("Requires: %1").arg((card.entry.dependencies || []).join(", "))
@@ -120,11 +175,15 @@ ListView {
             MD.Label {
                 Layout.fillWidth: true
                 visible: list.review && card.entry.replacements > 0
+                wrapMode: Text.Wrap
                 text: qsTr("Existing files to replace: %1").arg(card.entry.replacements || 0)
                 color: MD.Token.color.error
             }
-            RowLayout {
+            Flow {
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.extra_small
                 MD.Button {
+                    icon.name: card.shown ? MD.Token.icon.expand_less : MD.Token.icon.expand_more
                     text: card.shown ? qsTr("Hide files (%1)").arg(card.files.length)
                                      : qsTr("Show files (%1)").arg(card.files.length)
                     enabled: card.files.length > 0
@@ -137,10 +196,30 @@ ListView {
                     mdState.type: MD.Enum.BtText
                     onClicked: card.shown = card.files.length
                 }
+                MD.Button {
+                    visible: !list.review && ["workshop", "thunderstore", "nexus", "curseforge"].includes(card.entry.source)
+                    icon.name: MD.Token.icon.update
+                    text: qsTr("Check for updates")
+                    mdState.type: MD.Enum.BtText
+                    onClicked: list.checkRequested(card.entry)
+                }
+                MD.Button {
+                    objectName: "modRemove_" + card.entry.id
+                    visible: !list.review
+                    icon.name: MD.Token.icon.delete
+                    text: qsTr("Remove")
+                    mdState.type: MD.Enum.BtText
+                    onClicked: list.removeRequested(card.entry)
+                }
             }
             MD.Label {
                 Layout.fillWidth: true
-                visible: card.shown > 0
+                visible: card.shown > 0 && card.files.length > 0
+                padding: MD.Token.spacing.medium
+                background: Rectangle {
+                    radius: MD.Token.shape.corner.medium
+                    color: MD.Token.color.surface_container_high
+                }
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: card.files.slice(0, card.shown).join("\n")

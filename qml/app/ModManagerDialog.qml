@@ -56,6 +56,8 @@ MD.Dialog {
                     objectName: "modTab" + index
                     Layout.fillWidth: true
                     text: modelData
+                    icon.name: root.width < 720 ? "" : [MD.Token.icon.extension, MD.Token.icon.explore,
+                                                        MD.Token.icon.upload, MD.Token.icon.folder_open][index]
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: pages.currentIndex === index
                     mdState.type: pages.currentIndex === index ? MD.Enum.BtFilledTonal : MD.Enum.BtText
@@ -138,6 +140,7 @@ MD.Dialog {
                 objectName: "modWorkshop"
                 visible: root.hasWorkshop && root.selected && !root.reviewing && pages.currentIndex !== 1
                 text: qsTr("Steam Workshop")
+                icon.name: MD.Token.icon.explore
                 mdState.type: MD.Enum.BtFilledTonal
                 onClicked: {
                     pages.currentIndex = 1
@@ -146,10 +149,11 @@ MD.Dialog {
             }
             Item { Layout.fillWidth: true }
             MD.Button {
-                visible: root.selected && !root.reviewing
+                visible: root.selected && !root.reviewing && pages.currentIndex < 2
                 text: qsTr("Refresh")
                 mdState.type: MD.Enum.BtText
-                onClicked: root.manager.refresh()
+                icon.name: MD.Token.icon.refresh
+                onClicked: pages.currentIndex === 1 ? browse.search() : root.manager.refresh()
             }
             MD.Button {
                 objectName: "modClose"

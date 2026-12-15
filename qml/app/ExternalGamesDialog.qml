@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -12,15 +13,21 @@ MD.Dialog {
 
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(800, parent ? parent.width - 32 : 720)
-    height: Math.min(680, parent ? parent.height - 32 : 560)
+    width: Math.min(720, parent ? parent.width - 32 : 720)
+    height: Math.min(640, parent ? parent.height - 32 : 560)
+    font.family: "Nunito"
     modal: true
     focus: true
     standardButtons: Dialog.NoButton
-    title: reviewing ? qsTr("Choose Steam shortcuts")
-                     : qsTr("Game shortcuts (%1)").arg(root.externalGames.shortcuts.length)
+    title: reviewing ? qsTr("Choose Steam games")
+                     : discovering ? qsTr("Add installed games")
+                                   : qsTr("Game shortcuts (%1)").arg(externalGames.shortcuts.length)
 
+    property bool adding: false
     property bool reviewing: false
+    readonly property bool hasShortcuts: externalGames.shortcuts.length > 0
+    readonly property bool discovering: !reviewing && (adding || !hasShortcuts)
+    readonly property var games: reviewing ? externalGames.preview : externalGames.shortcuts
     property var selectedKeys: []
     property bool scanningDrives: false
     property string scanMessage: ""
@@ -37,15 +44,16 @@ MD.Dialog {
         }
     }
 
-    function resetSelection() {
+    function resetSelection(addMore = false) {
+        adding = addMore
         reviewing = false
         selectedKeys = []
-        search.clear()
+        search.text = ""
         root.externalGames.clearPreview()
     }
 
     function scan(folder) {
-        search.clear()
+        search.text = ""
         selectedKeys = []
         reviewing = true
         root.externalGames.scanSteam(folder)
@@ -55,75 +63,170 @@ MD.Dialog {
         if (!reviewing)
             resetSelection()
     }
-    onOpened: search.forceActiveFocus()
+    onOpened: {
+        if (search.visible)
+            search.focusEditor()
+    }
+
+    component SourceCard: Rectangle {
+        id: card
+        required property string symbol
+        required property string heading
+        required property string description
+        property string descriptionName
+        default property alias actions: buttons.data
+
+        Layout.fillWidth: true
+        implicitHeight: details.implicitHeight + 2 * MD.Token.spacing.medium
+        radius: MD.Token.shape.corner.large
+        color: MD.Token.color.surface_container_low
+
+        ColumnLayout {
+            id: details
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: MD.Token.spacing.medium
+            spacing: MD.Token.spacing.small
+
+            RowLayout {
+                spacing: MD.Token.spacing.small
+                MD.Icon {
+                    name: card.symbol
+                    size: 22
+                    color: MD.Token.color.primary
+                }
+                MD.Label {
+                    Layout.fillWidth: true
+                    typescale: MD.Token.typescale.title_medium
+                    wrapMode: Text.Wrap
+                    text: card.heading
+                }
+            }
+            MD.Label {
+                objectName: card.descriptionName
+                Layout.fillWidth: true
+                typescale: MD.Token.typescale.body_medium
+                color: MD.Token.color.on_surface_variant
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: card.description
+            }
+            Flow {
+                id: buttons
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.small
+            }
+        }
+    }
 
     contentItem: ColumnLayout {
         spacing: MD.Token.spacing.small
 
+        Flickable {
+            id: discovery
+            visible: root.discovering
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            clip: true
+            contentWidth: width
+            contentHeight: sources.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: MD.ScrollBar {}
+
+            ColumnLayout {
+                id: sources
+                width: discovery.width - MD.Token.spacing.medium
+                spacing: MD.Token.spacing.small
+
+                SourceCard {
+                    symbol: MD.Token.icon.sports_esports
+                    heading: qsTr("Steam shortcuts")
+                    description: qsTr("Find installed Steam games, then choose which shortcuts to add.")
+                    MD.Button {
+                        objectName: "scanSteamGames"
+                        text: qsTr("Scan Steam")
+                        mdState.type: MD.Enum.BtFilled
+                        icon.name: MD.Token.icon.search
+                        onClicked: root.scan("")
+                    }
+                    MD.Button {
+                        text: qsTr("Choose Steam folder")
+                        mdState.type: MD.Enum.BtOutlined
+                        onClicked: steamFolder.open()
+                    }
+                }
+                SourceCard {
+                    symbol: MD.Token.icon.folder_open
+                    heading: qsTr("Local shortcut")
+                    description: qsTr("Choose a game folder, then select its executable.")
+                    MD.Button {
+                        text: qsTr("Add local game")
+                        icon.name: MD.Token.icon.add
+                        mdState.type: MD.Enum.BtFilledTonal
+                        onClicked: gameFolder.open()
+                    }
+                }
+                SourceCard {
+                    symbol: MD.Token.icon.update
+                    heading: qsTr("Restore Sprout games")
+                    descriptionName: "managedScanResult"
+                    description: root.scanMessage || qsTr("Find Sprout installations on the drives selected in Storage settings.")
+                    MD.Button {
+                        objectName: "scanManagedGames"
+                        enabled: !root.scanningDrives
+                        text: root.scanningDrives ? qsTr("Scanning drives…") : qsTr("Scan drives")
+                        mdState.type: MD.Enum.BtOutlined
+                        onClicked: root.libraryFacade.scanInstalledGames()
+                    }
+                }
+                MD.LinearIndicator {
+                    visible: root.scanningDrives
+                    Layout.fillWidth: true
+                    indeterminate: true
+                    Accessible.name: qsTr("Scanning drives…")
+                }
+            }
+        }
+
+        LauncherSearchField {
+            id: search
+            objectName: "shortcutSearch"
+            visible: !root.discovering && root.games.length > 0
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search by name, folder or Steam ID")
+        }
+        MD.Label {
+            visible: root.reviewing && !root.externalGames.scanning && root.externalGames.skipped > 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: qsTr("Existing shortcuts skipped: %1").arg(root.externalGames.skipped)
+            color: MD.Token.color.on_surface_variant
+        }
         RowLayout {
-            visible: !root.reviewing
+            visible: root.reviewing && root.games.length > 0
             Layout.fillWidth: true
             MD.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: qsTr("Installed by Sprout? Scan the drives in Settings → Storage to restore marked games to your library.")
+                typescale: MD.Token.typescale.title_small
+                text: qsTr("%1 selected").arg(root.selectedKeys.length)
             }
             MD.Button {
-                objectName: "scanManagedGames"
-                enabled: !root.scanningDrives
-                text: root.scanningDrives ? qsTr("Scanning drives…") : qsTr("Scan drives")
-                mdState.type: MD.Enum.BtOutlined
-                onClicked: root.libraryFacade.scanInstalledGames()
-            }
-        }
-        MD.LinearIndicator {
-            visible: !root.reviewing && root.scanningDrives
-            Layout.fillWidth: true
-            indeterminate: true
-            Accessible.name: qsTr("Scanning drives…")
-        }
-        MD.Label {
-            objectName: "managedScanResult"
-            visible: !root.reviewing && root.scanMessage.length > 0
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: root.scanMessage
-        }
-        MD.Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: root.reviewing
-                  ? qsTr("Existing shortcuts skipped: %1. Only the games you select will be added.").arg(root.externalGames.skipped)
-                  : qsTr("Installed elsewhere? Choose Steam games or a local executable to add shortcuts. Removing a shortcut leaves the game files in place.")
-        }
-
-        Flow {
-            visible: !root.reviewing
-            Layout.fillWidth: true
-            spacing: MD.Token.spacing.small
-            MD.Button {
-                objectName: "scanSteamGames"
-                text: qsTr("Scan Steam")
-                onClicked: root.scan("")
+                objectName: "selectResults"
+                enabled: list.count > 0
+                text: search.text.trim().length ? qsTr("Select results") : qsTr("Select all")
+                mdState.type: MD.Enum.BtText
+                onClicked: root.selectedKeys = Array.from(new Set(root.selectedKeys.concat(
+                               list.model.map(game => game.key))))
             }
             MD.Button {
-                text: qsTr("Choose Steam folder")
-                mdState.type: MD.Enum.BtFilledTonal
-                onClicked: steamFolder.open()
+                objectName: "clearSelection"
+                enabled: root.selectedKeys.length > 0
+                text: qsTr("Clear")
+                mdState.type: MD.Enum.BtText
+                onClicked: root.selectedKeys = []
             }
-            MD.Button {
-                text: qsTr("Add local game")
-                mdState.type: MD.Enum.BtFilledTonal
-                onClicked: gameFolder.open()
-            }
-        }
-
-        MD.TextField {
-            id: search
-            Layout.fillWidth: true
-            placeholderText: qsTr("Search by name, folder or Steam ID")
-            Accessible.name: placeholderText
-            mdState.dense: true
         }
         MD.LinearIndicator {
             visible: root.externalGames.scanning
@@ -135,99 +238,166 @@ MD.Dialog {
             visible: root.externalGames.error.length > 0
             Layout.fillWidth: true
             color: MD.Token.color.error
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
             text: root.externalGames.error
         }
 
         ListView {
             id: list
+            objectName: "shortcutList"
+            visible: !root.discovering && count > 0
             Layout.fillHeight: true
             Layout.fillWidth: true
             Layout.minimumHeight: 0
             clip: true
             spacing: MD.Token.spacing.small
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: MD.ScrollBar {}
             model: {
-                const games = root.reviewing ? root.externalGames.preview : root.externalGames.shortcuts
                 const query = search.text.trim().toLowerCase()
-                return games.filter(game => [game.name, game.folder, game.appId, game.executable]
+                return root.games.filter(game => [game.name, game.folder, game.appId, game.executable]
                                     .join(" ").toLowerCase().includes(query))
             }
-            MD.Label {
-                anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                visible: list.count === 0 && !root.externalGames.scanning
-                wrapMode: Text.Wrap
-                text: search.text.trim().length ? qsTr("No matching games.")
-                        : root.reviewing ? qsTr("No new Steam games found. Try choosing a Steam library folder.")
-                                         : qsTr("No shortcuts yet.")
-            }
-            delegate: RowLayout {
+            delegate: Rectangle {
                 required property var modelData
                 id: row
-                width: ListView.view.width - 16
-                spacing: MD.Token.spacing.small
+                readonly property bool selected: root.reviewing && root.selectedKeys.includes(modelData.key)
+                width: ListView.view.width - MD.Token.spacing.medium
+                height: rowContent.implicitHeight + 2 * MD.Token.spacing.small
+                radius: MD.Token.shape.corner.medium
+                color: selected ? MD.Token.color.secondary_container : MD.Token.color.surface_container_low
 
-                MD.CheckBox {
-                    visible: root.reviewing
-                    Accessible.name: row.modelData.name
-                    checked: root.selectedKeys.includes(row.modelData.key)
-                    onToggled: {
-                        const key = row.modelData.key
-                        root.selectedKeys = checked ? root.selectedKeys.concat([key])
-                                                    : root.selectedKeys.filter(k => k !== key)
-                    }
+                function toggle() {
+                    root.selectedKeys = selected ? root.selectedKeys.filter(k => k !== modelData.key)
+                                                 : root.selectedKeys.concat([modelData.key])
                 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    spacing: 0
-                    MD.Label {
+
+                RowLayout {
+                    id: rowContent
+                    anchors.fill: parent
+                    anchors.margins: MD.Token.spacing.small
+                    spacing: MD.Token.spacing.small
+
+                    MD.CheckBox {
+                        visible: root.reviewing
+                        Accessible.name: row.modelData.name
+                        checked: row.selected
+                        onToggled: row.toggle()
+                    }
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        text: row.modelData.name
-                        typescale: MD.Token.typescale.title_medium
-                        elide: Text.ElideRight
+                        Layout.minimumWidth: 0
+                        spacing: 0
+                        TapHandler {
+                            enabled: root.reviewing
+                            onTapped: row.toggle()
+                        }
+                        MD.Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            color: row.selected ? MD.Token.color.on_secondary_container : MD.Token.color.on_surface
+                            textFormat: Text.PlainText
+                            text: row.modelData.name
+                            typescale: MD.Token.typescale.title_medium
+                            elide: Text.ElideRight
+                        }
+                        MD.Label {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            textFormat: Text.PlainText
+                            text: row.modelData.appId
+                                  ? qsTr("Steam %1 · %2").arg(row.modelData.appId).arg(row.modelData.folder)
+                                  : qsTr("Local · %1").arg(row.modelData.executable)
+                            typescale: MD.Token.typescale.body_small
+                            color: row.selected ? MD.Token.color.on_secondary_container : MD.Token.color.on_surface_variant
+                            elide: Text.ElideMiddle
+                        }
                     }
-                    MD.Label {
-                        Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        text: row.modelData.appId
-                              ? qsTr("Steam %1 · %2").arg(row.modelData.appId).arg(row.modelData.folder)
-                              : qsTr("Local · %1").arg(row.modelData.executable)
-                        color: MD.Token.color.on_surface_variant
-                        elide: Text.ElideMiddle
+                    MD.Button {
+                        visible: !root.reviewing
+                        text: qsTr("Play")
+                        icon.name: MD.Token.icon.play_arrow
+                        mdState.type: MD.Enum.BtFilledTonal
+                        onClicked: root.externalGames.play(row.modelData.key)
                     }
-                }
-                MD.Button {
-                    visible: !root.reviewing
-                    text: qsTr("Play")
-                    onClicked: root.externalGames.play(row.modelData.key)
-                }
-                MD.Button {
-                    visible: !root.reviewing
-                    text: qsTr("Remove shortcut")
-                    mdState.type: MD.Enum.BtText
-                    onClicked: root.externalGames.removeShortcut(row.modelData.key)
+                    MD.IconButton {
+                        visible: !root.reviewing
+                        icon.name: MD.Token.icon.delete
+                        Accessible.name: qsTr("Remove shortcut for %1").arg(row.modelData.name)
+                        MD.ToolTip { visible: parent.hovered; text: qsTr("Remove shortcut") }
+                        onClicked: root.externalGames.removeShortcut(row.modelData.key)
+                    }
                 }
             }
         }
+        ColumnLayout {
+            objectName: "shortcutEmptyState"
+            visible: !root.discovering && list.count === 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: MD.Token.spacing.small
+            Item { Layout.fillHeight: true }
+            MD.Icon {
+                Layout.alignment: Qt.AlignHCenter
+                name: MD.Token.icon.search
+                size: 32
+                color: MD.Token.color.primary
+            }
+            MD.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                typescale: MD.Token.typescale.title_medium
+                wrapMode: Text.Wrap
+                text: root.externalGames.scanning ? qsTr("Scanning Steam libraries…")
+                      : search.text.trim().length ? qsTr("No matching games")
+                                                  : qsTr("No new Steam games found")
+            }
+            MD.Button {
+                objectName: "shortcutEmptyAction"
+                Layout.alignment: Qt.AlignHCenter
+                visible: !root.externalGames.scanning
+                text: search.text.trim().length ? qsTr("Clear search") : qsTr("Choose Steam folder")
+                mdState.type: MD.Enum.BtFilledTonal
+                onClicked: {
+                    if (search.text.trim().length)
+                        search.text = ""
+                    else
+                        steamFolder.open()
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
+        MD.Label {
+            visible: !root.reviewing && !root.discovering
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            typescale: MD.Token.typescale.body_small
+            color: MD.Token.color.on_surface_variant
+            text: qsTr("Removing a shortcut keeps the game files on your device.")
+        }
         RowLayout {
             Layout.fillWidth: true
+            spacing: MD.Token.spacing.small
             MD.Button {
-                visible: root.reviewing && list.count > 0
-                text: qsTr("Select results")
+                objectName: "shortcutBack"
+                visible: (root.reviewing && !root.externalGames.scanning) || (root.discovering && root.hasShortcuts)
+                text: qsTr("Back")
                 mdState.type: MD.Enum.BtText
-                onClicked: root.selectedKeys = Array.from(new Set(root.selectedKeys.concat(
-                               list.model.map(game => game.key))))
+                onClicked: root.resetSelection(root.reviewing)
             }
             Item { Layout.fillWidth: true }
             MD.Button {
-                visible: root.reviewing && !root.externalGames.scanning
-                text: qsTr("Back")
+                visible: !root.reviewing || root.externalGames.scanning
+                text: qsTr("Close")
                 mdState.type: MD.Enum.BtText
-                onClicked: root.resetSelection()
+                onClicked: root.close()
+            }
+            MD.Button {
+                objectName: "addShortcuts"
+                visible: !root.reviewing && !root.discovering
+                text: qsTr("Add games")
+                icon.name: MD.Token.icon.add
+                onClicked: root.resetSelection(true)
             }
             MD.Button {
                 objectName: "addSteamSelection"
@@ -238,11 +408,6 @@ MD.Dialog {
                     if (root.externalGames.addSteam(root.selectedKeys))
                         root.resetSelection()
                 }
-            }
-            MD.Button {
-                visible: !root.reviewing || root.externalGames.scanning
-                text: qsTr("Close")
-                onClicked: root.close()
             }
         }
     }
@@ -267,7 +432,7 @@ MD.Dialog {
         nameFilters: Qt.platform.os === "windows" ? [qsTr("Executables (*.exe *.EXE)")] : []
         onAccepted: {
             if (root.externalGames.addLocal(gameFolder.selectedFolder, selectedFile))
-                search.clear()
+                root.resetSelection()
         }
     }
 }

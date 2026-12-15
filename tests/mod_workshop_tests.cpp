@@ -88,6 +88,32 @@ private slots:
         QVERIFY(workshop_detail::parseDetails(response, "123", "2713320687", false, &error).isEmpty());
     }
 
+    void liveAutomaticSteamCmd()
+    {
+        if (!qEnvironmentVariableIsSet("SPROUT_LIVE_STEAMCMD_TEST"))
+            QSKIP("Downloads SteamCMD and a public Workshop item to the test app's data and temporary folders.");
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QCoreApplication::setApplicationName("SproutSteamCmdIntegration");
+        ModContext ctx{"steam-294100", "294100", temp.filePath("game"), temp.filePath("state")};
+        const auto dest = temp.filePath("review");
+        QVERIFY(QDir().mkpath(ctx.gameRoot) && QDir().mkpath(dest));
+        QString error;
+        const QVariantMap opts{{"steamLibrary", temp.path()}};
+        const auto rows = searchWorkshop(ctx, "2009463077", opts, &error);
+        QVERIFY2(!rows.isEmpty(), qPrintable(error));
+        const auto item = rows.first().toMap();
+        QVERIFY(item.value("fileUrl").toUrl().isEmpty());
+        QVERIFY(item.value("downloadable").toBool());
+        auto invalid = opts;
+        invalid["steamCmd"] = "bad-path";
+        QVERIFY(downloadWorkshop(ctx, item, invalid, dest).error.contains("Invalid SteamCMD"));
+        const auto result = downloadWorkshop(ctx, item, opts, dest);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QVERIFY(!QDir(dest).isEmpty());
+        QVERIFY(QDir(ctx.gameRoot).isEmpty());
+    }
+
     void livePublishedDetails()
     {
         if (!qEnvironmentVariableIsSet("SPROUT_LIVE_WORKSHOP_TEST"))
