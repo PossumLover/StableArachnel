@@ -1,0 +1,63 @@
+name: UC-ONLINE2 release updates
+
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: uc-online2-release-updates
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.repository == 'PossumLover/StableArachnel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      heads: ${{ steps.propose.outputs.heads }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts/ci
+      - name: Test updater
+        run: python3 scripts/ci/test_update_uc_online2.py
+      - name: Open draft PRs for new releases
+        id: propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/update_uc_online2.py
+
+  regression:
+    needs: propose
+    if: always() && !cancelled() && needs.propose.outputs.heads != '' && needs.propose.outputs.heads != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        head: ${{ fromJSON(needs.propose.outputs.heads) }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.1'
+          arch: linux_gcc_64
+          cache: true
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git
+      - name: Run compatibility and regression suites
+        run: |
+          cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build-tests --parallel 3
+          ctest --test-dir build-tests --output-on-failure
