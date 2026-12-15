@@ -10,7 +10,10 @@ import subprocess
 import urllib.request
 import zipfile
 
-SOURCE = "PossumLover/uc-online2"
+# Temporary upstream. Set SOURCE back to PossumLover/uc-online2 to resume the fork feed.
+SOURCE = "LukeWarmSodas/uc-online2"
+# Start at v1.20.23. Scope the cutoff to this feed so switching back is independent.
+FIRST_PUBLICATION = {"LukeWarmSodas/uc-online2": "2026-12-15T20:59:08Z"}
 TARGET = "PossumLover/StableArachnel"
 ROOT = "resources/uc-online2"
 FILES = {"x86/steam_api.dll": 0x14C, "x64/steam_api64.dll": 0x8664}
@@ -146,11 +149,16 @@ def propose(release, base, sha):
     return head
 
 
+def eligible_releases(releases, source):
+    since = FIRST_PUBLICATION.get(source, "")
+    return sorted((r for r in releases if not r["draft"] and r["published_at"]
+                   and r["published_at"] >= since), key=lambda r: r["published_at"])
+
+
 def main():
     releases = api(SOURCE + "/releases?per_page=100", paginate=True)
-    published = sorted((r for r in releases if not r["draft"] and r["published_at"]),
-                       key=lambda r: r["published_at"])
-    print(f"Found {len(published)} published releases in {SOURCE}")
+    published = eligible_releases(releases, SOURCE)
+    print(f"Found {len(published)} eligible releases in {SOURCE}")
     heads = []
     failed = []
     base, sha = fetch_base()

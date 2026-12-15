@@ -25,6 +25,16 @@ def fixture(swapped=False):
 
 
 class UpdateTests(unittest.TestCase):
+    def test_feed_switch(self):
+        older = dict(draft=False, published_at="2026-12-14T12:56:18Z")
+        first = dict(draft=False, published_at="2026-12-15T20:59:08Z")
+        later = dict(draft=False, published_at="2026-12-16T00:00:00Z", prerelease=True)
+        releases = [later, dict(later, draft=True), older, first, dict(later, published_at=None)]
+        self.assertEqual(updater.eligible_releases(releases, "LukeWarmSodas/uc-online2"),
+                         [first, later])
+        self.assertEqual(updater.eligible_releases(releases, "PossumLover/uc-online2"),
+                         [older, first, later])
+
     def test_archive(self):
         data = fixture()
         with self.assertRaisesRegex(ValueError, "SHA-256"):
