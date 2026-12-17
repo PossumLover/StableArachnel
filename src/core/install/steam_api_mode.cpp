@@ -250,8 +250,27 @@ bool recordUcConfig(QJsonObject& state, const QString& path)
     return true;
 }
 
-// UC reads its INI beside the running EXE, but Unity and Unreal can load
-// Steam from a plugin directory. Offline Mode prefers the shallowest match. UC requires a unique match.
+// A packaged Unreal game can have a bootstrap EXE and a duplicate Steam DLL
+// at the root. Its shipping process loads the versioned engine SDK directly.
+QString unrealSteamLibrary(const QDir& root, const QFileInfo& exe)
+{
+    if (exe.canonicalPath() != root.path())
+        return {};
+    const auto name = exe.completeBaseName();
+    const auto shipping = root.filePath(name + QStringLiteral("/Binaries/Win64/")
+                                        + name + QStringLiteral("-Win64-Shipping.exe"));
+    if (!QFileInfo(shipping).isFile() || peImageBits(shipping) != 64)
+        return {};
+    const QDir sdk(root.filePath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks")));
+    const auto versions = sdk.entryList({QStringLiteral("Steamv*")}, QDir::Dirs | QDir::NoSymLinks);
+    if (versions.size() != 1)
+        return {};
+    const auto path = sdk.filePath(versions.first() + QStringLiteral("/Win64/steam_api64.dll"));
+    const auto dll = safeDllPath(root, root.relativeFilePath(path));
+    return !dll.isEmpty() && peImageBits(dll) == 64 ? dll : QString();
+}
+
+// Offline Mode prefers the shallowest match. UC requires a unique fallback.
 QString locateDll(const QDir& root, const QString& adjacent, int bits, SteamApiMode mode)
 {
     if (QFileInfo::exists(adjacent))
@@ -292,7 +311,10 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
     const QString adjacent = safeDllPath(root, relative);
     if (directory.isEmpty() || adjacent.isEmpty() || QFileInfo(executable).isSymLink())
         return message("Could not safely back up the game's existing Steam API files.");
-    dll = locateDll(root, adjacent, bits, mode);
+    if (mode == SteamApiMode::UcOnline2 && bits == 64)
+        dll = unrealSteamLibrary(root, QFileInfo(executable));
+    if (dll.isEmpty())
+        dll = locateDll(root, adjacent, bits, mode);
     if (dll.isEmpty() && mode == SteamApiMode::Offline)
         return message("This game has no %1 for Offline Mode to replace.").arg(dllName(bits));
     if (dll.isEmpty())
@@ -439,6 +461,24 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId)
     const auto overlay = readOverlay(ini, gameId);
     if (!managedId(state, id) || !overlay.has_value())
         return false;
+
+    // Repair a bootstrapper selected by earlier releases only when both original
+    // libraries are identical. Reuse the normal restore/install path under this lock.
+    if (state.value(QStringLiteral("dll")).toString() == dllName(64)) {
+        const auto exe = managedSteamExecutable(canonical);
+        const auto engine = exe.isEmpty() ? QString() : unrealSteamLibrary(root, QFileInfo(exe));
+        if (!engine.isEmpty() && digest(fileData(engine)) == state.value(QStringLiteral("originalHash")).toString()) {
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            const auto statePath = root.filePath(QLatin1String(kSteamApiModeState));
+            QString target;
+            if (activeSteamApiDll(canonical, exe).isEmpty()
+                || QFileInfo::exists(engine + QLatin1String(kBackup))
+                || !validateKit(root, exe, gameId, kit, SteamApiMode::UcOnline2, target).isEmpty()
+                || target != engine || !restore(root, statePath, state).isEmpty()
+                || !enableSteamApiMode(root, statePath, exe, gameId, kit, SteamApiMode::UcOnline2, engine).isEmpty())
+                return false;
+        }
+    }
 
     // Each atomic write is safe to retry. Leave the original restore records untouched.
     const auto desired = ucConfig(gameId, *overlay);

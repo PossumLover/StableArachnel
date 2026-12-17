@@ -329,6 +329,24 @@ bool ProcessLauncher::launch(const ResolvedLaunch& launch, QString* errorOut, qi
 
 #if defined(Q_OS_WIN)
     Q_UNUSED(logFilePath);
+    if (launch.requireChildEnvironment) {
+        QProcess child;
+        child.setProgram(launch.program);
+        child.setArguments(launch.arguments);
+        child.setWorkingDirectory(workDir);
+        child.setProcessEnvironment(launch.environment);
+        qint64 pid = 0;
+        if (!child.startDetached(&pid)) {
+            if (errorOut)
+                *errorOut = child.errorString();
+            return false;
+        }
+        const auto handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
+                                        FALSE, static_cast<DWORD>(pid));
+        if (!adoptWindowsProcess(handle, processIdOut) && processIdOut)
+            *processIdOut = pid;
+        return true;
+    }
     return launchWindowsDetached(launch, workDir, errorOut, processIdOut);
 #else
     writeReplayScript(launch, workDir, logFilePath);

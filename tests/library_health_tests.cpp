@@ -519,6 +519,44 @@ private slots:
         QVERIFY(detectGameComponents(root.path(), "Game.exe").photon.isEmpty());
     }
 
+    void unrealBootstrapSteamLibrary()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QDir root(temp.path());
+        const auto exe = root.filePath("Game.exe");
+        const auto adjacent = root.filePath("steam_api64.dll");
+        const auto engine = root.filePath("Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api64.dll");
+        const auto shipping = root.filePath("Game/Binaries/Win64/Game-Win64-Shipping.exe");
+        QVERIFY(root.mkpath(QFileInfo(engine).path()));
+        QVERIFY(root.mkpath(QFileInfo(shipping).path()));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(adjacent, peHeader()));
+        QVERIFY(writeFile(engine, peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        const auto uc = SteamApiMode::UcOnline2;
+        // Simulate an existing install that picked the bootstrapper's copy.
+        QCOMPARE(changeSteamApiMode(temp.path(), exe, "123", kit, uc), QString());
+        QCOMPARE(activeSteamApiDll(temp.path(), exe), adjacent);
+        QVERIFY(setUcSteamOverlay(temp.path(), false));
+        QVERIFY(writeFile(shipping, peHeader()));
+        QVERIFY(prepareUcMultiplayer(temp.path(), "123"));
+        QCOMPARE(activeSteamApiDll(temp.path(), exe), engine);
+        QVERIFY(ucSteamOverlay(temp.path()) == false);
+        QVERIFY(prepareUcMultiplayer(temp.path(), "123"));
+        QCOMPARE(changeSteamApiMode(temp.path(), {}, {}, {}, SteamApiMode::Original), QString());
+
+        QCOMPARE(changeSteamApiMode(temp.path(), exe, "123", kit, uc), QString());
+        QCOMPARE(activeSteamApiDll(temp.path(), exe), engine);
+        QCOMPARE(changeSteamApiMode(temp.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        for (const auto& path : {adjacent, engine}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), peHeader());
+            QVERIFY(!QFileInfo::exists(path + ".sprout-offline-original"));
+        }
+    }
+
     void unrealDetection()
     {
         QTemporaryDir root;

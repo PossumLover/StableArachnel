@@ -22,6 +22,8 @@ struct ResolvedLaunch {
     /** The game runs under Proton. The prefix and Wine-only settings exist only then. */
     bool viaProton = false;
     bool unsetSteamAppId = false;
+    // The default Windows shell launch inherits the parent environment.
+    bool requireChildEnvironment = false;
 };
 
 QStringList splitLaunchArguments(const QString& text);

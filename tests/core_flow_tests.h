@@ -87,6 +87,9 @@ private slots:
     void splitLaunchArguments_data();
     void splitLaunchArguments();
     void resolveNativeLaunch();
+#ifdef Q_OS_WIN
+    void detachedLaunchUsesChildEnvironment();
+#endif
     void resolveProtonLaunch();
 #ifdef Q_OS_WIN
     void steamShimBypassesWrapper();

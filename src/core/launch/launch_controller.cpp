@@ -1273,6 +1273,14 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
     applyVrLaunchMode(gameCopy, *info);
 
     ResolvedLaunch resolved = resolveLaunch(*info, gameCopy, *m_settings, m_protons);
+    if (!refix.present() && mode == SteamApiMode::UcOnline2
+        && realSteamAppId(gameCopy) == QStringLiteral("892970")) {
+        // Valheim reads SteamAppId before Steamworks initializes. Only its startup
+        // check needs the game ID. Leave the UC runtime and overlay settings alone.
+        resolved.environment.insert(QStringLiteral("SteamAppId"), realSteamAppId(gameCopy));
+        resolved.requireChildEnvironment = true;
+        logLine(QStringLiteral("Valheim: Using original SteamAppId for startup."));
+    }
     if (resolved.program.isEmpty()) {
         const QString notFound =
             QCoreApplication::translate("Core", "Executable not found for %1").arg(gameCopy.title);

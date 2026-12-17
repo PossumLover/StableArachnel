@@ -2,6 +2,8 @@
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
 #include "steam_registration.h"
+#include "process_launcher.h"
+#include "process_tracker.h"
 #include "steam_startup.h"
 #include <QSettings>
 
@@ -94,6 +96,33 @@ void CoreFlowTests::detectVrGameFiles()
     QCOMPARE(detection.hasVrLibraries, hasLibraries);
     QCOMPARE(detection.suggestedArgs, args);
 }
+
+#ifdef Q_OS_WIN
+void CoreFlowTests::detachedLaunchUsesChildEnvironment()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const auto parentId = qgetenv("SteamAppId");
+    ResolvedLaunch launch;
+    launch.program = QDir(qEnvironmentVariable("SystemRoot")).filePath("System32/cmd.exe");
+    launch.workingDirectory = files.path();
+    launch.arguments = {"/d", "/c", "echo", "%SteamAppId%-%SteamGameId%", ">ids.txt"};
+    launch.requireChildEnvironment = true;
+    launch.environment = QProcessEnvironment::systemEnvironment();
+    launch.environment.insert("SteamAppId", "892970");
+    launch.environment.insert("SteamGameId", "480");
+    qint64 pid = 0;
+    QString error;
+    QVERIFY2(ProcessLauncher::launch(launch, &error, &pid), qPrintable(error));
+    QVERIFY(pid > 0);
+    QTRY_VERIFY(!ProcessTracker::isProcessRunning(pid));
+    ProcessTracker::release(pid);
+    QFile result(files.filePath("ids.txt"));
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    QCOMPARE(result.readAll().trimmed(), "892970-480");
+    QCOMPARE(qgetenv("SteamAppId"), parentId);
+}
+#endif
 
 void CoreFlowTests::resolveNativeLaunch()
 {
