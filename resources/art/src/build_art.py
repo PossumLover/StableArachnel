@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Build Sprout's meadow artwork from the SVG templates beside this file.
+"""Build Sprout's hills banner and emblem from the SVG templates beside this file.
 
 Run python resources/art/src/build_art.py with Pillow and either rsvg-convert or CairoSVG.
 The theme-specific SVGs and PNGs are checked in so app builds need no renderer.
+hero-spray-*.png and vignette-*.png are painted raster art with no SVG source;
+this script leaves them alone.
 """
 from pathlib import Path
 import shutil
@@ -32,24 +34,14 @@ PALETTES = {
     ),
 }
 
-SKY_DISC = {
-    "light": '<circle r="40" fill="$sun"/>',
-    "dark": '<path d="M21-34A40 40 0 1 0 36 18A34 34 0 0 1 21-34Z" fill="$sun"/>',
-}
-
-
 def template(name):
     return Template((HERE / f"{name}.svg.in").read_text(encoding="utf-8"))
 
 
 def illustration(name, mode):
     colors = PALETTES[mode]
-    symbols = {}
-    if name in ("hero-spray", "vignette"):
-        symbols["sky_disc"] = Template(SKY_DISC[mode]).substitute(colors)
-    if name in ("vignette", "hills"):
-        symbols["glasshouse"] = template("glasshouse").substitute(colors)
-    return template(name).substitute(colors, **symbols)
+    glasshouse = template("glasshouse").substitute(colors)
+    return template(name).substitute(colors, glasshouse=glasshouse)
 
 
 def rasterize(name, width, output=None):
@@ -76,8 +68,7 @@ def build_emblem():
 
 if __name__ == "__main__":
     for mode in PALETTES:
-        for scene, width in (("hills", 2400), ("hero-spray", 900), ("vignette", 400)):
-            name = f"{scene}-{mode}"
-            (HERE / f"{name}.svg").write_bytes(illustration(scene, mode).encode("utf-8"))
-            rasterize(name, width)
+        name = f"hills-{mode}"
+        (HERE / f"{name}.svg").write_bytes(illustration("hills", mode).encode("utf-8"))
+        rasterize(name, 2400)
     build_emblem()
