@@ -286,16 +286,21 @@ std::optional<UcEosConfig> parseUcEosSection(const QByteArray& tail)
 }
 
 QByteArray ucConfig(const QString& appId, bool overlay = true, bool legacy = false,
-                    const UcEosConfig& eos = {})
+                    const UcEosConfig& eos = {}, bool unlock = true)
 {
     // The multiplayer ID is separate from the game that owns the install and saves.
     const QByteArray id = appId.toLatin1();
     const QByteArray multiplayer = legacy ? id : QByteArray(kUcMultiplayerId);
-    return "[Settings]\nAppId=" + multiplayer + "\nogAppId=" + id
-        + "\nForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n"
-          "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n"
-        + (overlay ? "LoadOverlay=yes\n" : "LoadOverlay=no\n")
-        + ucEosSection(eos);
+    QByteArray config = "[Settings]\nAppId=" + multiplayer + "\nogAppId=" + id + "\n";
+    if (unlock)
+        config += "ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n";
+    else
+        config += "ForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n";
+    config += "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
+    config += overlay ? "LoadOverlay=yes\n" : "LoadOverlay=no\n";
+    if (unlock)
+        config += "[DLC]\nUnlockAll=1\n";
+    return config + ucEosSection(eos);
 }
 
 struct UcIniConfig {
@@ -303,33 +308,40 @@ struct UcIniConfig {
     UcEosConfig eos;
 };
 
+std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& base,
+                                           bool overlay)
+{
+    if (bytes == base)
+        return UcIniConfig{overlay, {}};
+    if (!bytes.startsWith(base))
+        return std::nullopt;
+    const auto eos = parseUcEosSection(bytes.mid(base.size()));
+    if (!eos)
+        return std::nullopt;
+    return UcIniConfig{overlay, *eos};
+}
+
 std::optional<UcIniConfig> readUcConfig(const QString& path, const QString& appId)
 {
     if (QFileInfo(path).isSymLink() || QFileInfo(path).size() > 8192)
         return std::nullopt;
     const auto bytes = fileData(path);
-    // Accept Sprout templates, including pre-Spacewar previews, with an optional
-    // canonical [EOS] section appended.
-    for (const bool legacy : {false, true}) {
-        for (const bool overlay : {true, false}) {
-            const auto base = ucConfig(appId, overlay, legacy);
-            if (bytes == base)
-                return UcIniConfig{overlay, {}};
-            if (bytes.startsWith(base)) {
-                const auto eos = parseUcEosSection(bytes.mid(base.size()));
-                if (eos)
-                    return UcIniConfig{overlay, *eos};
+    // Accept current templates, previous Sprout templates and pre-Spacewar previews,
+    // each with an optional canonical [EOS] section appended.
+    for (const bool unlock : {true, false}) {
+        for (const bool legacy : {false, true}) {
+            for (const bool overlay : {true, false}) {
+                const auto base = ucConfig(appId, overlay, legacy, {}, unlock);
+                if (const auto parsed = parseUcTemplate(bytes, base, overlay))
+                    return parsed;
             }
-        }
-        // Versions before the overlay setting wrote the same block without it.
-        const auto enabled = ucConfig(appId, true, legacy);
-        const auto noOverlay = enabled.first(enabled.lastIndexOf("LoadOverlay="));
-        if (bytes == noOverlay)
-            return UcIniConfig{true, {}};
-        if (bytes.startsWith(noOverlay)) {
-            const auto eos = parseUcEosSection(bytes.mid(noOverlay.size()));
-            if (eos)
-                return UcIniConfig{true, *eos};
+            if (unlock)
+                continue;
+            // Oldest templates omitted the overlay setting.
+            const auto enabled = ucConfig(appId, true, legacy, {}, false);
+            const auto noOverlay = enabled.first(enabled.lastIndexOf("LoadOverlay="));
+            if (const auto parsed = parseUcTemplate(bytes, noOverlay, true))
+                return parsed;
         }
     }
     return std::nullopt;

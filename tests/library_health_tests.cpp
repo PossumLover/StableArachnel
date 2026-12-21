@@ -377,9 +377,10 @@ private slots:
         const QByteArray configured = file.readAll();
         file.close();
         QVERIFY(configured.contains("\nAppId=480\nogAppId=123\n"));
-        QVERIFY(configured.contains("PassthroughTicket=true\n"));
-        QVERIFY(configured.contains("ForceOwnership=false\n"));
-        QVERIFY(configured.contains("EmulateTicket=false\n"));
+        QVERIFY(configured.contains("PassthroughTicket=false\n"));
+        QVERIFY(configured.contains("ForceOwnership=true\n"));
+        QVERIFY(configured.contains("EmulateTicket=true\n"));
+        QVERIFY(configured.contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
 
         QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
         QCOMPARE(installedSteamApiMode(root.path()), SteamApiMode::Original);
@@ -437,6 +438,45 @@ private slots:
         QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
     }
 
+    void ucLegacyOwnershipConfigUpgrades()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto ini = root.filePath("union-crax.ini");
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const QByteArray previousSettings =
+            "ForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n"
+            "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
+        QVERIFY(writeFile(ini, "[Settings]\nAppId=480\nogAppId=123\n" + previousSettings
+                                  + "LoadOverlay=no\n[EOS]\nKeepGameApp=1\n"));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QCOMPARE(ucSteamOverlay(root.path()).value_or(true), false);
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QVERIFY(read(ini).endsWith(
+            "LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
+
+        QVERIFY(writeFile(ini, "[Settings]\nAppId=480\nogAppId=123\n" + previousSettings
+                                  + "[EOS]\nKeepGameApp=1\n"));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QCOMPARE(ucSteamOverlay(root.path()).value_or(false), true);
+        QVERIFY(setUcEosConfig(root.path(), UcEosConfig{}));
+        const auto upgraded = read(ini);
+        QVERIFY(upgraded.contains(
+            "ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n"));
+        QVERIFY(upgraded.endsWith("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
+        QVERIFY(!upgraded.contains("[EOS]"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+    }
+
     void ucOverlayRoundTrip()
     {
         QTemporaryDir root;
@@ -455,13 +495,17 @@ private slots:
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
         };
         const auto initial = contents();
-        QVERIFY(initial.endsWith("LoadOverlay=yes\n"));
-        const auto legacy = initial.first(initial.lastIndexOf("LoadOverlay="));
+        QVERIFY(initial.endsWith("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
+        // A config that pre-dates the LoadOverlay setting defaults to overlay on.
+        const QByteArray legacy =
+            "[Settings]\nAppId=480\nogAppId=123\n"
+            "ForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n"
+            "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
         QVERIFY(writeFile(ini, legacy));
         QVERIFY(ucSteamOverlay(root.path()).value_or(false));
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
         QVERIFY(setUcSteamOverlay(root.path(), false));
-        QCOMPARE(contents(), legacy + "LoadOverlay=no\n");
+        QVERIFY(contents().endsWith("LoadOverlay=no\n[DLC]\nUnlockAll=1\n"));
         QVERIFY(!ucSteamOverlay(root.path()).value_or(true));
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
         QVERIFY(setUcSteamOverlay(root.path(), true));
@@ -514,11 +558,11 @@ private slots:
         QCOMPARE(read(plugin), expectedPlugin);
         const QByteArray configured = read(ini);
         QVERIFY(configured.endsWith(
-            "LoadOverlay=yes\n[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\n"
+            "LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\n"
             "ClientId=client\nClientSecret=secret\nDisplayName=Player One\nKeepGameApp=1\n"
             "NoPresence=1\nVerboseLog=1\n"));
         QVERIFY(setUcSteamOverlay(root.path(), false));
-        QVERIFY(read(ini).contains("LoadOverlay=no\n[EOS]\nProductId=prod\n"));
+        QVERIFY(read(ini).contains("LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nProductId=prod\n"));
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
 
         UcEosConfig partial;
@@ -526,7 +570,7 @@ private slots:
         partial.keepGameApp = true;
         QVERIFY(setUcEosConfig(root.path(), partial));
         const QByteArray partialIni = read(ini);
-        QVERIFY(partialIni.endsWith("LoadOverlay=no\n[EOS]\nKeepGameApp=1\n"));
+        QVERIFY(partialIni.endsWith("LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
         QVERIFY(!partialIni.contains("ProductId="));
         QCOMPARE(ucSteamOverlay(root.path()).value_or(true), false);
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
@@ -577,7 +621,8 @@ private slots:
             const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
             QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, eos), QString());
             QCOMPARE(read(plugin), expectedPlugin);
-            QVERIFY(read(ini).endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\nNoPresence=1\n"));
+            QVERIFY(read(ini).endsWith(
+                "LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\nNoPresence=1\n"));
             const QByteArray configured = read(ini);
             QVERIFY(QFile::remove(plugin));
             QVERIFY(prepareUcMultiplayer(root.path(), "123"));

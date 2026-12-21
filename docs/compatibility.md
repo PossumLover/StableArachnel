@@ -9,7 +9,7 @@ Open an installed game in Sprout and go to **Game settings → Compatibility mod
 | Online Fix | Enables the existing Online Fix package. This option appears only when Sprout detects one. |
 | Offline Mode | Uses the offline DLL or a custom offline DLL you select. |
 | ReFix | Detects a separately installed ReFix LAN or Mixed setup and launches the selected Windows Steam game. |
-| UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with Spacewar (480) for multiplayer and local saves. |
+| UC-ONLINE2 | Uses the bundled Steam API DLL matching the Windows game, with Spacewar (480) for multiplayer, all DLC ownership answers and local saves. |
 
 ## Multiplayer recommendations
 
@@ -38,7 +38,7 @@ A game can still reject the launch after Steam starts. In Windows testing with r
 
 Steam may show **Spacewar** while playing. Sprout uses App ID 480 for multiplayer and keeps the game's ID in `ogAppId` and your library. Existing Sprout-generated configurations update automatically at launch. The overlay preference and original backups are preserved. Custom configurations require review.
 
-This mode targets Steam multiplayer in Windows games. It requests genuine Steam tickets. The bundled `EOS_custom.dll` plugin supports optional Epic redirects and login options; the other upstream backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
+This mode targets Steam multiplayer in Windows games. Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC (`[DLC] UnlockAll=1`), answer Steam ownership checks for the game's real App ID (`ForceOwnership=true`), and emulate peer-validated Steam auth tickets (`EmulateTicket=true`, `PassthroughTicket=false`) so sessions do not reject tickets issued for Spacewar. Games that build a DLC list by enumerating Steam DLC still need explicit `[DLC]` entries; `UnlockAll` answers ownership queries for any DLC ID. Publisher servers that validate tickets or ownership server-side cannot be bypassed this way. The bundled `EOS_custom.dll` plugin supports optional Epic redirects and login options; the other upstream backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
 
 ### Switching modes and saves
 

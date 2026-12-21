@@ -859,6 +859,8 @@ void CoreFlowTests::ucEosSettings()
     QVERIFY(stored.value("noPresence").toBool());
     QVERIFY(!stored.value("verboseLog").toBool());
     QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
+    QVERIFY(readIni().contains("ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n"));
+    QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\n"));
     QVERIFY(readIni().contains(
         "[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\nClientId=client\n"
         "ClientSecret=secret\nDisplayName=Player\nKeepGameApp=1\nNoPresence=1\n"));
@@ -868,10 +870,10 @@ void CoreFlowTests::ucEosSettings()
         {"productId", "prod"}, {"keepGameApp", true},
     });
     QVERIFY(!details().value("ucEosConfigComplete").toBool());
-    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\n"));
+    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
     QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
     QVERIFY(prepareUcMultiplayer(install.path(), "321"));
-    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\n"));
+    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
     QVERIFY(QFileInfo::exists(plugin));
 
     library->setGameCompatibilityMode(game.id, "original");
