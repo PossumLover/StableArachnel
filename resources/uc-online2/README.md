@@ -1,8 +1,8 @@
 # UC-ONLINE2
 
-Bundled from [v1.20.23](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.23) at [`8e8e09bd0607721082c1c95d017b0cb2fa38e4f4`](https://github.com/LukeWarmSodas/uc-online2/tree/8e8e09bd0607721082c1c95d017b0cb2fa38e4f4). See [LICENSE.md](LICENSE.md).
+Bundled from [v1.20.24](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.24) at [`0c4c93c886b3ee00585ad628e06f601a0f39ff9d`](https://github.com/LukeWarmSodas/uc-online2/tree/0c4c93c886b3ee00585ad628e06f601a0f39ff9d). See [LICENSE.md](LICENSE.md).
 
-Release archive SHA-256 is `8f51482be3b3eeb4bf4d5ab011b5c11179ed3ec15a9632f0e7eda48650892d94`.
+Release archive SHA-256 is `13107f73a8ba90a6eb978d64a001c9b52893a38a7507d19e2260c89bb4228e7d`.
 
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
 It leaves Steam ownership and ticket checks enabled
@@ -11,5 +11,5 @@ Compatibility mode**. Selecting **Original files** restores the previous Steam A
 
 | File | SHA-256 |
 | --- | --- |
-| `x86/steam_api.dll` | `16cdd7b711ab6aebcb56378d0ebf12ef241a61c1a26ce3aa07bf99d844e8d62b` |
-| `x64/steam_api64.dll` | `f1128bd455fa887eb728b9d738b49396a25bce82cd87fdd9a2f7f4fcbd7d4052` |
+| `x86/steam_api.dll` | `82f2f9a0ae44d60d188d18814e09cb2a5a1802b836d15e13786954cb440c5845` |
+| `x64/steam_api64.dll` | `558848455e8200a0820219cde038f61e3363263336358c8d44232b31334db000` |
