@@ -859,7 +859,7 @@ void CoreFlowTests::ucEosSettings()
     QVERIFY(stored.value("noPresence").toBool());
     QVERIFY(!stored.value("verboseLog").toBool());
     QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
-    QVERIFY(readIni().contains("ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n"));
+    QVERIFY(readIni().contains("ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
     QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\n"));
     QVERIFY(readIni().contains(
         "[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\nClientId=client\n"

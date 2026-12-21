@@ -1,6 +1,6 @@
 # UC-ONLINE2 manual playtest
 
-Test only Steam games you own. Sprout enables DLC ownership answers and emulated peer-validated Steam tickets for UC-ONLINE2 (`[DLC] UnlockAll=1`, `ForceOwnership=true`, `EmulateTicket=true`). A successful launch alone verifies neither ownership nor multiplayer.
+Test only Steam games you own. Sprout enables DLC ownership answers and emulated peer-validated Steam tickets for UC-ONLINE2 (`[DLC] UnlockAll=1`, `ForceOwnership=false`, `EmulateTicket=true`). A successful launch alone verifies neither ownership nor multiplayer.
 
 ## Prepare
 

@@ -285,20 +285,28 @@ std::optional<UcEosConfig> parseUcEosSection(const QByteArray& tail)
     return normalized;
 }
 
+struct UcTemplate
+{
+    bool forceOwnership = false;
+    bool emulateTicket = true;
+    bool unlockDlc = true;
+};
+
 QByteArray ucConfig(const QString& appId, bool overlay = true, bool legacy = false,
-                    const UcEosConfig& eos = {}, bool unlock = true)
+                    const UcEosConfig& eos = {}, const UcTemplate& options = {})
 {
     // The multiplayer ID is separate from the game that owns the install and saves.
     const QByteArray id = appId.toLatin1();
     const QByteArray multiplayer = legacy ? id : QByteArray(kUcMultiplayerId);
     QByteArray config = "[Settings]\nAppId=" + multiplayer + "\nogAppId=" + id + "\n";
-    if (unlock)
-        config += "ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n";
+    config += options.forceOwnership ? "ForceOwnership=true\n" : "ForceOwnership=false\n";
+    if (options.emulateTicket)
+        config += "EmulateTicket=true\nPassthroughTicket=false\n";
     else
-        config += "ForceOwnership=false\nEmulateTicket=false\nPassthroughTicket=true\n";
+        config += "EmulateTicket=false\nPassthroughTicket=true\n";
     config += "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
     config += overlay ? "LoadOverlay=yes\n" : "LoadOverlay=no\n";
-    if (unlock)
+    if (options.unlockDlc)
         config += "[DLC]\nUnlockAll=1\n";
     return config + ucEosSection(eos);
 }
@@ -326,19 +334,24 @@ std::optional<UcIniConfig> readUcConfig(const QString& path, const QString& appI
     if (QFileInfo(path).isSymLink() || QFileInfo(path).size() > 8192)
         return std::nullopt;
     const auto bytes = fileData(path);
-    // Accept current templates, previous Sprout templates and pre-Spacewar previews,
-    // each with an optional canonical [EOS] section appended.
-    for (const bool unlock : {true, false}) {
+    // Accept current templates, the ForceOwnership=true template, previous disabled
+    // templates and pre-Spacewar previews, each with an optional [EOS] section appended.
+    const UcTemplate templates[] = {
+        {},
+        {true, true, true},
+        {false, false, false},
+    };
+    for (const auto& options : templates) {
         for (const bool legacy : {false, true}) {
             for (const bool overlay : {true, false}) {
-                const auto base = ucConfig(appId, overlay, legacy, {}, unlock);
+                const auto base = ucConfig(appId, overlay, legacy, {}, options);
                 if (const auto parsed = parseUcTemplate(bytes, base, overlay))
                     return parsed;
             }
-            if (unlock)
+            if (options.emulateTicket || options.unlockDlc)
                 continue;
             // Oldest templates omitted the overlay setting.
-            const auto enabled = ucConfig(appId, true, legacy, {}, false);
+            const auto enabled = ucConfig(appId, true, legacy, {}, options);
             const auto noOverlay = enabled.first(enabled.lastIndexOf("LoadOverlay="));
             if (const auto parsed = parseUcTemplate(bytes, noOverlay, true))
                 return parsed;

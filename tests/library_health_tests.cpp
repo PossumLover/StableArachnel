@@ -378,7 +378,7 @@ private slots:
         file.close();
         QVERIFY(configured.contains("\nAppId=480\nogAppId=123\n"));
         QVERIFY(configured.contains("PassthroughTicket=false\n"));
-        QVERIFY(configured.contains("ForceOwnership=true\n"));
+        QVERIFY(configured.contains("ForceOwnership=false\n"));
         QVERIFY(configured.contains("EmulateTicket=true\n"));
         QVERIFY(configured.contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
 
@@ -461,6 +461,8 @@ private slots:
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
         QCOMPARE(ucSteamOverlay(root.path()).value_or(true), false);
         QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QVERIFY(read(ini).contains(
+            "ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
         QVERIFY(read(ini).endsWith(
             "LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
 
@@ -471,9 +473,25 @@ private slots:
         QVERIFY(setUcEosConfig(root.path(), UcEosConfig{}));
         const auto upgraded = read(ini);
         QVERIFY(upgraded.contains(
-            "ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n"));
+            "ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
         QVERIFY(upgraded.endsWith("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
         QVERIFY(!upgraded.contains("[EOS]"));
+
+        // Configs written while ForceOwnership was enabled stay accepted and are
+        // rewritten with ownership forcing off.
+        const QByteArray forcedSettings =
+            "ForceOwnership=true\nEmulateTicket=true\nPassthroughTicket=false\n"
+            "GetStubbedLol=false\nLocalSaves=true\nPluginsFolder=.sprout-uc-online2-plugins\n";
+        QVERIFY(writeFile(ini, "[Settings]\nAppId=480\nogAppId=123\n" + forcedSettings
+                                  + "LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
+        QCOMPARE(ucSteamOverlay(root.path()).value_or(true), false);
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        const auto healed = read(ini);
+        QVERIFY(healed.contains(
+            "ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
+        QVERIFY(!healed.contains("ForceOwnership=true"));
+        QVERIFY(healed.endsWith(
+            "LoadOverlay=no\n[DLC]\nUnlockAll=1\n[EOS]\nKeepGameApp=1\n"));
         QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
     }
 

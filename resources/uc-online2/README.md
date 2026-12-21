@@ -6,9 +6,9 @@ Release archive SHA-256 is `a2540cb5d63f0b82c6f16da7f3226336093bc4ef3d689f68f2c3
 
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
 For multiplayer Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC
-(`[DLC] UnlockAll=1`), answer Steam ownership checks for the game's real App ID
-(`ForceOwnership=true`), and emulate peer-validated Steam auth tickets (`EmulateTicket=true`,
-`PassthroughTicket=false`) so sessions do not reject tickets issued for Spacewar. Games that
+(`[DLC] UnlockAll=1`) and emulate peer-validated Steam auth tickets (`EmulateTicket=true`,
+`PassthroughTicket=false`) so sessions do not reject tickets issued for Spacewar, while
+leaving Steam ownership forcing off (`ForceOwnership=false`). Games that
 enumerate their DLC through Steam still need explicit `[DLC]` entries, and publisher servers
 that validate tickets or ownership server-side are unaffected. `GetStubbedLol` stays off.
 For 64-bit games Sprout also bundles the optional `EOS_custom.dll` plugin, deploys it to
