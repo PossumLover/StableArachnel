@@ -38,7 +38,7 @@ A game can still reject the launch after Steam starts. In Windows testing with r
 
 Steam may show **Spacewar** while playing. Sprout uses App ID 480 for multiplayer and keeps the game's ID in `ogAppId` and your library. Existing Sprout-generated configurations update automatically at launch. The overlay preference and original backups are preserved. Custom configurations require review.
 
-This mode targets Steam multiplayer in Windows games. It requests genuine Steam tickets. The optional backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
+This mode targets Steam multiplayer in Windows games. It requests genuine Steam tickets. The bundled `EOS_custom.dll` plugin supports optional Epic redirects and login options; the other upstream backend plugins and overlay proxies from the upstream patcher are not installed. Games that require a separate multiplayer service may need additional support. Local saves may differ from your Steam Cloud saves. Changing modes does not migrate saves.
 
 ### Switching modes and saves
 
@@ -49,6 +49,14 @@ On Windows, Sprout remembers Steam’s registered process before launching Onlin
 ### Steam overlay and Photon
 
 **Steam overlay (Shift+Tab)** starts enabled each time you select UC-ONLINE2. Enable it in Steam as well. Close the game before changing the switch. Sprout remembers it for this installation while UC-ONLINE2 is active. Turn it off and retry if startup hangs. Steam can use a different shortcut if you customized it.
+
+### EOS_custom plugin
+
+For 64-bit UC-ONLINE2 installations Sprout deploys the bundled `EOS_custom.dll` into `.sprout-uc-online2-plugins` beside the game executable and repairs a missing copy before launch. Selecting **Original files** removes the Sprout-installed copy; if you replaced the DLL yourself, Sprout leaves your file in place.
+
+Open **Game settings → Compatibility → EOS_custom plugin settings** while UC-ONLINE2 is active. The optional values are saved per game and written to the `[EOS]` section of `union-crax.ini`; changing them while the mode is active updates the file immediately. Close the game before saving. Enter all five Epic IDs (`ProductId`, `SandboxId`, `DeploymentId`, `ClientId`, `ClientSecret`) to redirect EOS; partial IDs are kept in your library but omitted from `union-crax.ini` until all five are filled. `DisplayName` defaults to `Player`. `KeepGameApp` keeps the game's own Epic app for Device ID login without a redirect and works without credentials. `NoPresence` disables EOS presence (needed by StarRupture); `VerboseLog` enables plugin logging. No default Epic app credentials are included in the bundled plugin, so redirects require your own IDs.
+
+Upstream reports working support for Forever Skies (1641960), Palworld (1623730), StarRupture (1631270, with `NoPresence` enabled) and community-tested Subnautica 2 (1962700). Test multiplayer after game updates, and switch to **Original files** if the game rejects the redirected EOS session.
 
 ### What Sprout detects
 

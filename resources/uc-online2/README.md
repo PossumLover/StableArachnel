@@ -5,11 +5,24 @@ Bundled from [v1.20.25](https://github.com/LukeWarmSodas/uc-online2/releases/tag
 Release archive SHA-256 is `a2540cb5d63f0b82c6f16da7f3226336093bc4ef3d689f68f2c3cbff02bf2ff3`.
 
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
-It leaves Steam ownership and ticket checks enabled
-and does not install the optional plugins. Set the preferred layer in **Game Settings →
-Compatibility mode**. Selecting **Original files** restores the previous Steam API files.
+It leaves Steam ownership and ticket checks enabled.
+For 64-bit games Sprout also bundles the optional `EOS_custom.dll` plugin, deploys it to
+`.sprout-uc-online2-plugins` beside the game executable, and reads optional `[EOS]` settings
+from `union-crax.ini` (configured in **Game Settings → Compatibility → EOS_custom plugin
+settings**). No default Epic app credentials are baked into the binary: enter all five
+Epic IDs in the plugin settings to redirect EOS, or enable `KeepGameApp`. Set the preferred
+layer in **Game Settings → Compatibility mode**. Selecting **Original files** restores the
+previous Steam API files and removes the Sprout-installed plugin copy; a replacement DLL
+you supplied is left in place.
+
+`EOS_custom.dll` was built with MinGW-w64 g++ from the v1.20.25 plugin sources
+(`EOS_custom_plugin.cpp`, `eos_baked_creds.h`, `eos_auth_fallback.h`,
+`eos_steam_accounts.h`), with MinHook 1.3.4 built from source and a fully static C/C++
+runtime. Upstream's release pipeline normally supplies baked credentials; this build has
+none, so user-supplied `[EOS]` credentials or `KeepGameApp=1` are required for redirects.
 
 | File | SHA-256 |
 | --- | --- |
 | `x86/steam_api.dll` | `964faba08365d7f6678e7d2aab36dc734d0505e20acb8309a8c34f4b18fcfd61` |
 | `x64/steam_api64.dll` | `b1bc05d93fe4e49e365b9f31b8b51fcdb82e6fb1b9c4e7377682ba3666444ade` |
+| `plugins/EOS_custom.dll` | `1921e63fb91f7a3184bd393c6684e097e65cdf0507bfb80eed92aeda826e301d` |

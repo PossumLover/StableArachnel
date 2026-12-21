@@ -76,6 +76,17 @@ bool validGame(const QJsonObject& game)
     if (!kind.isUndefined()
         && (kind.toInt(-1) < 0 || kind.toInt() > static_cast<int>(InstallKind::FixDownload)))
         return false;
+    const auto eos = game.value(QStringLiteral("ucEosConfig"));
+    if (!eos.isUndefined()) {
+        if (!eos.isObject())
+            return false;
+        const auto config = eos.toObject();
+        if (!fieldsMatch(config, QJsonValue::String,
+                         {"productId", "sandboxId", "deploymentId", "clientId", "clientSecret",
+                          "displayName"})
+            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "verboseLog"}))
+            return false;
+    }
     return validChildren(game.value(QStringLiteral("components")), true)
         && validChildren(game.value(QStringLiteral("launchOptions")), false);
 }

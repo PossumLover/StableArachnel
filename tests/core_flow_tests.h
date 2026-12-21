@@ -122,6 +122,7 @@ private slots:
     void reFixExternalInstall();
     void automaticCompatibility();
     void switchCompatibilityModes();
+    void ucEosSettings();
     void setExecutableByName_data();
     void setExecutableByName();
     void savedExecutableNameIsRepaired();

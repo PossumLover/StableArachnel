@@ -278,6 +278,7 @@ function(sprout_add_uc_online2 target)
         FILES
             resources/uc-online2/x86/steam_api.dll
             resources/uc-online2/x64/steam_api64.dll
+            resources/uc-online2/plugins/EOS_custom.dll
             resources/uc-online2/LICENSE.md
             resources/uc-online2/README.md
     )
@@ -346,7 +347,8 @@ if(TARGET Qt6::Test)
 
     add_executable(online_fix_overlay_tests tests/online_fix_overlay_tests.cpp
         src/core/install/online_fix_overlay.cpp src/core/install/unsteam_overlay.cpp
-        src/core/install/steam_api_mode.cpp src/core/util/file_utils.cpp)
+        src/core/install/steam_api_mode.cpp src/core/install/uc_eos_config.cpp
+        src/core/util/file_utils.cpp)
     target_include_directories(online_fix_overlay_tests PRIVATE ${ARACHNEL_CORE_INCLUDE_DIRS})
     target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)

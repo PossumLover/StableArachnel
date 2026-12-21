@@ -475,6 +475,182 @@ private slots:
         QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
     }
 
+    void ucEosPluginRoundTrip()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto ini = root.filePath("union-crax.ini");
+        const auto pluginDir = root.filePath(".sprout-uc-online2-plugins");
+        const auto plugin = root.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QFile resource(QStringLiteral(":/uc-online2/plugins/EOS_custom.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        const QByteArray expectedPlugin = resource.readAll();
+        QVERIFY(!expectedPlugin.isEmpty());
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        QVERIFY(writeFile(ini, "user config"));
+
+        UcEosConfig eos;
+        eos.productId = " prod\n";
+        eos.sandboxId = "sand";
+        eos.deploymentId = "dep";
+        eos.clientId = "client";
+        eos.clientSecret = "secret";
+        eos.displayName = " Player One\r";
+        eos.keepGameApp = true;
+        eos.noPresence = true;
+        eos.verboseLog = true;
+        QVERIFY(!setUcEosConfig(root.path(), eos));
+        QVERIFY(!QFileInfo::exists(plugin));
+
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, eos), QString());
+        QCOMPARE(read(plugin), expectedPlugin);
+        const QByteArray configured = read(ini);
+        QVERIFY(configured.endsWith(
+            "LoadOverlay=yes\n[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\n"
+            "ClientId=client\nClientSecret=secret\nDisplayName=Player One\nKeepGameApp=1\n"
+            "NoPresence=1\nVerboseLog=1\n"));
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        QVERIFY(read(ini).contains("LoadOverlay=no\n[EOS]\nProductId=prod\n"));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+
+        UcEosConfig partial;
+        partial.productId = "only";
+        partial.keepGameApp = true;
+        QVERIFY(setUcEosConfig(root.path(), partial));
+        const QByteArray partialIni = read(ini);
+        QVERIFY(partialIni.endsWith("LoadOverlay=no\n[EOS]\nKeepGameApp=1\n"));
+        QVERIFY(!partialIni.contains("ProductId="));
+        QCOMPARE(ucSteamOverlay(root.path()).value_or(true), false);
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+
+        QVERIFY(setUcEosConfig(root.path(), UcEosConfig{}));
+        QVERIFY(!read(ini).contains("[EOS]"));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+
+        QVERIFY(setUcEosConfig(root.path(), eos));
+        QVERIFY(writeFile(ini, "custom"));
+        QVERIFY(!setUcEosConfig(root.path(), eos));
+        QCOMPARE(read(ini), "custom");
+        QVERIFY(!ucSteamOverlay(root.path()).has_value());
+        QVERIFY(activeSteamApiDll(root.path(), exe).isEmpty());
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(read(ini), "user config");
+        QVERIFY(!QFileInfo::exists(plugin));
+        QVERIFY(!QFileInfo::exists(pluginDir));
+        QVERIFY(!QFileInfo::exists(root.filePath(".sprout-offline.json")));
+        const auto edits = QDir(root.path()).entryList({"union-crax.ini.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(read(root.filePath(edits.first())), "custom");
+    }
+
+    void ucEosPluginReconcileAndPreserveReplacement()
+    {
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QFile resource(QStringLiteral(":/uc-online2/plugins/EOS_custom.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        const QByteArray expectedPlugin = resource.readAll();
+        QVERIFY(!expectedPlugin.isEmpty());
+        UcEosConfig eos;
+        eos.keepGameApp = true;
+        eos.noPresence = true;
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const auto exe = root.filePath("Game.exe");
+            const auto ini = root.filePath("union-crax.ini");
+            const auto plugin = root.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, eos), QString());
+            QCOMPARE(read(plugin), expectedPlugin);
+            QVERIFY(read(ini).endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\nNoPresence=1\n"));
+            const QByteArray configured = read(ini);
+            QVERIFY(QFile::remove(plugin));
+            QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+            QCOMPARE(read(plugin), expectedPlugin);
+            QCOMPARE(read(ini), configured);
+
+            QVERIFY(writeFile(plugin, "my plugin"));
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QCOMPARE(read(plugin), "my plugin");
+            QVERIFY(QFileInfo::exists(root.filePath(".sprout-uc-online2-plugins")));
+            QVERIFY(!QFileInfo::exists(ini));
+        }
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const auto exe = root.filePath("Game.exe");
+            const auto plugin = root.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+            QVERIFY(QDir(root.path()).mkpath(".sprout-uc-online2-plugins"));
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+            QVERIFY(writeFile(plugin, "mine"));
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, eos), QString());
+            QCOMPARE(read(plugin), "mine");
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QCOMPARE(read(plugin), "mine");
+        }
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            auto pe = peHeader();
+            pe.replace(0x44, 2, QByteArray("\x4c\x01", 2));
+            const auto exe = root.filePath("Game.exe");
+            QVERIFY(writeFile(exe, pe));
+            QVERIFY(writeFile(root.filePath("steam_api.dll"), pe));
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, eos), QString());
+            QVERIFY(!QFileInfo::exists(root.filePath(".sprout-uc-online2-plugins")));
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QVERIFY(!QFileInfo::exists(root.filePath(".sprout-uc-online2-plugins")));
+        }
+    }
+
+    void ucEosConfigNormalization()
+    {
+        UcEosConfig raw;
+        raw.productId = QString(80, QLatin1Char('p'));
+        raw.sandboxId = " a\tb\n";
+        raw.deploymentId = " d ";
+        raw.clientId = QString(200, QLatin1Char('c'));
+        raw.clientSecret = QString(300, QLatin1Char('s'));
+        raw.displayName = "  name\r\n ";
+        raw.keepGameApp = true;
+        const auto normalized = normalizeUcEosConfig(raw);
+        QCOMPARE(normalized.productId, QString(63, QLatin1Char('p')));
+        QCOMPARE(normalized.sandboxId, QStringLiteral("ab"));
+        QCOMPARE(normalized.deploymentId, QStringLiteral("d"));
+        QCOMPARE(normalized.clientId, QString(127, QLatin1Char('c')));
+        QCOMPARE(normalized.clientSecret, QString(255, QLatin1Char('s')));
+        QCOMPARE(normalized.displayName, QStringLiteral("name"));
+        QVERIFY(ucEosConfigComplete(normalized));
+        raw.clientSecret = "  \n";
+        QVERIFY(!ucEosConfigComplete(raw));
+        QVERIFY(ucEosConfigEmpty(UcEosConfig{}));
+        QVERIFY(!ucEosConfigEmpty(normalized));
+
+        UcEosConfig utf8;
+        utf8.productId = QString(40, QChar(0x00e9));
+        QCOMPARE(normalizeUcEosConfig(utf8).productId, QString(31, QChar(0x00e9)));
+    }
+
     void photonLabelsStayLocalToGame()
     {
         QTemporaryDir root;

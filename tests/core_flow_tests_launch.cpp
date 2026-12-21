@@ -1,6 +1,7 @@
 // Launching: VR detection, launch resolution, logs, game details and running-game tracking.
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
+#include "steam_api_mode.h"
 #include "steam_registration.h"
 #include "process_launcher.h"
 #include "process_tracker.h"
@@ -799,6 +800,105 @@ void CoreFlowTests::switchCompatibilityModes()
     QFile original(install.filePath("steam_api64.dll"));
     QVERIFY(original.open(QIODevice::ReadOnly));
     QCOMPARE(original.readAll(), pe);
+}
+
+void CoreFlowTests::ucEosSettings()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "steam-321";
+    game.steamAppId = "321";
+    game.title = "EOS Game";
+    game.installPath = install.path();
+    GameLaunchOption option;
+    option.id = "game";
+    option.executable = install.filePath("Game.exe");
+    game.launchOptions = {option};
+    game.selectedLaunchOptionId = option.id;
+
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto name : {"Game.exe", "steam_api64.dll", "OnlineFix64.dll", "OnlineFix.ini"}) {
+        QFile file(install.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    const auto details = [&] { return core.catalogFacade()->entryDetails(game.id); };
+    auto* library = core.libraryFacade();
+    library->setGameCompatibilityMode(game.id, "uc-online2");
+    QCOMPARE(details().value("compatibilityMode").toString(), QStringLiteral("uc-online2"));
+    const auto plugin = install.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+    const auto ini = install.filePath("union-crax.ini");
+    QVERIFY(QFileInfo::exists(plugin));
+    QVERIFY(QFileInfo::exists(ini));
+    QVERIFY(details().value("ucEosConfigAvailable").toBool());
+    QVERIFY(!details().value("ucEosConfigComplete").toBool());
+    QVERIFY(details().value("ucEosConfig").toMap().contains("displayName"));
+    const auto readIni = [&] {
+        QFile file(ini);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+
+    library->setGameUcEosConfig(game.id, {
+        {"productId", "prod"}, {"sandboxId", "sand"}, {"deploymentId", "dep"},
+        {"clientId", "client"}, {"clientSecret", "secret"}, {"displayName", "Player"},
+        {"keepGameApp", true}, {"noPresence", true}, {"verboseLog", false},
+    });
+    const auto configured = details();
+    QVERIFY(configured.value("ucEosConfigComplete").toBool());
+    const QVariantMap stored = configured.value("ucEosConfig").toMap();
+    QCOMPARE(stored.value("productId").toString(), QStringLiteral("prod"));
+    QCOMPARE(stored.value("displayName").toString(), QStringLiteral("Player"));
+    QVERIFY(stored.value("keepGameApp").toBool());
+    QVERIFY(stored.value("noPresence").toBool());
+    QVERIFY(!stored.value("verboseLog").toBool());
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
+    QVERIFY(readIni().contains(
+        "[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\nClientId=client\n"
+        "ClientSecret=secret\nDisplayName=Player\nKeepGameApp=1\nNoPresence=1\n"));
+    QVERIFY(!readIni().contains("VerboseLog=1"));
+
+    library->setGameUcEosConfig(game.id, {
+        {"productId", "prod"}, {"keepGameApp", true},
+    });
+    QVERIFY(!details().value("ucEosConfigComplete").toBool());
+    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\n"));
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
+    QVERIFY(prepareUcMultiplayer(install.path(), "321"));
+    QVERIFY(readIni().endsWith("LoadOverlay=yes\n[EOS]\nKeepGameApp=1\n"));
+    QVERIFY(QFileInfo::exists(plugin));
+
+    library->setGameCompatibilityMode(game.id, "original");
+    QVERIFY(!QFileInfo::exists(plugin));
+    QVERIFY(!QFileInfo::exists(install.filePath(".sprout-uc-online2-plugins")));
+    QVERIFY(!QFileInfo::exists(ini));
+    QVERIFY(!details().value("ucEosConfigAvailable").toBool());
+
+    const QString libraryPath = install.filePath("library.json");
+    {
+        LibraryStore store(libraryPath);
+        LibraryGame persisted;
+        persisted.id = "persist";
+        persisted.title = "Persist";
+        persisted.installPath = install.path();
+        persisted.ucEosConfig.productId = " prod ";
+        persisted.ucEosConfig.keepGameApp = true;
+        store.upsertGame(persisted);
+        store.flush();
+    }
+    LibraryStore loaded(libraryPath);
+    loaded.load();
+    const auto* persisted = loaded.gameById("persist");
+    QVERIFY(persisted);
+    QCOMPARE(persisted->ucEosConfig.productId, QStringLiteral("prod"));
+    QVERIFY(persisted->ucEosConfig.keepGameApp);
+    QVERIFY(!persisted->ucEosConfig.noPresence);
 }
 
 void CoreFlowTests::setExecutableByName()

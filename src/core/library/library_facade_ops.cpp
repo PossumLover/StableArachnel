@@ -568,7 +568,7 @@ bool LibraryFacade::applyCompatibility(const QString& entryId, const QString& se
         executable = QDir(installPath).filePath(executable);
     const QString replacement = dll.isEmpty() ? bundledSteamApiDll(*target, executable) : dll.toLocalFile();
     const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
-                                             replacement, *target);
+                                             replacement, *target, game->ucEosConfig);
     if (error.isEmpty() && *target == SteamApiMode::Original) {
         const auto overlay = detectOnlineFixOverlay(installPath);
         const bool enableOnlineFix = mode == QStringLiteral("online-fix");
@@ -662,6 +662,29 @@ void LibraryFacade::setGameSteamOverlayForced(const QString& entryId, bool force
     }
     if (m_services.libraryController)
         m_services.libraryController->setGameSteamOverlayForced(entryId, forced);
+}
+
+void LibraryFacade::setGameUcEosConfig(const QString& entryId, const QVariantMap& config)
+{
+    if (runningGameId() == entryId || runtimeSetupGameId() == entryId
+        || m_services.jobStore.entryHasActiveJob(entryId)) {
+        emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController",
+            "Close the game and wait for its current task to finish."));
+        return;
+    }
+    if (!m_services.libraryController)
+        return;
+    UcEosConfig eos;
+    eos.productId = config.value(QStringLiteral("productId")).toString();
+    eos.sandboxId = config.value(QStringLiteral("sandboxId")).toString();
+    eos.deploymentId = config.value(QStringLiteral("deploymentId")).toString();
+    eos.clientId = config.value(QStringLiteral("clientId")).toString();
+    eos.clientSecret = config.value(QStringLiteral("clientSecret")).toString();
+    eos.displayName = config.value(QStringLiteral("displayName")).toString();
+    eos.keepGameApp = config.value(QStringLiteral("keepGameApp")).toBool();
+    eos.noPresence = config.value(QStringLiteral("noPresence")).toBool();
+    eos.verboseLog = config.value(QStringLiteral("verboseLog")).toBool();
+    m_services.libraryController->setGameUcEosConfig(entryId, eos);
 }
 
 void LibraryFacade::setGameAddonEnabled(const QString& entryId, const QString& addonId,

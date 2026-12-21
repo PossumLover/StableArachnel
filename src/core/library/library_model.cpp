@@ -228,6 +228,7 @@ QVariantMap LibraryModel::toMap(const LibraryGame& game) const
             {QStringLiteral("isDefault"), opt.isDefault},
         });
     }
+    const UcEosConfig eos = game.ucEosConfig;
     return {
         {QStringLiteral("gameId"), game.id},
         {QStringLiteral("entryId"), game.id},
@@ -260,6 +261,17 @@ QVariantMap LibraryModel::toMap(const LibraryGame& game) const
         {QStringLiteral("componentCount"), game.components.size()},
         {QStringLiteral("installedComponentCount"), installedComponentCount(game.components)},
         {QStringLiteral("components"), components},
+        {QStringLiteral("ucEosConfig"), QVariantMap{
+            {QStringLiteral("productId"), eos.productId},
+            {QStringLiteral("sandboxId"), eos.sandboxId},
+            {QStringLiteral("deploymentId"), eos.deploymentId},
+            {QStringLiteral("clientId"), eos.clientId},
+            {QStringLiteral("clientSecret"), eos.clientSecret},
+            {QStringLiteral("displayName"), eos.displayName},
+            {QStringLiteral("keepGameApp"), eos.keepGameApp},
+            {QStringLiteral("noPresence"), eos.noPresence},
+            {QStringLiteral("verboseLog"), eos.verboseLog},
+        }},
         {QStringLiteral("installed"), true},
     };
 }

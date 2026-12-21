@@ -1,6 +1,7 @@
 #pragma once
 
 #include "install_kind.h"
+#include "uc_eos_config.h"
 
 #include <QAbstractListModel>
 #include <QString>
@@ -65,6 +66,8 @@ struct LibraryGame {
     QString playStatus;
     qint64 playtimeMs = 0;
     qint64 lastSessionMs = 0;
+    /** Optional [EOS] settings for the bundled UC-ONLINE2 plugin. */
+    UcEosConfig ucEosConfig;
 };
 
 class LibraryModel : public QAbstractListModel

@@ -134,6 +134,7 @@ MD.BottomSheet {
 
     function openForGame(id) {
         installationDetails.checked = false
+        eosToggle.checked = false
         runtimePanel.expanded = false
         gameId = id
         if (InstallFacade.healInstalledAddons)
@@ -456,6 +457,155 @@ MD.BottomSheet {
                         LibraryFacade.setGameSteamOverlayForced(root.gameId, checked)
                         root.detailsRevision++
                         checked = Qt.binding(() => !!root.info.steamOverlayForced)
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: root.installed && !!root.info.ucEosConfigAvailable
+                spacing: MD.Token.spacing.small
+
+                MD.Button {
+                    id: eosToggle
+                    Layout.fillWidth: true
+                    checkable: true
+                    mdState.type: MD.Enum.BtText
+                    icon.name: checked ? MD.Token.icon.expand_less : MD.Token.icon.expand_more
+                    text: qsTr("EOS_custom plugin settings")
+                    onCheckedChanged: {
+                        if (!checked)
+                            return
+                        const cfg = root.info.ucEosConfig || ({})
+                        eosProductId.text = cfg.productId ?? ""
+                        eosSandboxId.text = cfg.sandboxId ?? ""
+                        eosDeploymentId.text = cfg.deploymentId ?? ""
+                        eosClientId.text = cfg.clientId ?? ""
+                        eosClientSecret.text = cfg.clientSecret ?? ""
+                        eosDisplayName.text = cfg.displayName ?? ""
+                        eosKeepGameApp.checked = !!cfg.keepGameApp
+                        eosNoPresence.checked = !!cfg.noPresence
+                        eosVerboseLog.checked = !!cfg.verboseLog
+                    }
+                }
+
+                ColumnLayout {
+                    visible: eosToggle.checked
+                    Layout.fillWidth: true
+                    spacing: MD.Token.spacing.small
+
+                    MD.Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Optional Epic app credentials for the bundled EOS_custom.dll. Enter all five IDs to redirect games to Epic; partial credentials stay saved here but are omitted from union-crax.ini until complete. KeepGameApp works without credentials.")
+                        color: MD.Token.color.on_surface_variant
+                        typescale: MD.Token.typescale.body_small
+                        wrapMode: Text.WordWrap
+                    }
+
+                    FieldLabel { text: qsTr("Epic Product ID") }
+                    AppTextField {
+                        id: eosProductId
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Epic Product ID")
+                        placeholderText: qsTr("ProductId")
+                    }
+                    FieldLabel { text: qsTr("Epic Sandbox ID") }
+                    AppTextField {
+                        id: eosSandboxId
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Epic Sandbox ID")
+                        placeholderText: qsTr("SandboxId")
+                    }
+                    FieldLabel { text: qsTr("Epic Deployment ID") }
+                    AppTextField {
+                        id: eosDeploymentId
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Epic Deployment ID")
+                        placeholderText: qsTr("DeploymentId")
+                    }
+                    FieldLabel { text: qsTr("Epic Client ID") }
+                    AppTextField {
+                        id: eosClientId
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Epic Client ID")
+                        placeholderText: qsTr("ClientId")
+                    }
+                    FieldLabel { text: qsTr("Epic Client Secret") }
+                    AppTextField {
+                        id: eosClientSecret
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Epic Client Secret")
+                        placeholderText: qsTr("ClientSecret")
+                        echoMode: TextInput.Password
+                        inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                    }
+                    FieldLabel { text: qsTr("Display name") }
+                    AppTextField {
+                        id: eosDisplayName
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Display name")
+                        placeholderText: qsTr("Player")
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MD.Token.spacing.medium
+                        MD.Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Keep game App ID (KeepGameApp)")
+                            typescale: MD.Token.typescale.body_large
+                        }
+                        MD.Switch {
+                            id: eosKeepGameApp
+                            Accessible.name: qsTr("Keep game App ID")
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MD.Token.spacing.medium
+                        MD.Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Disable EOS presence (NoPresence)")
+                            typescale: MD.Token.typescale.body_large
+                        }
+                        MD.Switch {
+                            id: eosNoPresence
+                            Accessible.name: qsTr("Disable EOS presence")
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MD.Token.spacing.medium
+                        MD.Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Verbose plugin log (VerboseLog)")
+                            typescale: MD.Token.typescale.body_large
+                        }
+                        MD.Switch {
+                            id: eosVerboseLog
+                            Accessible.name: qsTr("Verbose plugin log")
+                        }
+                    }
+
+                    MD.Button {
+                        Layout.fillWidth: true
+                        mdState.type: MD.Enum.BtFilledTonal
+                        enabled: compatibility.canChangeMode
+                        text: qsTr("Save EOS settings")
+                        onClicked: {
+                            LibraryFacade.setGameUcEosConfig(root.gameId, {
+                                productId: eosProductId.text,
+                                sandboxId: eosSandboxId.text,
+                                deploymentId: eosDeploymentId.text,
+                                clientId: eosClientId.text,
+                                clientSecret: eosClientSecret.text,
+                                displayName: eosDisplayName.text,
+                                keepGameApp: eosKeepGameApp.checked,
+                                noPresence: eosNoPresence.checked,
+                                verboseLog: eosVerboseLog.checked
+                            })
+                            root.detailsRevision++
+                        }
                     }
                 }
             }

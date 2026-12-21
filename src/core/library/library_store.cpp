@@ -232,6 +232,18 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
             game.playStatus = status;
         game.playtimeMs = qMax<qint64>(0, obj.value(QStringLiteral("playtimeMs")).toInteger());
         game.lastSessionMs = qMax<qint64>(0, obj.value(QStringLiteral("lastSessionMs")).toInteger());
+        const QJsonObject eos = obj.value(QStringLiteral("ucEosConfig")).toObject();
+        UcEosConfig eosConfig;
+        eosConfig.productId = eos.value(QStringLiteral("productId")).toString();
+        eosConfig.sandboxId = eos.value(QStringLiteral("sandboxId")).toString();
+        eosConfig.deploymentId = eos.value(QStringLiteral("deploymentId")).toString();
+        eosConfig.clientId = eos.value(QStringLiteral("clientId")).toString();
+        eosConfig.clientSecret = eos.value(QStringLiteral("clientSecret")).toString();
+        eosConfig.displayName = eos.value(QStringLiteral("displayName")).toString();
+        eosConfig.keepGameApp = eos.value(QStringLiteral("keepGameApp")).toBool();
+        eosConfig.noPresence = eos.value(QStringLiteral("noPresence")).toBool();
+        eosConfig.verboseLog = eos.value(QStringLiteral("verboseLog")).toBool();
+        game.ucEosConfig = normalizeUcEosConfig(eosConfig);
         game.launchArgs = obj.value(QStringLiteral("launchArgs")).toString();
         game.executableOverride = obj.value(QStringLiteral("executableOverride")).toString();
         game.protonId = obj.value(QStringLiteral("protonId")).toString();
@@ -284,6 +296,29 @@ void LibraryStore::flush()
         obj.insert(QStringLiteral("playStatus"), game.playStatus);
         obj.insert(QStringLiteral("playtimeMs"), game.playtimeMs);
         obj.insert(QStringLiteral("lastSessionMs"), game.lastSessionMs);
+        if (!ucEosConfigEmpty(game.ucEosConfig)) {
+            const auto eos = normalizeUcEosConfig(game.ucEosConfig);
+            QJsonObject config;
+            if (!eos.productId.isEmpty())
+                config.insert(QStringLiteral("productId"), eos.productId);
+            if (!eos.sandboxId.isEmpty())
+                config.insert(QStringLiteral("sandboxId"), eos.sandboxId);
+            if (!eos.deploymentId.isEmpty())
+                config.insert(QStringLiteral("deploymentId"), eos.deploymentId);
+            if (!eos.clientId.isEmpty())
+                config.insert(QStringLiteral("clientId"), eos.clientId);
+            if (!eos.clientSecret.isEmpty())
+                config.insert(QStringLiteral("clientSecret"), eos.clientSecret);
+            if (!eos.displayName.isEmpty())
+                config.insert(QStringLiteral("displayName"), eos.displayName);
+            if (eos.keepGameApp)
+                config.insert(QStringLiteral("keepGameApp"), true);
+            if (eos.noPresence)
+                config.insert(QStringLiteral("noPresence"), true);
+            if (eos.verboseLog)
+                config.insert(QStringLiteral("verboseLog"), true);
+            obj.insert(QStringLiteral("ucEosConfig"), config);
+        }
         obj.insert(QStringLiteral("launchArgs"), game.launchArgs);
         obj.insert(QStringLiteral("executableOverride"), game.executableOverride);
         obj.insert(QStringLiteral("protonId"), game.protonId);
