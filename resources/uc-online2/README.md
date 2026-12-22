@@ -30,6 +30,9 @@ Epic app credentials baked in at release time. The credentials are recoverable f
 and are shared by everyone using the default app. For 64-bit Unity IL2CPP games that use
 Unity Gaming Services authentication, Sprout also deploys `unity_auth_bypass.dll` from the
 same archive. It redirects UGS Steam sign-in to anonymous sign-in and requires no settings.
+For Unity games that load `steam_api64.dll` from `<Game>_Data/Plugins/x86_64`, Sprout deploys
+the archive's early overlay proxy as `version.dll` beside the executable so Steam's overlay
+can hook the graphics swapchain before Unity initializes it.
 
 | File | SHA-256 |
 | --- | --- |
@@ -37,3 +40,4 @@ same archive. It redirects UGS Steam sign-in to anonymous sign-in and requires n
 | `x64/steam_api64.dll` | `b1bc05d93fe4e49e365b9f31b8b51fcdb82e6fb1b9c4e7377682ba3666444ade` |
 | `plugins/EOS_custom.dll` | `14c7ce8dd2d32cd6fb969adb27d377516f63ed59483b87a9cc04313bda4d7815` |
 | `plugins/unity_auth_bypass.dll` | `f9a7f27efe94304509d1671e4cd8cf15b5b7f11a8f14ad02caf9b03805ae5219` |
+| `plugins/overlay_proxy.dll` | `0b366de2ce591cf4ad6e046f6bf8959693a2758fb5aaac61feb79add76f3a41e` |

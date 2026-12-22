@@ -1,5 +1,6 @@
 #include "steam_api_mode.h"
 #include "uc_eos_plugin.h"
+#include "uc_overlay_proxy.h"
 
 #include "file_utils.h"
 #include "game_detection.h"
@@ -37,6 +38,23 @@ bool ucNeedsUnityAuthPlugin(const QString& installPath, const QString& executabl
     const auto detected = detectGameComponents(installPath, executable);
     return detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
         && detected.runtime == QStringLiteral("IL2CPP") && detected.unityGamingServices;
+}
+
+bool ucNeedsEarlyOverlayProxy(const QString& installPath, const QString& executable,
+                              const QString& appId)
+{
+    // Phasmophobia inventories files beside its executable and aborts on an
+    // unrecognised version.dll (upstream's patcher skips it too).
+    if (appId == QStringLiteral("739630"))
+        return false;
+    const auto detected = detectGameComponents(installPath, executable);
+    if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity"))
+        return false;
+    for (const auto& library : detected.steamLibraries) {
+        if (library.contains(QStringLiteral("_Data/Plugins/"), Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
 }
 
 QJsonObject readState(const QDir& root)
@@ -423,6 +441,8 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
     const QString id = state.value(QStringLiteral("appId")).toString();
     if (isUcMode(state) && !removeRecordedUcPlugin(configDir, state))
         return message("Could not remove EOS_custom.dll or unity_auth_bypass.dll. Close the game and retry restoring original files.");
+    if (isUcMode(state) && !removeRecordedUcOverlayProxy(configDir, state))
+        return message("Could not remove the UC-ONLINE2 overlay proxy. Close the game and retry restoring original files.");
     if (!preserveAppIdEdits(appIdPath, state))
         return message("Could not restore the previous Steam app ID file.");
     if (isUcMode(state)) {
@@ -479,6 +499,29 @@ QString unrealSteamLibrary(const QDir& root, const QFileInfo& exe)
     return !dll.isEmpty() && peImageBits(dll) == 64 ? dll : QString();
 }
 
+// Unity resolves DllImport("steam_api64") to <Game>_Data/Plugins/x86_64. Some
+// repacks also leave an unused duplicate beside the root executable.
+QString unitySteamLibrary(const QDir& root, const QFileInfo& exe)
+{
+    if (!exe.isFile() || exe.isSymLink() || peImageBits(exe.filePath()) != 64)
+        return {};
+    const QString rootPath = root.canonicalPath();
+    const QFileInfo data(exe.dir().filePath(exe.completeBaseName() + QStringLiteral("_Data")));
+    const QString dataPath = data.canonicalFilePath();
+    if (rootPath.isEmpty() || !data.isDir() || data.isSymLink()
+        || !dataPath.startsWith(rootPath + QLatin1Char('/')))
+        return {};
+    const auto path = QDir(dataPath).filePath(QStringLiteral("Plugins/x86_64/steam_api64.dll"));
+    const auto dll = safeDllPath(root, root.relativeFilePath(path));
+    return !dll.isEmpty() && peImageBits(dll) == 64 ? dll : QString();
+}
+
+QString preferredUcSteamLibrary(const QDir& root, const QFileInfo& exe)
+{
+    const auto unreal = unrealSteamLibrary(root, exe);
+    return unreal.isEmpty() ? unitySteamLibrary(root, exe) : unreal;
+}
+
 // Offline Mode prefers the shallowest match. UC requires a unique fallback.
 QString locateDll(const QDir& root, const QString& adjacent, int bits, SteamApiMode mode)
 {
@@ -521,7 +564,7 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
     if (directory.isEmpty() || adjacent.isEmpty() || QFileInfo(executable).isSymLink())
         return message("Could not safely back up the game's existing Steam API files.");
     if (mode == SteamApiMode::UcOnline2 && bits == 64)
-        dll = unrealSteamLibrary(root, QFileInfo(executable));
+        dll = preferredUcSteamLibrary(root, QFileInfo(executable));
     if (dll.isEmpty())
         dll = locateDll(root, adjacent, bits, mode);
     if (dll.isEmpty() && mode == SteamApiMode::Offline)
@@ -585,6 +628,10 @@ QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& ap
     if (!syncUcUnityAuthPlugin(statePath, appDir, state,
                                ucNeedsUnityAuthPlugin(root.path(), executable)))
         return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+    if (!syncUcOverlayProxy(statePath, appDir, state,
+                            ucNeedsEarlyOverlayProxy(root.path(), executable,
+                                                     state.value(QStringLiteral("appId")).toString())))
+        return message("Could not install the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
     return {};
 }
 
@@ -802,13 +849,16 @@ static bool migrateUcConfigDirectory(const QString& oldDir, const QString& newDi
         return false;
     if (!restoreMigratedUcIni(oldQ, newQ, state, next)
         || !restoreMigratedUcAppId(oldQ, newQ, state, next)
-        || !removeRecordedUcPlugin(oldQ, state))
+        || !removeRecordedUcPlugin(oldQ, state)
+        || !removeRecordedUcOverlayProxy(oldQ, state))
         return false;
     next.remove(QStringLiteral("plugin"));
     next.remove(QStringLiteral("pluginReplacement"));
     next.remove(QStringLiteral("unityPlugin"));
     next.remove(QStringLiteral("unityPluginReplacement"));
     next.remove(QStringLiteral("pluginFolderCreated"));
+    next.remove(QStringLiteral("overlayProxy"));
+    next.remove(QStringLiteral("overlayProxyReplacement"));
     changed = true;
     return true;
 }
@@ -819,7 +869,7 @@ static bool migrateUcDllTarget(const QDir& root, const QFileInfo& exeInfo,
     const QString oldDll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
     if (oldDll.isEmpty())
         return false;
-    const QString desiredDll = unrealSteamLibrary(root, exeInfo);
+    const QString desiredDll = preferredUcSteamLibrary(root, exeInfo);
     if (desiredDll.isEmpty()
         || QFileInfo(oldDll).canonicalFilePath() == QFileInfo(desiredDll).canonicalFilePath())
         return true;
@@ -928,6 +978,12 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
                                    ucNeedsUnityAuthPlugin(canonical, executable))) {
             if (error)
                 *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+            return false;
+        }
+        if (!syncUcOverlayProxy(statePath, pluginDir, state,
+                                ucNeedsEarlyOverlayProxy(canonical, executable, gameId))) {
+            if (error)
+                *error = message("Could not repair the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
             return false;
         }
     }

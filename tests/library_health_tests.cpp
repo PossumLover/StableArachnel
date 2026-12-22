@@ -682,6 +682,48 @@ private slots:
         QVERIFY(!QFileInfo::exists(plugin));
     }
 
+    void ucUnitySteamLibraryAndOverlayProxy()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto exe = dir.filePath("Game.exe");
+        const auto rootDll = dir.filePath("steam_api64.dll");
+        const auto dataDll = dir.filePath("Game_Data/Plugins/x86_64/steam_api64.dll");
+        const auto proxy = dir.filePath("version.dll");
+        const QByteArray original = peHeader();
+        QVERIFY(dir.mkpath("Game_Data/Plugins/x86_64"));
+        QVERIFY(writeFile(exe, original));
+        QVERIFY(writeFile(rootDll, original));
+        QVERIFY(writeFile(dataDll, original));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "892970", kit, SteamApiMode::UcOnline2), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dataDll);
+        QFile untouchedRoot(rootDll);
+        QVERIFY(untouchedRoot.open(QIODevice::ReadOnly));
+        QCOMPARE(untouchedRoot.readAll(), original);
+        untouchedRoot.close();
+        QFile kitFile(kit);
+        QVERIFY(kitFile.open(QIODevice::ReadOnly));
+        const QByteArray kitBytes = kitFile.readAll();
+        QFile replacedData(dataDll);
+        QVERIFY(replacedData.open(QIODevice::ReadOnly));
+        QCOMPARE(replacedData.readAll(), kitBytes);
+        replacedData.close();
+        QFile resource(QStringLiteral(":/uc-online2/plugins/overlay_proxy.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        QFile installedProxy(proxy);
+        QVERIFY(installedProxy.open(QIODevice::ReadOnly));
+        QCOMPARE(installedProxy.readAll(), resource.readAll());
+        installedProxy.close();
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QVERIFY(!QFileInfo::exists(proxy));
+        QFile restoredData(dataDll);
+        QVERIFY(restoredData.open(QIODevice::ReadOnly));
+        QCOMPARE(restoredData.readAll(), original);
+        QVERIFY(!QFileInfo::exists(dataDll + ".sprout-offline-original"));
+    }
+
     void ucUnityAuthPluginDeployment()
     {
         QTemporaryDir root;
