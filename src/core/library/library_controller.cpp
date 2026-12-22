@@ -275,6 +275,7 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             const auto eos = m_store->eosConfig(*game);
             info.insert(QStringLiteral("ucEosConfigAvailable"), detected.windowsBits == 64);
             info.insert(QStringLiteral("ucEosPluginPresent"), ucEosPluginPresent(managedSteamExecutable(installPath)));
+            info.insert(QStringLiteral("ucUnityAuthPluginPresent"), ucUnityAuthPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucEosConfigComplete"), ucEosConfigComplete(eos));
             info.insert(QStringLiteral("ucEosConfig"), ucEosConfigMap(eos));
         }

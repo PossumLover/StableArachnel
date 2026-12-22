@@ -1414,6 +1414,13 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                             ? QStringLiteral("EOS_custom plugin installed.")
                             : QStringLiteral("EOS_custom plugin missing or unreadable."));
         }
+        if (detected.unityGamingServices && detected.windowsBits == 64
+            && detected.runtime == QStringLiteral("IL2CPP")) {
+            logLine(QStringLiteral("Unity Gaming Services detected."));
+            logLine(ucUnityAuthPluginPresent(managedSteamExecutable(game.installPath))
+                        ? QStringLiteral("unity_auth_bypass plugin installed.")
+                        : QStringLiteral("unity_auth_bypass plugin missing or unreadable."));
+        }
     } else {
         info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
         info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);

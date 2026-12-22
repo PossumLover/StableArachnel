@@ -144,6 +144,7 @@ qt_add_resources(library_health_tests "uc_test_files"
         ../resources/uc-online2/x86/steam_api.dll
         ../resources/uc-online2/x64/steam_api64.dll
         ../resources/uc-online2/plugins/EOS_custom.dll
+        ../resources/uc-online2/plugins/unity_auth_bypass.dll
 )
 add_test(NAME library_health_tests COMMAND library_health_tests)
 
@@ -155,13 +156,22 @@ add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
 
 add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
     ${core}/install/online_fix_overlay.cpp ${core}/install/unsteam_overlay.cpp
-    ${core}/install/steam_api_mode.cpp
+    ${core}/install/steam_api_mode.cpp ${core}/install/game_detection.cpp
     ${core}/install/uc_eos_plugin.cpp ${core}/install/uc_eos_config.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(online_fix_overlay_tests PRIVATE
     ${core}/install ${core}/util ${core}/platform ${core}/plugins ${core}/catalog
     ${core}/library ${core}/settings)
 target_link_libraries(online_fix_overlay_tests PRIVATE Qt6::Core Qt6::Test)
+qt_add_resources(online_fix_overlay_tests "uc_test_files_overlay"
+    PREFIX "/uc-online2"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../resources/uc-online2"
+    FILES
+        ../resources/uc-online2/x86/steam_api.dll
+        ../resources/uc-online2/x64/steam_api64.dll
+        ../resources/uc-online2/plugins/EOS_custom.dll
+        ../resources/uc-online2/plugins/unity_auth_bypass.dll
+)
 add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)
 
 if(WIN32)

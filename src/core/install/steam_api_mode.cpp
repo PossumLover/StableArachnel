@@ -2,6 +2,7 @@
 #include "uc_eos_plugin.h"
 
 #include "file_utils.h"
+#include "game_detection.h"
 #include "library_model.h"
 #include "online_fix_overlay.h"
 #include "unsteam_overlay.h"
@@ -29,6 +30,13 @@ constexpr auto kUcConfig = "union-crax.ini";
 QString message(const char* text)
 {
     return QCoreApplication::translate("OfflineMode", text);
+}
+
+bool ucNeedsUnityAuthPlugin(const QString& installPath, const QString& executable)
+{
+    const auto detected = detectGameComponents(installPath, executable);
+    return detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
+        && detected.runtime == QStringLiteral("IL2CPP") && detected.unityGamingServices;
 }
 
 QJsonObject readState(const QDir& root)
@@ -414,7 +422,7 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
     const QString appIdPath = configDir.filePath(QLatin1String(kAppId));
     const QString id = state.value(QStringLiteral("appId")).toString();
     if (isUcMode(state) && !removeRecordedUcPlugin(configDir, state))
-        return message("Could not remove EOS_custom.dll. Close the game and retry restoring original files.");
+        return message("Could not remove EOS_custom.dll or unity_auth_bypass.dll. Close the game and retry restoring original files.");
     if (!preserveAppIdEdits(appIdPath, state))
         return message("Could not restore the previous Steam app ID file.");
     if (isUcMode(state)) {
@@ -567,6 +575,19 @@ QString saveRestorePoint(const QString& backup, const QByteArray& original,
     return {};
 }
 
+QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& appDir,
+                      const QString& executable, QJsonObject& state)
+{
+    if (!isUcMode(state) || peImageBits(executable) != 64)
+        return {};
+    if (!ensureUcEosPlugin(statePath, appDir, state))
+        return message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
+    if (!syncUcUnityAuthPlugin(statePath, appDir, state,
+                               ucNeedsUnityAuthPlugin(root.path(), executable)))
+        return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+    return {};
+}
+
 QString enableSteamApiMode(const QDir& root, const QString& statePath, const QString& executable,
                            const QString& appId, const QString& replacement, SteamApiMode mode,
                            const QString& dll, const UcEosConfig& eos)
@@ -604,14 +625,13 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!backupError.isEmpty())
         return backupError;
 
-    QString error;
+    QString error = syncUcPlugins(root, statePath, appDir, executable, state);
     const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
-    if (useEos && !ensureUcEosPlugin(statePath, appDir, state))
-        error = message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
-    else if ((!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
-             && save(dll, incoming)
-             && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
-             && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{}))
+    if (error.isEmpty()
+        && (!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
+        && save(dll, incoming)
+        && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
+        && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{}))
         return {};
     const QString restoreError = restore(root, statePath, state);
     if (!restoreError.isEmpty())
@@ -786,6 +806,8 @@ static bool migrateUcConfigDirectory(const QString& oldDir, const QString& newDi
         return false;
     next.remove(QStringLiteral("plugin"));
     next.remove(QStringLiteral("pluginReplacement"));
+    next.remove(QStringLiteral("unityPlugin"));
+    next.remove(QStringLiteral("unityPluginReplacement"));
     next.remove(QStringLiteral("pluginFolderCreated"));
     changed = true;
     return true;
@@ -894,11 +916,20 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
         return false;
 
     const auto dll = state.value(QStringLiteral("dll")).toString();
-    if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0
-        && !ensureUcEosPlugin(statePath, QFileInfo(appFile).dir(), state)) {
-        if (error)
-            *error = message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.");
-        return false;
+    const QDir pluginDir = QFileInfo(appFile).dir();
+    if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
+        if (!ensureUcEosPlugin(statePath, pluginDir, state)) {
+            if (error)
+                *error = message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.");
+            return false;
+        }
+        const auto executable = managedSteamExecutable(installPath);
+        if (!syncUcUnityAuthPlugin(statePath, pluginDir, state,
+                                   ucNeedsUnityAuthPlugin(canonical, executable))) {
+            if (error)
+                *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+            return false;
+        }
     }
 
     // Each atomic write is safe to retry. Leave the original restore records untouched.

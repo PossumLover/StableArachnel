@@ -17,7 +17,7 @@ FIRST_PUBLICATION = {"LukeWarmSodas/uc-online2": "2026-12-15T20:59:08Z"}
 TARGET = "PossumLover/StableArachnel"
 ROOT = "resources/uc-online2"
 FILES = {"x86/steam_api.dll": 0x14C, "x64/steam_api64.dll": 0x8664,
-         "plugins/EOS_custom.dll": 0x8664}
+         "plugins/EOS_custom.dll": 0x8664, "plugins/unity_auth_bypass.dll": 0x8664}
 LIMIT = 256 * 1024 * 1024
 
 

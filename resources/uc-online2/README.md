@@ -22,15 +22,18 @@ with no setup. Entering all five Epic IDs overrides the built-in app, and `KeepG
 the game's own app for Device ID login. Sprout enables `NoPresence=1` by default for Far Far
 West and StarRupture, whose EOS lobbies reject anonymous users with presence on. Set the
 preferred layer in **Game Settings → Compatibility mode**. Selecting **Original files**
-restores the previous Steam API files and removes the Sprout-installed plugin copy; a
+restores the previous Steam API files and removes the Sprout-installed plugin copies; a
 replacement DLL you supplied is left in place.
 
 `EOS_custom.dll` comes from the upstream v1.20.25 release archive with the project's default
 Epic app credentials baked in at release time. The credentials are recoverable from the DLL
-and are shared by everyone using the default app.
+and are shared by everyone using the default app. For 64-bit Unity IL2CPP games that use
+Unity Gaming Services authentication, Sprout also deploys `unity_auth_bypass.dll` from the
+same archive. It redirects UGS Steam sign-in to anonymous sign-in and requires no settings.
 
 | File | SHA-256 |
 | --- | --- |
 | `x86/steam_api.dll` | `964faba08365d7f6678e7d2aab36dc734d0505e20acb8309a8c34f4b18fcfd61` |
 | `x64/steam_api64.dll` | `b1bc05d93fe4e49e365b9f31b8b51fcdb82e6fb1b9c4e7377682ba3666444ade` |
 | `plugins/EOS_custom.dll` | `14c7ce8dd2d32cd6fb969adb27d377516f63ed59483b87a9cc04313bda4d7815` |
+| `plugins/unity_auth_bypass.dll` | `f9a7f27efe94304509d1671e4cd8cf15b5b7f11a8f14ad02caf9b03805ae5219` |

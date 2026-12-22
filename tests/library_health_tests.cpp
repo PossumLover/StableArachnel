@@ -682,6 +682,49 @@ private slots:
         QVERIFY(!QFileInfo::exists(plugin));
     }
 
+    void ucUnityAuthPluginDeployment()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto exe = dir.filePath("Game.exe");
+        const auto dll = dir.filePath("steam_api64.dll");
+        const auto unityPlugin = dir.filePath(".sprout-uc-online2-plugins/unity_auth_bypass.dll");
+        const auto eosPlugin = dir.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+        QVERIFY(dir.mkpath("Game_Data"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "il2cpp"));
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"),
+                          R"({"names":["Unity.Services.Authentication.dll"]})"));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        QFile resource(QStringLiteral(":/uc-online2/plugins/unity_auth_bypass.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        const QByteArray expected = resource.readAll();
+        QVERIFY(!expected.isEmpty());
+        QFile installed(unityPlugin);
+        QVERIFY(installed.open(QIODevice::ReadOnly));
+        QCOMPARE(installed.readAll(), expected);
+        installed.close();
+        QVERIFY(QFileInfo::exists(eosPlugin));
+
+        // A game without the UGS marker keeps the EOS plugin only.
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"), R"({"names":[]})"));
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QVERIFY(!QFileInfo::exists(unityPlugin));
+        QVERIFY(QFileInfo::exists(eosPlugin));
+
+        // A user-supplied unity_auth_bypass.dll is preserved by restore.
+        QVERIFY(writeFile(unityPlugin, "my unity plugin"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile preserved(unityPlugin);
+        QVERIFY(preserved.open(QIODevice::ReadOnly));
+        QCOMPARE(preserved.readAll(), QByteArray("my unity plugin"));
+        preserved.close();
+        QVERIFY(!QFileInfo::exists(eosPlugin));
+    }
+
     void ucEosNoPresenceDefaults()
     {
         for (const auto& [appId, expected] : {std::pair{"3124540", true}, std::pair{"2870790", false},
@@ -996,6 +1039,29 @@ private slots:
         QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"),
                           R"({"names":["Epic.OnlineServices.dll"]})"));
         QCOMPARE(detect().services, QStringList{"Epic Online Services"});
+    }
+
+    void unityGamingServicesDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        QVERIFY(dir.mkpath("Game_Data"));
+        QVERIFY(writeFile(dir.filePath("Game.exe"), peHeader()));
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "il2cpp"));
+        auto detected = detectGameComponents(root.path(), "Game.exe");
+        QCOMPARE(detected.runtime, QStringLiteral("IL2CPP"));
+        QVERIFY(!detected.unityGamingServices);
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"),
+                          "prefix Unity.Services.Authentication suffix"));
+        detected = detectGameComponents(root.path(), "Game.exe");
+        QVERIFY(detected.unityGamingServices);
+        QVERIFY(detected.services.contains(QStringLiteral("Unity Gaming Services")));
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "plain"));
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"),
+                          R"({"names":["Unity.Services.Authentication.dll"]})"));
+        detected = detectGameComponents(root.path(), "Game.exe");
+        QVERIFY(detected.unityGamingServices);
     }
 
     void unrealShippingSteamLibrary()

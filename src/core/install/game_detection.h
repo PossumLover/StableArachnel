@@ -11,6 +11,7 @@ struct GameDetection {
     int windowsBits = 0;
     int elfBits = 0;
     bool eosSdk = false;
+    bool unityGamingServices = false;
     QStringList photon;
     QStringList services;
     QStringList steamLibraries;
