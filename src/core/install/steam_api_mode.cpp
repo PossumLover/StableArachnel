@@ -40,6 +40,16 @@ bool ucNeedsUnityAuthPlugin(const QString& installPath, const QString& executabl
         && detected.runtime == QStringLiteral("IL2CPP") && detected.unityGamingServices;
 }
 
+bool ucNeedsPhotonPlugin(const QString& installPath, const QString& executable,
+                         const UcPhotonConfig& config)
+{
+    const auto detected = detectGameComponents(installPath, executable);
+    if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity")
+        || detected.photon.isEmpty())
+        return false;
+    return ucPhotonConfigReadyForComponents(config, detected.photon);
+}
+
 bool ucNeedsEarlyOverlayProxy(const QString& installPath, const QString& executable,
                               const QString& appId)
 {
@@ -162,6 +172,7 @@ struct UcIniConfig {
     bool overlay = true;
     UcEosConfig eos;
     QByteArray dlc;
+    UcPhotonConfig photon;
 };
 
 QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
@@ -172,7 +183,7 @@ QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
     auto eos = config.eos;
     if (ucEosDefaultsNoPresence(appId))
         eos.noPresence = true;
-    return bytes + ucEosSection(eos);
+    return bytes + ucEosSection(eos) + ucPhotonSections(config.photon);
 }
 
 std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& gameId)
@@ -221,10 +232,27 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
                 return std::nullopt;
             }
             if (!tail.isEmpty()) {
-                const auto eos = parseUcEosSection(tail.toByteArray());
-                if (!eos)
-                    return std::nullopt;
-                config.eos = *eos;
+                QByteArray rest = tail.toByteArray();
+                if (rest.startsWith("[EOS]\n")) {
+                    qsizetype next = -1;
+                    for (const char* tag : {"\n[Realtime]\n", "\n[Fusion]\n"}) {
+                        const qsizetype pos = rest.indexOf(tag);
+                        if (pos >= 0 && (next < 0 || pos < next))
+                            next = pos;
+                    }
+                    const qsizetype eosSize = next < 0 ? rest.size() : next + 1;
+                    const auto eos = parseUcEosSection(rest.left(eosSize));
+                    if (!eos)
+                        return std::nullopt;
+                    config.eos = *eos;
+                    rest = rest.mid(eosSize);
+                }
+                if (!rest.isEmpty()) {
+                    const auto photon = parseUcPhotonSections(rest);
+                    if (!photon)
+                        return std::nullopt;
+                    config.photon = *photon;
+                }
             }
             return config;
         }
@@ -440,7 +468,7 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
     const QString appIdPath = configDir.filePath(QLatin1String(kAppId));
     const QString id = state.value(QStringLiteral("appId")).toString();
     if (isUcMode(state) && !removeRecordedUcPlugin(configDir, state))
-        return message("Could not remove EOS_custom.dll or unity_auth_bypass.dll. Close the game and retry restoring original files.");
+        return message("Could not remove EOS_custom.dll, unity_auth_bypass.dll or photon_universal.dll. Close the game and retry restoring original files.");
     if (isUcMode(state) && !removeRecordedUcOverlayProxy(configDir, state))
         return message("Could not remove the UC-ONLINE2 overlay proxy. Close the game and retry restoring original files.");
     if (!preserveAppIdEdits(appIdPath, state))
@@ -582,9 +610,12 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
 }
 
 bool writeUcConfigForMode(const QString& configPath, SteamApiMode mode, const QString& appId,
-                          const UcEosConfig& eos)
+                          const UcEosConfig& eos, const UcPhotonConfig& photon)
 {
-    return mode != SteamApiMode::UcOnline2 || save(configPath, ucConfig(appId, {.eos = eos}));
+    UcIniConfig config;
+    config.eos = eos;
+    config.photon = photon;
+    return mode != SteamApiMode::UcOnline2 || save(configPath, ucConfig(appId, config));
 }
 
 bool recordAppId(QJsonObject& state, const QString& path)
@@ -619,7 +650,8 @@ QString saveRestorePoint(const QString& backup, const QByteArray& original,
 }
 
 QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& appDir,
-                      const QString& executable, QJsonObject& state)
+                      const QString& executable, QJsonObject& state,
+                      const UcPhotonConfig& photon)
 {
     if (!isUcMode(state) || peImageBits(executable) != 64)
         return {};
@@ -628,6 +660,9 @@ QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& ap
     if (!syncUcUnityAuthPlugin(statePath, appDir, state,
                                ucNeedsUnityAuthPlugin(root.path(), executable)))
         return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+    if (!syncUcPhotonPlugin(statePath, appDir, state,
+                            ucNeedsPhotonPlugin(root.path(), executable, photon)))
+        return message("Could not install photon_universal.dll. Check the plugin folder and game permissions.");
     if (!syncUcOverlayProxy(statePath, appDir, state,
                             ucNeedsEarlyOverlayProxy(root.path(), executable,
                                                      state.value(QStringLiteral("appId")).toString())))
@@ -637,7 +672,8 @@ QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& ap
 
 QString enableSteamApiMode(const QDir& root, const QString& statePath, const QString& executable,
                            const QString& appId, const QString& replacement, SteamApiMode mode,
-                           const QString& dll, const UcEosConfig& eos)
+                           const QString& dll, const UcEosConfig& eos,
+                           const UcPhotonConfig& photon)
 {
     const QFileInfo exe(executable);
     const QString relative = root.relativeFilePath(dll);
@@ -672,13 +708,16 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!backupError.isEmpty())
         return backupError;
 
-    QString error = syncUcPlugins(root, statePath, appDir, executable, state);
+    const auto effectivePhoton = ucPhotonEffectiveConfig(
+        photon, detectGameComponents(root.path(), executable).photon);
+    QString error = syncUcPlugins(root, statePath, appDir, executable, state, effectivePhoton);
     const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
     if (error.isEmpty()
         && (!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
         && save(dll, incoming)
         && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
-        && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{}))
+        && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{},
+                                useEos ? effectivePhoton : UcPhotonConfig{}))
         return {};
     const QString restoreError = restore(root, statePath, state);
     if (!restoreError.isEmpty())
@@ -756,6 +795,16 @@ bool setUcSteamOverlay(const QString& installPath, bool enabled)
 {
     return managedUcConfig(installPath, [enabled](UcIniConfig& config) {
         config.overlay = enabled;
+    }).has_value();
+}
+
+bool setUcPhotonConfig(const QString& installPath, const UcPhotonConfig& config)
+{
+    const auto executable = managedSteamExecutable(installPath);
+    const auto components = executable.isEmpty()
+        ? QStringList{} : detectGameComponents(installPath, executable).photon;
+    return managedUcConfig(installPath, [&config, &components](UcIniConfig& ini) {
+        ini.photon = ucPhotonEffectiveConfig(config, components);
     }).has_value();
 }
 
@@ -856,6 +905,8 @@ static bool migrateUcConfigDirectory(const QString& oldDir, const QString& newDi
     next.remove(QStringLiteral("pluginReplacement"));
     next.remove(QStringLiteral("unityPlugin"));
     next.remove(QStringLiteral("unityPluginReplacement"));
+    next.remove(QStringLiteral("photonPlugin"));
+    next.remove(QStringLiteral("photonPluginReplacement"));
     next.remove(QStringLiteral("pluginFolderCreated"));
     next.remove(QStringLiteral("overlayProxy"));
     next.remove(QStringLiteral("overlayProxyReplacement"));
@@ -967,17 +1018,27 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
 
     const auto dll = state.value(QStringLiteral("dll")).toString();
     const QDir pluginDir = QFileInfo(appFile).dir();
+    const auto executable = managedSteamExecutable(installPath);
+    const auto detectedPhoton = detectGameComponents(canonical, executable).photon;
+    const auto sourcePhoton = game && !ucPhotonConfigEmpty(game->ucPhotonConfig)
+        ? game->ucPhotonConfig : parsed->photon;
+    const auto effectivePhoton = ucPhotonEffectiveConfig(sourcePhoton, detectedPhoton);
     if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
         if (!ensureUcEosPlugin(statePath, pluginDir, state)) {
             if (error)
                 *error = message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.");
             return false;
         }
-        const auto executable = managedSteamExecutable(installPath);
         if (!syncUcUnityAuthPlugin(statePath, pluginDir, state,
                                    ucNeedsUnityAuthPlugin(canonical, executable))) {
             if (error)
                 *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+            return false;
+        }
+        if (!syncUcPhotonPlugin(statePath, pluginDir, state,
+                                ucNeedsPhotonPlugin(canonical, executable, effectivePhoton))) {
+            if (error)
+                *error = message("Could not repair photon_universal.dll. Check the plugin folder and game permissions.");
             return false;
         }
         if (!syncUcOverlayProxy(statePath, pluginDir, state,
@@ -989,6 +1050,7 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     }
 
     // Each atomic write is safe to retry. Leave the original restore records untouched.
+    parsed->photon = effectivePhoton;
     if (game && !parsed->dlc.isEmpty())
         parsed->dlc = installedDlcSection(*game);
     const auto desired = ucConfig(gameId, *parsed);
@@ -1068,7 +1130,7 @@ QString activeSteamApiDll(const QString& installPath, const QString& executable)
 
 QString changeSteamApiMode(const QString& installPath, const QString& executable,
                            const QString& appId, const QString& replacement, SteamApiMode mode,
-                           const UcEosConfig& eos)
+                           const UcEosConfig& eos, const UcPhotonConfig& photon)
 {
     const QString canonical = QFileInfo(installPath).canonicalFilePath();
     if (canonical.isEmpty() || !QFileInfo(canonical).isDir())
@@ -1092,7 +1154,8 @@ QString changeSteamApiMode(const QString& installPath, const QString& executable
     }
     if (mode == SteamApiMode::Original)
         return {};
-    return enableSteamApiMode(root, statePath, executable, appId, replacement, mode, dll, eos);
+    return enableSteamApiMode(root, statePath, executable, appId, replacement, mode, dll, eos,
+                              photon);
 }
 
 } // namespace arachnel::core

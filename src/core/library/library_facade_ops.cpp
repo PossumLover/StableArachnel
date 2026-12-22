@@ -568,7 +568,8 @@ bool LibraryFacade::applyCompatibility(const QString& entryId, const QString& se
         executable = QDir(installPath).filePath(executable);
     const QString replacement = dll.isEmpty() ? bundledSteamApiDll(*target, executable) : dll.toLocalFile();
     const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
-                                             replacement, *target, m_services.libraryStore.eosConfig(*game));
+                                             replacement, *target, m_services.libraryStore.eosConfig(*game),
+                                             m_services.libraryStore.photonConfig(*game));
     if (error.isEmpty() && *target == SteamApiMode::Original) {
         const auto overlay = detectOnlineFixOverlay(installPath);
         const bool enableOnlineFix = mode == QStringLiteral("online-fix");
@@ -684,6 +685,19 @@ bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap&
         }
         m_services.libraryController->invalidateInstallProbe(entryId);
         return true;
+    }
+    if (config.contains(QStringLiteral("photon"))
+        || config.contains(QStringLiteral("realtimeAppId"))
+        || config.contains(QStringLiteral("voiceAppId"))
+        || config.contains(QStringLiteral("fusionAppId"))
+        || config.contains(QStringLiteral("nickname"))) {
+        const auto photon = ucPhotonConfigFromMap(config);
+        const auto error = ucPhotonLengthError(photon);
+        if (!error.isEmpty()) {
+            emit noticeRequested(error);
+            return false;
+        }
+        return m_services.libraryController->setGameUcPhotonConfig(entryId, photon);
     }
     auto eos = ucEosConfigFromMap(config);
     if (!config.contains(QStringLiteral("clientSecret")))

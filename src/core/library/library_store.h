@@ -27,6 +27,8 @@ public:
     void removeGame(const QString& id);
     UcEosConfig eosConfig(const LibraryGame& game) const;
     void setEosConfig(LibraryGame game, const UcEosConfig& config);
+    UcPhotonConfig photonConfig(const LibraryGame& game) const;
+    void setPhotonConfig(LibraryGame game, const UcPhotonConfig& config);
     void recordPlaytime(const QString& id, qint64 deltaMs, qint64 sessionMs, bool ended);
 
     void setPlayStatus(const QString& id, const QString& status);

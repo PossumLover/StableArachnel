@@ -126,6 +126,7 @@ private slots:
     void eosOnlineLogDiagnostics();
 #endif
     void ucEosSettings();
+    void ucPhotonSettings();
     void setExecutableByName_data();
     void setExecutableByName();
     void savedExecutableNameIsRepaired();

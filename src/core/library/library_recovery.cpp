@@ -87,6 +87,16 @@ bool validGame(const QJsonObject& game)
             || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "verboseLog", "hasClientSecret"}))
             return false;
     }
+    const auto photon = game.value(QStringLiteral("ucPhotonConfig"));
+    if (!photon.isUndefined()) {
+        if (!photon.isObject())
+            return false;
+        const auto config = photon.toObject();
+        if (!fieldsMatch(config, QJsonValue::String,
+                         {"realtimeAppId", "voiceAppId", "fusionAppId", "nickname"})
+            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "verboseLog"}))
+            return false;
+    }
     return validChildren(game.value(QStringLiteral("components")), true)
         && validChildren(game.value(QStringLiteral("launchOptions")), false);
 }

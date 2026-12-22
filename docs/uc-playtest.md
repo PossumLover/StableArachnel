@@ -10,13 +10,13 @@ Test only Steam games you own. Sprout enables DLC ownership answers (`[DLC] Unlo
 
 ## Play
 
-- [ ] Enable the Steam overlay in Steam. Select **UC-ONLINE2** in Sprout. Confirm **Steam overlay (Shift+Tab)** starts on and note any Photon components shown.
+- [ ] Enable the Steam overlay in Steam. Select **UC-ONLINE2** in Sprout. Confirm **Steam overlay (Shift+Tab)** starts on and note any Photon components shown. For a 64-bit Unity Photon game, confirm **Photon plugin settings** reports the plugin installed and the shared or custom Photon application settings ready.
 - [ ] On Windows, if Sprout cannot locate the active Steam client, close your games, choose **Steam → Exit**, then reopen Steam and sign back in. Retry before changing the installation.
 - [ ] Launch the game from Sprout. Record the game build, platform, Steam App ID and whether the main menu opens. Check the log for Spacewar (480) and the correct original game ID. Confirm Steam presence, then test hosting and joining separately. Check the launch log for a Steamworks initialization error even if the menu opens.
 - [ ] Press **Shift+Tab** to open the Steam overlay. Press it again to return to the game.
 - [ ] Have a friend host a private session and send you a Steam invite. Confirm you receive it and accept it.
-- [ ] For a Photon game, verify you actually join the same private room. Confirm both players see each other and can see each other's actions in gameplay.
-- [ ] If the game uses Photon Voice, test voice separately in both directions.
+- [ ] For a Photon game, verify you actually join the same private room. Confirm both players see each other and can see each other's actions in gameplay. In `%TEMP%\uc_online2.log`, confirm the Photon plugin module activated and no `CustomAuthenticationFailed` or `InvalidAuthentication` response appears.
+- [ ] If the game uses Photon Voice, test voice separately in both directions and confirm the Voice application ID was used for the second peer.
 - [ ] Close the game. Turn the overlay off, reopen settings, and confirm the switch stays off. Relaunch and record whether the overlay opens. Repeat with it turned on.
 - [ ] If comparing Steam accounts, record the exact outcome for each. A failed launch can also indicate a missing runtime or incompatible build.
 

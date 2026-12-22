@@ -1,6 +1,7 @@
 #pragma once
 
 #include "uc_eos_config.h"
+#include "uc_photon_config.h"
 
 #include <QString>
 #include <optional>
@@ -27,12 +28,13 @@ std::optional<bool> ucSteamOverlay(const QString& installPath);
 bool setUcInstalledDlc(const LibraryGame& game, bool enabled);
 bool setUcSteamOverlay(const QString& installPath, bool enabled);
 bool setUcEosConfig(const QString& installPath, const UcEosConfig& config);
+bool setUcPhotonConfig(const QString& installPath, const UcPhotonConfig& config);
 QString managedSteamAppIdFile(const QString& installPath);
 QString managedSteamExecutable(const QString& installPath);
 QString bundledSteamApiDll(SteamApiMode mode, const QString& executable);
 QString activeSteamApiDll(const QString& installPath, const QString& executable);
 QString changeSteamApiMode(const QString& installPath, const QString& executable,
                            const QString& appId, const QString& replacement, SteamApiMode mode,
-                           const UcEosConfig& eos = {});
+                           const UcEosConfig& eos = {}, const UcPhotonConfig& photon = {});
 
 } // namespace arachnel::core

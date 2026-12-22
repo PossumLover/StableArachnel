@@ -1421,6 +1421,14 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                         ? QStringLiteral("unity_auth_bypass plugin installed.")
                         : QStringLiteral("unity_auth_bypass plugin missing or unreadable."));
         }
+        if (detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
+            && !detected.photon.isEmpty()) {
+            logLine(QStringLiteral("Photon components detected: %1")
+                        .arg(detected.photon.join(QStringLiteral(", "))));
+            logLine(ucPhotonPluginPresent(managedSteamExecutable(game.installPath))
+                        ? QStringLiteral("photon_universal plugin installed.")
+                        : QStringLiteral("photon_universal plugin not installed."));
+        }
     } else {
         info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
         info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);

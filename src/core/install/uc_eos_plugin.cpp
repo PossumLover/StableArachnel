@@ -26,6 +26,9 @@ constexpr UcPluginSpec kEosPlugin{
 constexpr UcPluginSpec kUnityPlugin{
     "unity_auth_bypass.dll", "unityPlugin", "unityPluginReplacement",
     ":/uc-online2/plugins/unity_auth_bypass.dll"};
+constexpr UcPluginSpec kPhotonPlugin{
+    "photon_universal.dll", "photonPlugin", "photonPluginReplacement",
+    ":/uc-online2/plugins/photon_universal.dll"};
 
 QString ucPluginRelativePath(const char* file)
 {
@@ -202,6 +205,12 @@ bool ucUnityAuthPluginPresent(const QString& executable)
         && pluginPresent(runtimePluginDirectory(executable), kUnityPlugin);
 }
 
+bool ucPhotonPluginPresent(const QString& executable)
+{
+    return !executable.isEmpty()
+        && pluginPresent(runtimePluginDirectory(executable), kPhotonPlugin);
+}
+
 bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& state)
 {
     return syncUcPlugin(kEosPlugin, statePath, dir, state, true);
@@ -213,10 +222,17 @@ bool syncUcUnityAuthPlugin(const QString& statePath, const QDir& dir, QJsonObjec
     return syncUcPlugin(kUnityPlugin, statePath, dir, state, needed);
 }
 
+bool syncUcPhotonPlugin(const QString& statePath, const QDir& dir, QJsonObject& state,
+                        bool needed)
+{
+    return syncUcPlugin(kPhotonPlugin, statePath, dir, state, needed);
+}
+
 bool removeRecordedUcPlugin(const QDir& dir, const QJsonObject& state)
 {
     if (!removeRecordedPluginFile(kEosPlugin, dir, state)
-        || !removeRecordedPluginFile(kUnityPlugin, dir, state))
+        || !removeRecordedPluginFile(kUnityPlugin, dir, state)
+        || !removeRecordedPluginFile(kPhotonPlugin, dir, state))
         return false;
     if (state.value(QStringLiteral("pluginFolderCreated")).toBool())
         dir.rmdir(QString::fromLatin1(kUcPluginsDir)); // Keep nonempty directories.

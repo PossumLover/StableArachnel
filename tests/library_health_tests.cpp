@@ -996,6 +996,230 @@ private slots:
         QCOMPARE(detectGameComponents(root.path(), exe).photon, QStringList({"PUN", "Fusion"}));
     }
 
+    void photonMetadataDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto exe = dir.filePath("Game.exe");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(dir.mkpath("Game_Data/il2cpp_data/Metadata"));
+        QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "il2cpp"));
+        QVERIFY(writeFile(dir.filePath("Game_Data/il2cpp_data/Metadata/global-metadata.dat"),
+                          "LoadBalancingClient PhotonVoice NetworkRunner"));
+        const auto detected = detectGameComponents(root.path(), "Game.exe");
+        QCOMPARE(detected.engine, QStringLiteral("Unity"));
+        QCOMPARE(detected.runtime, QStringLiteral("IL2CPP"));
+        QCOMPARE(detected.photon, QStringList({"Realtime", "Fusion", "Voice"}));
+    }
+
+    void ucPhotonConfigNormalization()
+    {
+        UcPhotonConfig raw;
+        raw.realtimeAppId = " rt ";
+        raw.voiceAppId = "vo\tice\n";
+        raw.fusionAppId = " fusion ";
+        raw.nickname = " Nick\r\n ";
+        raw.keepGameApp = true;
+        raw.verboseLog = true;
+        const auto normalized = normalizeUcPhotonConfig(raw);
+        QCOMPARE(normalized.realtimeAppId, QStringLiteral("rt"));
+        QCOMPARE(normalized.voiceAppId, QStringLiteral("voice"));
+        QCOMPARE(normalized.fusionAppId, QStringLiteral("fusion"));
+        QCOMPARE(normalized.nickname, QStringLiteral("Nick"));
+        QVERIFY(!ucPhotonConfigEmpty(normalized));
+        QVERIFY(ucPhotonConfigEmpty(UcPhotonConfig{}));
+
+        UcPhotonConfig longId;
+        longId.realtimeAppId = QString(80, QLatin1Char('a'));
+        QVERIFY(ucPhotonLengthError(longId).contains("63"));
+        QVERIFY(ucPhotonLengthError(normalized).isEmpty());
+        QCOMPARE(normalizeUcPhotonConfig(longId).realtimeAppId, QString(63, QLatin1Char('a')));
+
+        const auto map = ucPhotonConfigMap(normalized);
+        QCOMPARE(map.value("realtimeAppId").toString(), QStringLiteral("rt"));
+        QVERIFY(map.value("keepGameApp").toBool());
+        QCOMPARE(ucPhotonConfigFromMap(map), normalized);
+
+        const auto defaults = ucPhotonEffectiveConfig(
+            UcPhotonConfig{}, {"PUN", "Voice", "Fusion"});
+        QCOMPARE(defaults.realtimeAppId, QStringLiteral("03ae6fff-fa46-48b6-a556-c09b6c77b740"));
+        QCOMPARE(defaults.voiceAppId, QStringLiteral("25fb1a8d-52ba-4fc8-997f-db6efdebff14"));
+        QCOMPARE(defaults.fusionAppId, QStringLiteral("fbca4ad1-a117-4aad-ad61-b6a31969f9c4"));
+        QVERIFY(ucPhotonConfigReady(UcPhotonConfig{}, true, true, true));
+        UcPhotonConfig partial;
+        partial.realtimeAppId = "rt";
+        QVERIFY(ucPhotonConfigReady(partial, true, false, true));
+        partial.keepGameApp = true;
+        QVERIFY(ucPhotonConfigReady(partial, true, true, true));
+    }
+
+    void ucPhotonSectionRoundTrip()
+    {
+        UcPhotonConfig config;
+        config.realtimeAppId = "rt-guid";
+        config.voiceAppId = "voice-guid";
+        config.fusionAppId = "fusion-guid";
+        config.nickname = "Nick";
+        config.verboseLog = true;
+        const auto sections = ucPhotonSections(config);
+        QCOMPARE(sections, QByteArray("[Realtime]\nPhotonAppIdRealtime=rt-guid\n"
+                                      "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
+                                      "ForcedAuthType=0\nVerboseLog=1\n[Fusion]\n"
+                                      "PhotonAppIdFusion=fusion-guid\nForcedAuthType=0\n"
+                                      "VerboseLog=1\n"));
+        QCOMPARE(parseUcPhotonSections(sections).value_or(UcPhotonConfig{}), config);
+
+        UcPhotonConfig keep;
+        keep.keepGameApp = true;
+        keep.verboseLog = true;
+        QCOMPARE(ucPhotonSections(keep),
+                 QByteArray("[Realtime]\nKeepGameApp=1\nVerboseLog=1\n"));
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(keep)).value_or(UcPhotonConfig{}), keep);
+
+        UcPhotonConfig fusionOnly;
+        fusionOnly.fusionAppId = "fusion-guid";
+        QCOMPARE(ucPhotonSections(fusionOnly),
+                 QByteArray("[Fusion]\nPhotonAppIdFusion=fusion-guid\nForcedAuthType=0\n"));
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(fusionOnly)).value_or(UcPhotonConfig{}),
+                 fusionOnly);
+
+        QVERIFY(parseUcPhotonSections("").has_value());
+        for (const auto& section : {QByteArray("[Realtime]\nForcedAuthType=1\n"),
+                                    QByteArray("[Fusion]\nKeepGameApp=1\n"),
+                                    QByteArray("[Realtime]\nUnknown=1\n"),
+                                    QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\n"),
+                                    QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\nForcedAuthType=0")})
+            QVERIFY(!parseUcPhotonSections(section).has_value());
+    }
+
+    void ucPhotonPluginDeployment()
+    {
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QFile resource(QStringLiteral(":/uc-online2/plugins/photon_universal.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        const QByteArray expectedPlugin = resource.readAll();
+        QVERIFY(!expectedPlugin.isEmpty());
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            const auto exe = dir.filePath("Game.exe");
+            const auto ini = dir.filePath("union-crax.ini");
+            const auto plugin = dir.filePath(".sprout-uc-online2-plugins/photon_universal.dll");
+            QVERIFY(dir.mkpath("Game_Data/Managed"));
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "mono"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonUnityNetworking.dll"), "pun"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonRealtime.dll"), "realtime"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonVoice.PUN.dll"), "voice"));
+            UcPhotonConfig photon;
+            photon.realtimeAppId = "rt-guid";
+            photon.voiceAppId = "voice-guid";
+            photon.nickname = "Nick";
+            photon.verboseLog = true;
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, {},
+                                        photon),
+                     QString());
+            QCOMPARE(read(plugin), expectedPlugin);
+            QVERIFY(read(ini).endsWith("[Realtime]\nPhotonAppIdRealtime=rt-guid\n"
+                                       "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
+                                       "ForcedAuthType=0\nVerboseLog=1\n"));
+            const QByteArray configured = read(ini);
+            QVERIFY(QFile::remove(plugin));
+            QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+            QCOMPARE(read(plugin), expectedPlugin);
+            QCOMPARE(read(ini), configured);
+
+            // A user-supplied plugin is preserved by restore.
+            QVERIFY(writeFile(plugin, "my photon plugin"));
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QCOMPARE(read(plugin), "my photon plugin");
+            QVERIFY(!QFileInfo::exists(ini));
+        }
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            const auto exe = dir.filePath("Game.exe");
+            const auto ini = dir.filePath("union-crax.ini");
+            const auto plugin = dir.filePath(".sprout-uc-online2-plugins/photon_universal.dll");
+            QVERIFY(dir.mkpath("Game_Data/Managed"));
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "mono"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Fusion.Realtime.dll"), "fusion"));
+            UcPhotonConfig photon;
+            photon.fusionAppId = "fusion-guid";
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, {},
+                                        photon),
+                     QString());
+            QVERIFY(read(ini).endsWith("[Fusion]\nPhotonAppIdFusion=fusion-guid\n"
+                                       "ForcedAuthType=0\n"));
+            QCOMPARE(read(plugin), expectedPlugin);
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QVERIFY(!QFileInfo::exists(plugin));
+        }
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            const auto exe = dir.filePath("Game.exe");
+            const auto ini = dir.filePath("union-crax.ini");
+            const auto plugin = dir.filePath(".sprout-uc-online2-plugins/photon_universal.dll");
+            QVERIFY(dir.mkpath("Game_Data/Managed"));
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "mono"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonRealtime.dll"), "realtime"));
+            UcPhotonConfig keep;
+            keep.keepGameApp = true;
+            keep.verboseLog = true;
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, {},
+                                        keep),
+                     QString());
+            QVERIFY(read(ini).endsWith("[Realtime]\nKeepGameApp=1\nVerboseLog=1\n"));
+            QCOMPARE(read(plugin), expectedPlugin);
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QVERIFY(!QFileInfo::exists(plugin));
+        }
+
+        {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            const auto exe = dir.filePath("Game.exe");
+            const auto ini = dir.filePath("union-crax.ini");
+            const auto plugin = dir.filePath(".sprout-uc-online2-plugins/photon_universal.dll");
+            QVERIFY(dir.mkpath("Game_Data/Managed"));
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "mono"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonUnityNetworking.dll"), "pun"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonVoice.PUN.dll"), "voice"));
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2),
+                     QString());
+            QVERIFY(read(ini).endsWith(
+                "[Realtime]\nPhotonAppIdRealtime=03ae6fff-fa46-48b6-a556-c09b6c77b740\n"
+                "PhotonAppIdVoice=25fb1a8d-52ba-4fc8-997f-db6efdebff14\n"
+                "ForcedAuthType=0\n"));
+            QCOMPARE(read(plugin), expectedPlugin);
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QVERIFY(!QFileInfo::exists(plugin));
+        }
+    }
+
     void unityDetection()
     {
         QTemporaryDir root;

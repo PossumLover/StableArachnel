@@ -263,6 +263,8 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         game.lastSessionMs = qMax<qint64>(0, obj.value(QStringLiteral("lastSessionMs")).toInteger());
         const QJsonObject eos = obj.value(QStringLiteral("ucEosConfig")).toObject();
         game.ucEosConfig = normalizeUcEosConfig(ucEosConfigFromMap(eos.toVariantMap()));
+        game.ucPhotonConfig = normalizeUcPhotonConfig(
+            ucPhotonConfigFromMap(obj.value(QStringLiteral("ucPhotonConfig")).toObject().toVariantMap()));
         if (eos.contains(QStringLiteral("clientSecret"))) {
             migrateSecrets = true;
             storeEosSecret(game);
@@ -312,6 +314,19 @@ void LibraryStore::setEosConfig(LibraryGame game, const UcEosConfig& config)
         return;
     game.ucEosConfig = normalizeUcEosConfig(config);
     storeEosSecret(game);
+    upsertGame(std::move(game));
+}
+
+UcPhotonConfig LibraryStore::photonConfig(const LibraryGame& game) const
+{
+    return normalizeUcPhotonConfig(game.ucPhotonConfig);
+}
+
+void LibraryStore::setPhotonConfig(LibraryGame game, const UcPhotonConfig& config)
+{
+    if (m_blocked || m_cleared)
+        return;
+    game.ucPhotonConfig = normalizeUcPhotonConfig(config);
     upsertGame(std::move(game));
 }
 
@@ -383,6 +398,9 @@ void LibraryStore::flush()
             eos.insert(QStringLiteral("hasClientSecret"), m_eosSecrets.contains(game.id));
             obj.insert(QStringLiteral("ucEosConfig"), QJsonObject::fromVariantMap(eos));
         }
+        if (!ucPhotonConfigEmpty(game.ucPhotonConfig))
+            obj.insert(QStringLiteral("ucPhotonConfig"),
+                       QJsonObject::fromVariantMap(ucPhotonConfigMap(game.ucPhotonConfig)));
         obj.insert(QStringLiteral("launchArgs"), game.launchArgs);
         obj.insert(QStringLiteral("executableOverride"), game.executableOverride);
         obj.insert(QStringLiteral("protonId"), game.protonId);

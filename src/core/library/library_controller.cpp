@@ -278,6 +278,16 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             info.insert(QStringLiteral("ucUnityAuthPluginPresent"), ucUnityAuthPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucEosConfigComplete"), ucEosConfigComplete(eos));
             info.insert(QStringLiteral("ucEosConfig"), ucEosConfigMap(eos));
+            const auto photon = m_store->photonConfig(*game);
+            const bool photonAvailable = detected.windowsBits == 64
+                && detected.engine == QStringLiteral("Unity") && !detected.photon.isEmpty();
+            info.insert(QStringLiteral("ucPhotonConfigAvailable"), photonAvailable);
+            info.insert(QStringLiteral("ucPhotonPluginPresent"),
+                        ucPhotonPluginPresent(managedSteamExecutable(installPath)));
+            info.insert(QStringLiteral("ucPhotonConfigComplete"),
+                        photonAvailable && ucPhotonConfigReadyForComponents(photon, detected.photon));
+            info.insert(QStringLiteral("ucPhotonConfig"), ucPhotonConfigMap(photon));
+            info.insert(QStringLiteral("ucPhotonAuthUrl"), QString::fromLatin1(kUcPhotonAuthUrl));
         }
         const QDir folder = QFileInfo(QDir(installPath), exe).dir();
         info.insert(QStringLiteral("separateMultiplayerSaves"),
@@ -656,6 +666,38 @@ bool LibraryController::setGameUcEosConfig(const QString& entryId, const UcEosCo
     invalidateInstallProbe(entryId);
     if (m_store->eosConfig(current) != normalized) {
         m_store->setEosConfig(current, normalized);
+        sync();
+    }
+    return true;
+}
+
+bool LibraryController::setGameUcPhotonConfig(const QString& entryId, const UcPhotonConfig& config)
+{
+    const LibraryGame* existing = m_store->gameById(entryId);
+    if (!existing || existing->installPath.isEmpty())
+        return false;
+    if (inspectReFix(*existing).present())
+        return false;
+    const LibraryGame current = *existing;
+    const UcPhotonConfig normalized = normalizeUcPhotonConfig(config);
+    LibraryGame updated = current;
+    updated.ucPhotonConfig = normalized;
+    if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2) {
+        if (!setUcPhotonConfig(current.installPath, normalized)) {
+            if (m_hooks.notice)
+                m_hooks.notice(QCoreApplication::translate(
+                    "Core", "Could not update the Photon plugin settings in union-crax.ini."));
+            return false;
+        }
+        QString appId = current.steamAppId;
+        if (appId.isEmpty() && current.id.startsWith(QStringLiteral("steam-")))
+            appId = current.id.mid(6);
+        if (!appId.isEmpty())
+            prepareUcMultiplayer(current.installPath, appId, nullptr, &updated);
+    }
+    invalidateInstallProbe(entryId);
+    if (m_store->photonConfig(current) != normalized) {
+        m_store->setPhotonConfig(current, normalized);
         sync();
     }
     return true;

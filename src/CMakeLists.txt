@@ -94,6 +94,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/install/online_fix_overlay.cpp
     src/core/install/online_fix_package.cpp
     src/core/install/uc_eos_config.cpp
+    src/core/install/uc_photon_config.cpp
     src/core/install/steam_api_mode.cpp
     src/core/install/uc_eos_plugin.cpp
     src/core/install/uc_overlay_proxy.cpp

@@ -2,6 +2,7 @@
 
 #include "install_kind.h"
 #include "uc_eos_config.h"
+#include "uc_photon_config.h"
 
 #include <QAbstractListModel>
 #include <QString>
@@ -68,6 +69,8 @@ struct LibraryGame {
     qint64 lastSessionMs = 0;
     /** Optional [EOS] settings for the bundled UC-ONLINE2 plugin. */
     UcEosConfig ucEosConfig;
+    /** Optional Photon settings for the bundled photon_universal plugin. */
+    UcPhotonConfig ucPhotonConfig;
 };
 
 class LibraryModel : public QAbstractListModel

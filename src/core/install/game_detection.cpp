@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QSet>
 
 namespace arachnel::core {
@@ -81,6 +82,35 @@ bool containsText(const QString& path, const QByteArray& needle)
     return false;
 }
 
+QSet<QByteArray> findTexts(const QString& path, const QList<QByteArray>& needles)
+{
+    QSet<QByteArray> found;
+    const QFileInfo file(path);
+    if (!file.isFile() || file.isSymLink() || file.size() <= 0
+        || file.size() > 1024LL * 1024 * 1024)
+        return found;
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly))
+        return found;
+    qsizetype carrySize = 0;
+    for (const auto& needle : needles)
+        carrySize = qMax(carrySize, needle.size() - 1);
+    QByteArray carry;
+    while (!input.atEnd() && found.size() < needles.size()) {
+        const QByteArray chunk = input.read(1024 * 1024);
+        if (chunk.isEmpty())
+            break;
+        QByteArray data = carry;
+        data += chunk;
+        for (const auto& needle : needles) {
+            if (!found.contains(needle) && data.contains(needle))
+                found.insert(needle);
+        }
+        carry = carrySize > 0 ? data.right(carrySize) : QByteArray();
+    }
+    return found;
+}
+
 bool hasUnityGamingServices(const QDir& root, const QDir& folder, const QDir& data,
                             const QSet<QString>& names)
 {
@@ -96,18 +126,42 @@ bool hasUnityGamingServices(const QDir& root, const QDir& folder, const QDir& da
     return inside(root, assembly) && containsText(assembly.filePath(), needle);
 }
 
+void appendPhoton(GameDetection& result, const QString& label)
+{
+    if (!result.photon.contains(label))
+        result.photon << label;
+}
+
 void identifyPhoton(GameDetection& result, const QSet<QString>& names)
 {
     const auto has = [&](const char* name) { return names.contains(QString::fromLatin1(name)); };
     if (has("photonunitynetworking.dll") || has("photon.pun.dll"))
-        result.photon << QStringLiteral("PUN");
+        appendPhoton(result, QStringLiteral("PUN"));
     else if (has("photonrealtime.dll") || has("photon.realtime.dll"))
-        result.photon << QStringLiteral("Realtime");
-    if (has("fusion.runtime.dll") || has("photonfusion.dll"))
-        result.photon << QStringLiteral("Fusion");
+        appendPhoton(result, QStringLiteral("Realtime"));
+    if (has("fusion.runtime.dll") || has("fusion.realtime.dll") || has("photonfusion.dll"))
+        appendPhoton(result, QStringLiteral("Fusion"));
     if (has("photonvoice.dll") || has("photonvoice.api.dll") || has("photonvoice.pun.dll")
         || has("photonvoice.unity.dll"))
-        result.photon << QStringLiteral("Voice");
+        appendPhoton(result, QStringLiteral("Voice"));
+}
+
+void identifyPhotonMetadata(GameDetection& result, const QDir& root, const QDir& data)
+{
+    const QFileInfo metadata(data.filePath(QStringLiteral("il2cpp_data/Metadata/global-metadata.dat")));
+    if (!inside(root, metadata) || !metadata.isFile() || metadata.isSymLink())
+        return;
+    const QList<QByteArray> needles{"PhotonNetwork", "LoadBalancingClient", "NetworkRunner",
+                                    "PhotonVoice"};
+    const auto found = findTexts(metadata.filePath(), needles);
+    if (found.contains("PhotonNetwork"))
+        appendPhoton(result, QStringLiteral("PUN"));
+    else if (found.contains("LoadBalancingClient"))
+        appendPhoton(result, QStringLiteral("Realtime"));
+    if (found.contains("NetworkRunner"))
+        appendPhoton(result, QStringLiteral("Fusion"));
+    if (found.contains("PhotonVoice"))
+        appendPhoton(result, QStringLiteral("Voice"));
 }
 
 void identifyServices(GameDetection& result, const QSet<QString>& names)
@@ -228,6 +282,7 @@ GameDetection detectGameComponents(const QString& installPath, const QString& ex
     const QDir data(folder.filePath(exe.completeBaseName() + QStringLiteral("_Data")));
     if (data.exists() && inside(root, QFileInfo(data.path()))) {
         names = inspectUnity(result, root, folder, data);
+        identifyPhotonMetadata(result, root, data);
     } else if (root.exists(QStringLiteral("Engine/Binaries"))
                || (exe.completeBaseName().endsWith(QStringLiteral("-Shipping"), Qt::CaseInsensitive)
                    && folder.dirName().startsWith(QStringLiteral("Win"))

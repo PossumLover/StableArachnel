@@ -135,6 +135,7 @@ MD.BottomSheet {
     function openForGame(id) {
         installationDetails.checked = false
         eosSettings.expanded = false
+        photonSettings.expanded = false
         runtimePanel.expanded = false
         gameId = id
         if (InstallFacade.healInstalledAddons)
@@ -508,9 +509,25 @@ MD.BottomSheet {
                 onSaved: root.detailsRevision++
             }
 
+            UcPhotonSettings {
+                id: photonSettings
+                Layout.fillWidth: true
+                visible: root.installed && !!root.info.ucPhotonConfigAvailable
+                gameId: root.gameId
+                config: root.info.ucPhotonConfig || ({})
+                photonDetected: (root.info.photonComponents ?? []).length > 0
+                configComplete: !!root.info.ucPhotonConfigComplete
+                pluginPresent: !!root.info.ucPhotonPluginPresent
+                authUrl: root.info.ucPhotonAuthUrl || "https://photon.lukewarmsodas.workers.dev"
+                canSave: compatibility.canChangeMode && !!root.info.steamOverlayCanToggle
+                onSaved: root.detailsRevision++
+            }
+
             MD.Label {
                 Layout.fillWidth: true
-                visible: root.info.compatibilityMode === "uc-online2" && (root.info.photonComponents ?? []).length > 0
+                visible: root.info.compatibilityMode === "uc-online2"
+                         && (root.info.photonComponents ?? []).length > 0
+                         && !root.info.ucPhotonConfigAvailable
                 text: qsTr("The game keeps its own Photon service. Test a private room to confirm multiplayer.")
                 color: MD.Token.color.on_surface_variant
                 typescale: MD.Token.typescale.body_small

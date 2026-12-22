@@ -42,6 +42,7 @@ set(transport_test_sources
     ${core}/library/library_store.cpp
     ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_photon_config.cpp
     ${core}/library/achievement_files.cpp
     ${core}/library/achievement_service.cpp
     ${core}/library/library_snapshot.cpp
@@ -128,6 +129,7 @@ add_executable(library_health_tests library_health_tests.cpp
     ${core}/install/uc_eos_plugin.cpp
     ${core}/install/uc_overlay_proxy.cpp
     ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_photon_config.cpp
     ${core}/install/online_fix_overlay.cpp
     ${core}/install/unsteam_overlay.cpp
     ${core}/install/install_heuristics.cpp
@@ -146,6 +148,7 @@ qt_add_resources(library_health_tests "uc_test_files"
         ../resources/uc-online2/x64/steam_api64.dll
         ../resources/uc-online2/plugins/EOS_custom.dll
         ../resources/uc-online2/plugins/unity_auth_bypass.dll
+        ../resources/uc-online2/plugins/photon_universal.dll
         ../resources/uc-online2/plugins/overlay_proxy.dll
 )
 add_test(NAME library_health_tests COMMAND library_health_tests)
@@ -160,6 +163,7 @@ add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
     ${core}/install/online_fix_overlay.cpp ${core}/install/unsteam_overlay.cpp
     ${core}/install/steam_api_mode.cpp ${core}/install/game_detection.cpp
     ${core}/install/uc_eos_plugin.cpp ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_photon_config.cpp
     ${core}/install/uc_overlay_proxy.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(online_fix_overlay_tests PRIVATE
@@ -174,6 +178,7 @@ qt_add_resources(online_fix_overlay_tests "uc_test_files_overlay"
         ../resources/uc-online2/x64/steam_api64.dll
         ../resources/uc-online2/plugins/EOS_custom.dll
         ../resources/uc-online2/plugins/unity_auth_bypass.dll
+        ../resources/uc-online2/plugins/photon_universal.dll
         ../resources/uc-online2/plugins/overlay_proxy.dll
 )
 add_test(NAME online_fix_overlay_tests COMMAND online_fix_overlay_tests)
@@ -220,6 +225,7 @@ add_executable(plugin_boundary_tests
     ${core}/library/library_store.cpp
     ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_photon_config.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(plugin_boundary_tests PRIVATE
     ${core}/catalog ${core}/install ${core}/jobs ${core}/settings ${core}/library
@@ -286,6 +292,7 @@ add_executable(library_recovery_tests library_recovery_tests.cpp
     ${core}/library/library_recovery.cpp ${core}/library/library_store.cpp
     ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_photon_config.cpp
     ${core}/catalog/catalog_types.cpp ${core}/catalog/catalog_genre_normalize.cpp
     ${core}/install/install_kind.cpp)
 target_include_directories(library_recovery_tests PRIVATE
