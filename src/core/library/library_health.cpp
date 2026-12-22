@@ -361,6 +361,7 @@ LibraryHealthResult checkLibraryHealth(const LibraryHealthInput& input,
     if (!root.exists(QStringLiteral("ReFix.ini"))
         && !QFileInfo(executable).dir().exists(QStringLiteral("ReFix.ini"))
         && installedSteamApiMode(input.installPath) == SteamApiMode::Original
+        && !steamFixKitAvailable()
         && onlineFixMissingLoader(scanFixLayout(input.installPath, kDirectoryBudget), executable))
         addIssue(result.issues, QStringLiteral("online-fix-no-loader"), false);
     if (!hasInventory)

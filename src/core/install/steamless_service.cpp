@@ -15,6 +15,7 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtConcurrent>
@@ -184,10 +185,135 @@ bool plantResourceFile(const QString& resourcePath, const QString& dest)
 }
 
 #if !defined(Q_OS_WIN)
+QString findWineUnder(const QString& root)
+{
+    if (root.isEmpty() || !QDir(root).exists())
+        return {};
+
+    QDirIterator it(root, {QStringLiteral("wine")}, QDir::Files | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (!QFileInfo(path).isExecutable())
+            continue;
+        if (path.endsWith(QStringLiteral("/files/bin/wine"))
+            || path.endsWith(QStringLiteral("/dist/bin/wine"))) {
+            return path;
+        }
+    }
+    return {};
+}
+
 QString wineExecutable()
 {
-    const QString found = QStandardPaths::findExecutable(QStringLiteral("wine"));
-    return found.isEmpty() ? QStringLiteral("wine") : found;
+    const QString envPath = qEnvironmentVariable("ARACHNEL_WINE_PATH").trimmed();
+    if (!envPath.isEmpty() && QFileInfo(envPath).isExecutable())
+        return envPath;
+
+    const QString systemWine = QStandardPaths::findExecutable(QStringLiteral("wine"));
+    if (!systemWine.isEmpty())
+        return systemWine;
+
+    // No system Wine: reuse the Wine bundled with an installed Proton. This is
+    // the normal setup on Steam Deck / desktop Linux with Sprout-managed Proton.
+    QStringList protonRoots;
+    const auto addRoot = [&protonRoots](const QString& path) {
+        if (!path.isEmpty() && !protonRoots.contains(path))
+            protonRoots.append(path);
+    };
+    addRoot(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/proton"));
+    addRoot(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+            + QStringLiteral("/proton"));
+
+    for (const QString& root : protonRoots) {
+        const QDir dir(root);
+        const QStringList entries =
+            dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+        for (const QString& name : entries) {
+            const QString wine = findWineUnder(dir.filePath(name));
+            if (!wine.isEmpty())
+                return wine;
+        }
+    }
+
+    const QString home = QDir::homePath();
+    QSet<QString> seenSteamRoots;
+    for (const QString& steamRoot : {home + QStringLiteral("/.local/share/Steam"),
+                                     home + QStringLiteral("/.steam/steam"),
+                                     home + QStringLiteral("/.steam/root")}) {
+        if (seenSteamRoots.contains(steamRoot))
+            continue;
+        seenSteamRoots.insert(steamRoot);
+        for (const QString& subDir : {QStringLiteral("/steamapps/common"),
+                                      QStringLiteral("/compatibilitytools.d")}) {
+            const QDir base(steamRoot + subDir);
+            if (!base.exists())
+                continue;
+            const QStringList entries =
+                base.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+            for (const QString& name : entries) {
+                if (subDir.endsWith(QStringLiteral("common"))
+                    && !name.contains(QStringLiteral("Proton"), Qt::CaseInsensitive)) {
+                    continue;
+                }
+                const QString wine = findWineUnder(base.filePath(name));
+                if (!wine.isEmpty())
+                    return wine;
+            }
+        }
+    }
+
+    return {};
+}
+
+bool usesProtonWine(const QString& winePath)
+{
+    return winePath.contains(QStringLiteral("/files/bin/"))
+        || winePath.contains(QStringLiteral("/dist/bin/"));
+}
+
+QString kitSteamlessCli()
+{
+    QSet<QString> seen;
+    for (const auto location :
+         {QStandardPaths::AppDataLocation, QStandardPaths::AppLocalDataLocation}) {
+        const QString root = QStandardPaths::writableLocation(location);
+        if (root.isEmpty() || seen.contains(root))
+            continue;
+        seen.insert(root);
+        const QStringList candidates = {
+            root + QStringLiteral("/plugins/steamidra/online_fix_kit/windows/steamless/Steamless.CLI.exe"),
+            root + QStringLiteral("/Arachnel/plugins/steamidra/online_fix_kit/windows/steamless/Steamless.CLI.exe"),
+            root + QStringLiteral("/kits/steamfix/steamless/Steamless.CLI.exe"),
+            root + QStringLiteral("/kits/steamfix/Steamless.CLI.exe"),
+        };
+        for (const QString& path : candidates) {
+            if (QFileInfo::exists(path))
+                return path;
+        }
+    }
+    return {};
+}
+
+bool copyDirectoryFiles(const QString& sourceDir, const QString& destDir)
+{
+    const QDir source(sourceDir);
+    if (!source.exists())
+        return false;
+    bool ok = true;
+    QDirIterator it(sourceDir, QDir::Files | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString sourcePath = it.next();
+        const QString fullDest = QDir(destDir).filePath(source.relativeFilePath(sourcePath));
+        if (QFileInfo::exists(fullDest))
+            continue;
+        QDir().mkpath(QFileInfo(fullDest).absolutePath());
+        if (!QFile::copy(sourcePath, fullDest))
+            ok = false;
+    }
+    return ok;
 }
 
 QString toWinePath(const QString& path)
@@ -265,13 +391,26 @@ QStringList SteamlessService::collectExeCandidates(const QString& installPath)
 bool SteamlessService::ensureTool(QString* errorOut)
 {
 #if !defined(Q_OS_WIN)
-    if (QStandardPaths::findExecutable(QStringLiteral("wine")).isEmpty()) {
+    if (wineExecutable().isEmpty()) {
         if (errorOut)
             *errorOut = QCoreApplication::translate(
-                "Core", "Steamless needs Wine on Linux (install wine first)");
+                "Core", "Steamless needs Wine or a Proton installation");
         return false;
     }
 #endif
+
+    if (!isAvailable()) {
+        // The steamidra plugin ships Steamless with its Online Fix kit; reuse it
+        // instead of requiring a network download.
+        const QString kitCli = kitSteamlessCli();
+        if (!kitCli.isEmpty()) {
+            const QString root = toolRoot();
+            copyDirectoryFiles(QFileInfo(kitCli).absolutePath(), root);
+            m_cachedCliPath = findFileInTree(root, QStringLiteral("Steamless.CLI.exe"));
+            if (!m_cachedCliPath.isEmpty())
+                emit toolAvailableChanged();
+        }
+    }
 
     if (!isAvailable()) {
         QString assetUrl;
@@ -465,16 +604,22 @@ bool SteamlessService::stripExecutable(const QString& exePath, const QString& cl
     process.setProgram(cliPath);
     process.setArguments({QStringLiteral("--quiet"), exePath});
 #else
-    if (QStandardPaths::findExecutable(QStringLiteral("wine")).isEmpty()) {
+    const QString wine = wineExecutable();
+    if (wine.isEmpty()) {
         if (errorOut)
             *errorOut = QCoreApplication::translate(
-                "Core", "Steamless needs Wine on Linux (install wine first)");
+                "Core", "Steamless needs Wine or a Proton installation");
         return false;
     }
-    process.setProgram(wineExecutable());
+    process.setProgram(wine);
     process.setArguments({cliPath, QStringLiteral("--quiet"), toWinePath(exePath)});
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("WINEDEBUG"), QStringLiteral("-all"));
+    if (usesProtonWine(wine)) {
+        const QString prefix = toolRoot() + QStringLiteral("/wineprefix");
+        QDir().mkpath(prefix);
+        env.insert(QStringLiteral("WINEPREFIX"), prefix);
+    }
     process.setProcessEnvironment(env);
 #endif
     process.setWorkingDirectory(QFileInfo(cliPath).absolutePath());

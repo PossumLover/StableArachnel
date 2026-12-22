@@ -272,6 +272,26 @@ private slots:
         QVERIFY(!hasIssue(checkLibraryHealth(input), code, false));
     }
 
+    void onlineFixLoaderWarningHiddenWhenSteamFixKitAvailable()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const LibraryHealthInput input{root.path(), {}, {}, {}, {}};
+        const QString code = QStringLiteral("online-fix-no-loader");
+        QVERIFY(QDir(root.path()).mkpath(QStringLiteral("Game/Binaries/Win64")));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Game/Binaries/Win64/OnlineFix64.dll")), {}));
+        QVERIFY(hasIssue(checkLibraryHealth(input), code, false));
+
+        const QDir appData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        const QDir kit(appData.filePath(QStringLiteral("plugins/steamidra/online_fix_kit/windows")));
+        QVERIFY(kit.mkpath(QStringLiteral(".")));
+        QVERIFY(writeFile(kit.filePath(QStringLiteral("SteamFix64.dll")), "kit"));
+        QVERIFY(writeFile(kit.filePath(QStringLiteral("winmm.dll")), "loader"));
+        QVERIFY(steamFixKitAvailable());
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code, false));
+        QVERIFY(QDir(appData.path()).removeRecursively());
+    }
+
     void wrongSizeAfterLibrarySync()
     {
         QTemporaryDir root;
@@ -1679,6 +1699,194 @@ private slots:
         QCOMPARE(restored.readAll(), original);
         QVERIFY(!QFile::exists(appId));
         QVERIFY(installedSteamApiMode(root.path()) == SteamApiMode::Original);
+    }
+
+    void offlineModePrefersUnityEngineLibraryOverRootDuplicate()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString exe = dir.filePath("Game.exe");
+        const QString rootDll = dir.filePath("steam_api64.dll");
+        const QString dataDll = dir.filePath("Game_Data/Plugins/x86_64/steam_api64.dll");
+        const QByteArray original = peHeader() + "original";
+        const QByteArray replacement = peHeader() + "replacement";
+        QVERIFY(dir.mkpath("Game_Data/Plugins/x86_64"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(rootDll, original));
+        QVERIFY(writeFile(dataDll, original));
+        const QString replacementFile = dir.filePath("replacement.dll");
+        QVERIFY(writeFile(replacementFile, replacement));
+
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacementFile,
+                                    SteamApiMode::Offline), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dataDll);
+        QFile replaced(dataDll);
+        QVERIFY(replaced.open(QIODevice::ReadOnly));
+        QCOMPARE(replaced.readAll(), replacement);
+        replaced.close();
+        QFile untouched(rootDll);
+        QVERIFY(untouched.open(QIODevice::ReadOnly));
+        QCOMPARE(untouched.readAll(), original);
+        untouched.close();
+        QVERIFY(!QFile::exists(dir.filePath("steam_appid.txt")));
+        QVERIFY(QFile::exists(QFileInfo(dataDll).dir().filePath("steam_appid.txt")));
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile restored(dataDll);
+        QVERIFY(restored.open(QIODevice::ReadOnly));
+        QCOMPARE(restored.readAll(), original);
+        restored.close();
+        QVERIFY(!QFile::exists(QFileInfo(dataDll).dir().filePath("steam_appid.txt")));
+        QVERIFY(installedSteamApiMode(root.path()) == SteamApiMode::Original);
+    }
+
+    void offlineModePrefersUnrealShippingLibraryOverRootDuplicate()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString exe = dir.filePath("Game.exe");
+        const QString shipping = dir.filePath("Game/Binaries/Win64/Game-Win64-Shipping.exe");
+        const QString rootDll = dir.filePath("steam_api64.dll");
+        const QString engineDll =
+            dir.filePath("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64/steam_api64.dll");
+        const QByteArray original = peHeader() + "original";
+        const QByteArray replacement = peHeader() + "replacement";
+        QVERIFY(dir.mkpath("Game/Binaries/Win64"));
+        QVERIFY(dir.mkpath("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(shipping, peHeader()));
+        QVERIFY(writeFile(rootDll, original));
+        QVERIFY(writeFile(engineDll, original));
+        const QString replacementFile = dir.filePath("replacement.dll");
+        QVERIFY(writeFile(replacementFile, replacement));
+
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacementFile,
+                                    SteamApiMode::Offline), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), engineDll);
+        QFile replaced(engineDll);
+        QVERIFY(replaced.open(QIODevice::ReadOnly));
+        QCOMPARE(replaced.readAll(), replacement);
+        replaced.close();
+        QFile untouched(rootDll);
+        QVERIFY(untouched.open(QIODevice::ReadOnly));
+        QCOMPARE(untouched.readAll(), original);
+        untouched.close();
+        QVERIFY(QFile::exists(QFileInfo(engineDll).dir().filePath("steam_appid.txt")));
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile restored(engineDll);
+        QVERIFY(restored.open(QIODevice::ReadOnly));
+        QCOMPARE(restored.readAll(), original);
+        restored.close();
+        QVERIFY(installedSteamApiMode(root.path()) == SteamApiMode::Original);
+    }
+
+    void offlineModeMigratesRootDuplicateToUnityLibrary()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString exeRel = QStringLiteral("Game.exe");
+        const QString exe = dir.filePath(exeRel);
+        const QString rootDll = dir.filePath(QStringLiteral("steam_api64.dll"));
+        const QString dataDll = dir.filePath(QStringLiteral("Game_Data/Plugins/x86_64/steam_api64.dll"));
+        const QByteArray original = peHeader() + "original";
+        const QByteArray replacement = peHeader() + "replacement";
+        const auto hash = [](const QByteArray& data) {
+            return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+        };
+        QVERIFY(dir.mkpath(QStringLiteral("Game_Data/Plugins/x86_64")));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(rootDll, replacement));
+        QVERIFY(writeFile(rootDll + QStringLiteral(".sprout-offline-original"), original));
+        QVERIFY(writeFile(dataDll, original));
+        QVERIFY(writeFile(dir.filePath(QStringLiteral("steam_appid.txt")), "123"));
+        const QJsonObject legacy{
+            {"dll", "steam_api64.dll"},
+            {"replacement", hash(replacement)},
+            {"appId", "123"},
+            {"onlineFix", false},
+            {"executable", exeRel},
+            {"originalHash", hash(original)},
+        };
+        QVERIFY(writeFile(dir.filePath(QStringLiteral(".sprout-offline.json")),
+                          QJsonDocument(legacy).toJson()));
+
+        QVERIFY(prepareOfflineMode(root.path()));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dataDll);
+        QFile replaced(dataDll);
+        QVERIFY(replaced.open(QIODevice::ReadOnly));
+        QCOMPARE(replaced.readAll(), replacement);
+        replaced.close();
+        QFile restoredRoot(rootDll);
+        QVERIFY(restoredRoot.open(QIODevice::ReadOnly));
+        QCOMPARE(restoredRoot.readAll(), original);
+        restoredRoot.close();
+        QVERIFY(!QFileInfo::exists(rootDll + QStringLiteral(".sprout-offline-original")));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("steam_appid.txt"))));
+        QVERIFY(QFileInfo::exists(QFileInfo(dataDll).dir().filePath(QStringLiteral("steam_appid.txt"))));
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile restored(dataDll);
+        QVERIFY(restored.open(QIODevice::ReadOnly));
+        QCOMPARE(restored.readAll(), original);
+        restored.close();
+        QVERIFY(!QFileInfo::exists(QFileInfo(dataDll).dir().filePath(QStringLiteral("steam_appid.txt"))));
+    }
+
+    void offlineModeMigratesRootDuplicateToUnrealShippingLibrary()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString exe = dir.filePath(QStringLiteral("Game/Binaries/Win64/Game-Win64-Shipping.exe"));
+        const QString rootDll = dir.filePath(QStringLiteral("steam_api64.dll"));
+        const QString engineDll =
+            dir.filePath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64/steam_api64.dll"));
+        const QByteArray original = peHeader() + "original";
+        const QByteArray replacement = peHeader() + "replacement";
+        const auto hash = [](const QByteArray& data) {
+            return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+        };
+        QVERIFY(dir.mkpath(QStringLiteral("Game/Binaries/Win64")));
+        QVERIFY(dir.mkpath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64")));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(rootDll, replacement));
+        QVERIFY(writeFile(rootDll + QStringLiteral(".sprout-offline-original"), original));
+        QVERIFY(writeFile(engineDll, original));
+        QVERIFY(writeFile(dir.filePath(QStringLiteral("steam_appid.txt")), "123"));
+        const QJsonObject legacy{
+            {"dll", "steam_api64.dll"},
+            {"replacement", hash(replacement)},
+            {"appId", "123"},
+            {"onlineFix", false},
+            {"executable", "Game/Binaries/Win64/Game-Win64-Shipping.exe"},
+            {"originalHash", hash(original)},
+        };
+        QVERIFY(writeFile(dir.filePath(QStringLiteral(".sprout-offline.json")),
+                          QJsonDocument(legacy).toJson()));
+
+        QVERIFY(prepareOfflineMode(root.path()));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), engineDll);
+        QFile replaced(engineDll);
+        QVERIFY(replaced.open(QIODevice::ReadOnly));
+        QCOMPARE(replaced.readAll(), replacement);
+        replaced.close();
+        QFile restoredRoot(rootDll);
+        QVERIFY(restoredRoot.open(QIODevice::ReadOnly));
+        QCOMPARE(restoredRoot.readAll(), original);
+        restoredRoot.close();
+        QVERIFY(QFileInfo::exists(QFileInfo(engineDll).dir().filePath(QStringLiteral("steam_appid.txt"))));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("steam_appid.txt"))));
+
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile restored(engineDll);
+        QVERIFY(restored.open(QIODevice::ReadOnly));
+        QCOMPARE(restored.readAll(), original);
+        restored.close();
+        QVERIFY(!QFileInfo::exists(QFileInfo(engineDll).dir().filePath(QStringLiteral("steam_appid.txt"))));
     }
 
     void offlineModeWithoutASteamApiDll()

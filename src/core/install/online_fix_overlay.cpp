@@ -884,10 +884,39 @@ QString steamFixKitDir()
            + QStringLiteral("/kits/steamfix");
 }
 
+static QStringList steamFixKitDirs()
+{
+    QStringList dirs;
+    for (const auto location : {QStandardPaths::AppDataLocation,
+                                QStandardPaths::AppLocalDataLocation}) {
+        const QString root = QStandardPaths::writableLocation(location);
+        if (root.isEmpty())
+            continue;
+        for (const QString& suffix : {QStringLiteral("/kits/steamfix"),
+                                      QStringLiteral("/plugins/steamidra/online_fix_kit/windows"),
+                                      QStringLiteral("/Arachnel/plugins/steamidra/online_fix_kit/windows")}) {
+            const QString path = root + suffix;
+            if (!dirs.contains(path))
+                dirs.append(path);
+        }
+    }
+    return dirs;
+}
+
+static QString steamFixKitPath()
+{
+    for (const QString& path : steamFixKitDirs()) {
+        const QDir kit(path);
+        if (kit.exists(QStringLiteral("SteamFix64.dll"))
+            && kit.exists(QStringLiteral("winmm.dll")))
+            return path;
+    }
+    return {};
+}
+
 bool steamFixKitAvailable()
 {
-    const QDir kit(steamFixKitDir());
-    return kit.exists(QStringLiteral("SteamFix64.dll")) && kit.exists(QStringLiteral("winmm.dll"));
+    return !steamFixKitPath().isEmpty();
 }
 
 namespace {
@@ -1067,7 +1096,8 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
     const QString& installPath = scan.install.path;
     if (installPath.isEmpty() || !QDir(installPath).exists())
         return fail(QCoreApplication::translate("Core", "Install folder is missing"));
-    if (!steamFixKitAvailable()) {
+    const QString kitPath = steamFixKitPath();
+    if (kitPath.isEmpty()) {
         return fail(QCoreApplication::translate("Core", "No SteamFix kit in %1")
                         .arg(steamFixKitDir()));
     }
@@ -1093,7 +1123,7 @@ bool convertOnlineFixToSteamFix(const QString& gameId, const FixLayoutScan& scan
     backup.setAutoRemove(false);
 
     SteamFixConversion conversion(backup);
-    const QDir kit(steamFixKitDir());
+    const QDir kit(kitPath);
     for (const QString& path : dirs) {
         const QString dst = QDir(backup.path()).filePath(QDir(installPath).relativeFilePath(path));
         if (const auto why = conversion.convertFolder(QDir(path), dst, kit, appId))

@@ -57,10 +57,11 @@ OnlineFixOverlayState detectOnlineFixOverlay(const QString& installPath);
  * emulator with no self-protection, and runs games Online Fix refuses - Cities:
  * Skylines II goes from the error dialog to its main menu.
  *
- * The kit is NOT shipped with Arachnel. It is picked up from steamFixKitDir().
+ * The kit is NOT shipped with Arachnel. It is picked up from steamFixKitDir()
+ * or from a steamidra plugin's online_fix_kit/windows folder.
  */
 QString steamFixKitDir();
-/** True when steamFixKitDir() holds a usable 64-bit kit. */
+/** True when a configured or bundled plugin folder holds a usable 64-bit kit. */
 bool steamFixKitAvailable();
 /** "steamfix", "onlinefix" or empty: the active Steam layer in an overlay dir. */
 QString fixLayerKind(const QString& overlayDir);

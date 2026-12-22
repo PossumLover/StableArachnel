@@ -612,6 +612,28 @@ private slots:
         QVERIFY(!QDir(QDir(appData).filePath("backups")).exists());
     }
 
+    void steamFixKitFallsBackToSteamidraPluginKit()
+    {
+        QTemporaryDir install;
+        QVERIFY(install.isValid());
+        const QDir kit(QDir(appData).filePath(
+            QStringLiteral("plugins/steamidra/online_fix_kit/windows")));
+        QVERIFY(kit.mkpath(QStringLiteral(".")));
+        QVERIFY(putFile(kit.filePath(QStringLiteral("SteamFix64.dll")), "plugin kit fix"));
+        QVERIFY(putFile(kit.filePath(QStringLiteral("winmm.dll")), "plugin kit loader"));
+        QVERIFY(steamFixKitAvailable());
+
+        const QDir game(install.filePath("Game"));
+        QVERIFY(putFile(game.filePath("OnlineFix64.dll")));
+        QString summary;
+        QString error;
+        QVERIFY2(convertOnlineFixToSteamFix("test", scanFixLayout(install.path()),
+                                            game.filePath("Game.exe"), "123", &summary, &error),
+                 qPrintable(error));
+        QCOMPARE(readFile(game.filePath("SteamFix64.dll")), QByteArray("plugin kit fix"));
+        QCOMPARE(readFile(game.filePath("winmm.dll")), QByteArray("plugin kit loader"));
+    }
+
     void conversionMovesFilesAndRecordsUndo()
     {
         QTemporaryDir install;

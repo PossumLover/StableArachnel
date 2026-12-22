@@ -1362,6 +1362,16 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
 bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,
                                             const OnlineFixOverlayState& overlay, SteamApiMode mode)
 {
+    const bool ucOnline = mode == SteamApiMode::UcOnline2;
+    QString repairError;
+    if (!ucOnline && !prepareOfflineMode(game.installPath, &repairError)) {
+        const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
+            "Could not update Offline Mode. Check the compatibility files.") : repairError;
+        logLine(QStringLiteral("[Compatibility files] ") + error);
+        if (m_hooks.notice)
+            m_hooks.notice(error);
+        return false;
+    }
     const QString executable = chooseLaunchExecutable(info, game);
     if (overlay.enabled || detectUnsteamOverlay(game.installPath).enabled
         || activeSteamApiDll(game.installPath, executable).isEmpty()) {
@@ -1373,7 +1383,6 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
         return false;
     }
 
-    const bool ucOnline = mode == SteamApiMode::UcOnline2;
     if (ucOnline) {
         const auto error = ucSteamClientError(steamStatus());
         if (!error.isEmpty()) {
@@ -1384,7 +1393,6 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
         }
     }
     const QString appId = realSteamAppId(game);
-    QString repairError;
     if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
