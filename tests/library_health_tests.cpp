@@ -438,6 +438,104 @@ private slots:
         QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
     }
 
+    void ucListsOnlyInstalledEnabledDlc()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        LibraryGame game;
+        game.installPath = root.path();
+        game.steamAppId = "123";
+        game.components = {
+            {"steam-204", "Music\nPack", {}, true, true},
+            {"steam-202", "Maps", {}, true, true},
+            {"steam-202", "Duplicate", {}, true, true},
+            {"steam-203", "Disabled", {}, true, false},
+            {"steam-205", "Missing", {}, false, true},
+            {"steam-123", "Base", {}, true, true},
+            {"steam-0", "Invalid", {}, true, true},
+            {"steam-42-fix", "Fix", {}, true, true},
+            {"steam-+55", "Invalid", {}, true, true},
+            {"other-301", "Other store", {}, true, true},
+        };
+        const auto exe = root.filePath("Game.exe");
+        const auto ini = root.filePath("union-crax.ini");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const auto read = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto prepare = [&] { return prepareUcMultiplayer(root.path(), "123", nullptr, &game); };
+        QVERIFY(prepare());
+        QVERIFY(read().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
+        QVERIFY(setUcInstalledDlc(game, true));
+        QVERIFY(read().endsWith("[DLC]\nUnlockAll=1\n202=Maps\n204=Music Pack\n"));
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        UcEosConfig eos;
+        eos.noPresence = true;
+        QVERIFY(setUcEosConfig(root.path(), eos));
+        game.components[0].enabled = false;
+        QVERIFY(prepare());
+        QVERIFY(read().endsWith("[DLC]\nUnlockAll=1\n202=Maps\n[EOS]\nNoPresence=1\n"));
+        QVERIFY(read().contains("LoadOverlay=no\n"));
+        QVERIFY(read().contains("EmulateTicket=true\nPassthroughTicket=false\n"));
+        game.components.clear();
+        QVERIFY(prepare());
+        QVERIFY(read().endsWith("[DLC]\nUnlockAll=1\n[EOS]\nNoPresence=1\n"));
+        const auto edited = read().replace("[DLC]\n", "[DLC]\n999=Manual\n");
+        QVERIFY(writeFile(ini, edited));
+        QVERIFY(!prepare());
+        QCOMPARE(read(), edited);
+    }
+
+    void ucSettingsRequireReview()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto ini = root.filePath("union-crax.ini");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const auto read = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto original = read();
+        QVERIFY(original.contains("ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
+        QVERIFY(original.contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QCOMPARE(read(), original);
+
+        // Neither launch nor an unrelated settings edit may adopt a custom policy.
+        // (The earlier ForceOwnership=true build is a recognized template and upgrades.)
+        for (const auto& edited : {QByteArray(original).replace("EmulateTicket=true", "EmulateTicket=false"),
+                                   QByteArray(original).replace("PassthroughTicket=false", "PassthroughTicket=true"),
+                                   QByteArray(original).replace("EmulateTicket=true\nPassthroughTicket=false",
+                                                                "EmulateTicket=false\nPassthroughTicket=false"),
+                                   QByteArray(original).replace("[DLC]\nUnlockAll=1\n", "[DLC]\nCustom=1\n"),
+                                   QByteArray(original).replace("[DLC]\nUnlockAll=1\n",
+                                                                "[DLC]\nUnlockAll=1\n999=Manual\n"),
+                                   QByteArray(original).replace("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n",
+                                                                "LoadOverlay=yes\n")}) {
+            QVERIFY(writeFile(ini, edited));
+            QVERIFY(!prepareUcMultiplayer(root.path(), "123"));
+            QVERIFY(!setUcSteamOverlay(root.path(), false));
+            QVERIFY(!setUcEosConfig(root.path(), {}));
+            QCOMPARE(read(), edited);
+        }
+        const auto edited = read();
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        const auto copies = QDir(root.path()).entryList({"union-crax.ini.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(copies.size(), 1);
+        QFile backup(root.filePath(copies.first()));
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.readAll(), edited);
+    }
+
     void ucLegacyOwnershipConfigUpgrades()
     {
         QTemporaryDir root;
@@ -524,6 +622,7 @@ private slots:
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
         QVERIFY(setUcSteamOverlay(root.path(), false));
         QVERIFY(contents().endsWith("LoadOverlay=no\n[DLC]\nUnlockAll=1\n"));
+        QVERIFY(contents().contains("EmulateTicket=true\nPassthroughTicket=false\n"));
         QVERIFY(!ucSteamOverlay(root.path()).value_or(true));
         QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
         QVERIFY(setUcSteamOverlay(root.path(), true));
@@ -535,6 +634,52 @@ private slots:
         QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
         QCOMPARE(contents(), "user config");
         QVERIFY(QDir(root.path()).entryList({"*.sprout-edited-*"}).isEmpty());
+    }
+
+    void ucEosPluginFailureAndRetry()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto folder = root.filePath(".sprout-uc-online2-plugins");
+        const auto plugin = folder + "/EOS_custom.dll";
+        const auto state = root.filePath(kSteamApiModeState);
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        const auto enable = [&] {
+            return changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2);
+        };
+        const auto restore = [&] {
+            return changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original);
+        };
+
+        QVERIFY(writeFile(folder, "blocked"));
+        QVERIFY(enable().contains("EOS_custom.dll"));
+        QVERIFY(!QFileInfo::exists(state));
+        QVERIFY(!QFileInfo::exists(dll + ".sprout-offline-original"));
+        QVERIFY(QFile::remove(folder));
+        QCOMPARE(enable(), QString());
+        QVERIFY(QFile::remove(plugin));
+        QVERIFY(QDir().mkdir(plugin));
+        QString error;
+        QVERIFY(!prepareUcMultiplayer(root.path(), "123", &error));
+        QVERIFY(error.contains("EOS_custom.dll"));
+        QVERIFY(QFileInfo::exists(state));
+        QVERIFY(QDir().rmdir(plugin));
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+#ifdef Q_OS_WIN
+        QFile held(plugin);
+        QVERIFY(held.open(QIODevice::ReadOnly));
+        QVERIFY(restore().contains("EOS_custom.dll"));
+        QVERIFY(QFileInfo::exists(state));
+        QVERIFY(QFileInfo::exists(dll + ".sprout-offline-original"));
+        held.close();
+#endif
+        QCOMPARE(restore(), QString());
+        QVERIFY(!QFileInfo::exists(state));
+        QVERIFY(!QFileInfo::exists(plugin));
     }
 
     void ucEosPluginRoundTrip()
@@ -686,6 +831,16 @@ private slots:
         }
     }
 
+    void ucEosRejectsNoncanonicalEdits()
+    {
+        for (const auto& section : {QByteArray("[EOS]\nProductId=partial\n"),
+                                    QByteArray("[EOS]\nDisplayName=a\nDisplayName=b\n"),
+                                    QByteArray("[EOS]\nNoPresence=0\n"),
+                                    QByteArray("[EOS]\nKeepGameApp=1\nUnknown=1\n"),
+                                    QByteArray("[EOS]\nVerboseLog=1")})
+            QVERIFY(!parseUcEosSection(section).has_value());
+    }
+
     void ucEosConfigNormalization()
     {
         UcEosConfig raw;
@@ -711,6 +866,9 @@ private slots:
 
         UcEosConfig utf8;
         utf8.productId = QString(40, QChar(0x00e9));
+        QVERIFY(ucEosLengthError(utf8).contains("63"));
+        QVERIFY(ucEosLengthError(normalized).isEmpty());
+        QVERIFY(!ucEosConfigMap(normalized).contains("clientSecret"));
         QCOMPARE(normalizeUcEosConfig(utf8).productId, QString(31, QChar(0x00e9)));
     }
 

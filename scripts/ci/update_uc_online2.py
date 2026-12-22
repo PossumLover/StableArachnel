@@ -85,6 +85,10 @@ def metadata(original, release, revision, files, checksum):
     notes = original[original.index("Sprout requests "):original.index("| File |")].strip()
     table = "| File | SHA-256 |\n| --- | --- |\n" + "".join(
         f"| `{name}` | `{digest(data)}` |\n" for name, data in files.items())
+    # The locally built plugin is independent of the upstream release ZIP.
+    for line in original.splitlines():
+        if line.startswith("| `plugins/EOS_custom.dll` |"):
+            table += line + "\n"
     text = (f"# UC-ONLINE2\n\nBundled from [{tag}]({release['html_url']}) "
             f"at [`{revision}`]({source}/tree/{revision}). See [LICENSE.md](LICENSE.md).\n\n"
             f"Release archive SHA-256 is `{checksum}`.\n\n{notes}\n\n{table}")

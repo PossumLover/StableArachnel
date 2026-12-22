@@ -108,7 +108,7 @@ public:
     /** Force Valve's shift+tab overlay on for an Online Fix game (SOFL-style). */
     Q_INVOKABLE void setGameSteamOverlayForced(const QString& entryId, bool forced);
     /** Store optional [EOS] settings for the bundled UC-ONLINE2 EOS_custom plugin. */
-    Q_INVOKABLE void setGameUcEosConfig(const QString& entryId, const QVariantMap& config);
+    Q_INVOKABLE bool setGameUcSettings(const QString& entryId, const QVariantMap& config);
     Q_INVOKABLE void switchGameToSteamFix(const QString& entryId);
     /** Unsteam: second Steam compatibility layer; installs its payload on first use. */
     Q_INVOKABLE void setGameUnsteamEnabled(const QString& entryId, bool enabled);

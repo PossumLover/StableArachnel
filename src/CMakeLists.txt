@@ -51,6 +51,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/settings/app_update_hint.cpp
     src/core/library/library_recovery.cpp
     src/core/library/library_store.cpp
+    src/core/util/private_file.cpp
     src/core/library/achievement_files.cpp
     src/core/library/achievement_service.cpp
     src/core/library/library_snapshot.cpp
@@ -94,6 +95,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/install/online_fix_package.cpp
     src/core/install/uc_eos_config.cpp
     src/core/install/steam_api_mode.cpp
+    src/core/install/uc_eos_plugin.cpp
     src/core/install/unsteam_overlay.cpp
     src/core/install/steam_api_provision.cpp
     src/core/install/install_marker.cpp

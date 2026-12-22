@@ -55,6 +55,33 @@ private slots:
         QVERIFY(!LibraryRecovery::instance().pending());
     }
 
+    void migrateAndClearEosSecret()
+    {
+        Files files;
+        const auto path = files.path + ".eos";
+        QVERIFY(put(files.path, R"([{"id":"one","ucEosConfig":{"clientSecret":"legacy-value"}}])"));
+        LibraryStore store(files.path);
+        store.load();
+        store.flush();
+        QVERIFY(!readBytes(files.path).contains("legacy-value"));
+        QVERIFY(!readBytes(files.backup).contains("legacy-value"));
+        QVERIFY(!readBytes(path).isEmpty());
+#ifdef Q_OS_WIN
+        QVERIFY(!readBytes(path).contains("legacy-value"));
+#else
+        QVERIFY(!(QFile::permissions(path) & (QFile::ReadGroup | QFile::ReadOther)));
+#endif
+        LibraryStore reopened(files.path);
+        reopened.load();
+        QVERIFY(reopened.gameById("one"));
+        auto entry = *reopened.gameById("one");
+        QVERIFY(entry.ucEosConfig.clientSecret.isEmpty());
+        QCOMPARE(reopened.eosConfig(entry).clientSecret, QStringLiteral("legacy-value"));
+        reopened.setEosConfig(entry, {});
+        reopened.flush();
+        QVERIFY(!QFile::exists(path));
+    }
+
     void firstRunAndPreviousGeneration()
     {
         Files files;

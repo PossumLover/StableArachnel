@@ -66,7 +66,7 @@ public:
     void setGameOnlineFixEnabled(const QString& entryId, bool enabled);
     void setGameSteamOverlayForced(const QString& entryId, bool forced);
     /** Store optional [EOS] plugin settings and update the active UC-ONLINE2 ini live. */
-    void setGameUcEosConfig(const QString& entryId, const UcEosConfig& config);
+    bool setGameUcEosConfig(const QString& entryId, const UcEosConfig& config);
     /// Replace the game's Online Fix with SteamFix (Online Fix files are backed up).
     void switchGameToSteamFix(const QString& entryId);
     /** Unsteam: the second Steam compatibility layer. Installs the payload on first use. */

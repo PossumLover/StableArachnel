@@ -40,6 +40,7 @@ set(transport_test_sources
     ${core}/catalog/torbox_cache_service.cpp
     ${core}/library/library_recovery.cpp
     ${core}/library/library_store.cpp
+    ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
     ${core}/library/achievement_files.cpp
     ${core}/library/achievement_service.cpp
@@ -49,7 +50,7 @@ set(transport_test_sources
 add_executable(network_tests network_tests.cpp ${transport_test_sources})
 target_include_directories(network_tests PRIVATE
     ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
-    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
+    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n ${core}/util
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
 target_compile_definitions(network_tests PRIVATE ARACHNEL_VERSION="test")
 target_link_libraries(network_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
@@ -60,7 +61,7 @@ add_test(NAME network_tests COMMAND network_tests)
 add_executable(jobs_settings_tests jobs_settings_tests.cpp ${transport_test_sources})
 target_include_directories(jobs_settings_tests PRIVATE
     ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
-    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
+    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n ${core}/util
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
 target_compile_definitions(jobs_settings_tests PRIVATE ARACHNEL_VERSION="test")
 target_link_libraries(jobs_settings_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
@@ -73,7 +74,7 @@ add_executable(cover_coordinator_tests cover_coordinator_tests.cpp ${transport_t
     ${core}/catalog/catalog_cover_coordinator.cpp ${core}/catalog/cover_image_cache.cpp)
 target_include_directories(cover_coordinator_tests PRIVATE
     ${core}/catalog ${core}/install ${core}/jobs ${core}/settings
-    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n
+    ${core}/library ${core}/plugins ${core}/runtime ${core}/torrent ${core}/i18n ${core}/util
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/app)
 target_compile_definitions(cover_coordinator_tests PRIVATE ARACHNEL_VERSION="test")
 target_link_libraries(cover_coordinator_tests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Test)
@@ -124,6 +125,7 @@ add_executable(library_health_tests library_health_tests.cpp
     ${core}/install/game_detection.cpp
     ${core}/install/refix_install.cpp
     ${core}/install/steam_api_mode.cpp
+    ${core}/install/uc_eos_plugin.cpp
     ${core}/install/uc_eos_config.cpp
     ${core}/install/online_fix_overlay.cpp
     ${core}/install/unsteam_overlay.cpp
@@ -153,7 +155,8 @@ add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
 
 add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
     ${core}/install/online_fix_overlay.cpp ${core}/install/unsteam_overlay.cpp
-    ${core}/install/steam_api_mode.cpp ${core}/install/uc_eos_config.cpp
+    ${core}/install/steam_api_mode.cpp
+    ${core}/install/uc_eos_plugin.cpp ${core}/install/uc_eos_config.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(online_fix_overlay_tests PRIVATE
     ${core}/install ${core}/util ${core}/platform ${core}/plugins ${core}/catalog
@@ -201,6 +204,7 @@ add_executable(plugin_boundary_tests
     ${core}/library/library_model.cpp
     ${core}/library/library_recovery.cpp
     ${core}/library/library_store.cpp
+    ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
     ${core}/util/file_utils.cpp)
 target_include_directories(plugin_boundary_tests PRIVATE
@@ -266,6 +270,7 @@ add_test(NAME external_games_tests COMMAND external_games_tests -o -,txt)
 
 add_executable(library_recovery_tests library_recovery_tests.cpp
     ${core}/library/library_recovery.cpp ${core}/library/library_store.cpp
+    ${core}/util/private_file.cpp
     ${core}/install/uc_eos_config.cpp
     ${core}/catalog/catalog_types.cpp ${core}/catalog/catalog_genre_normalize.cpp
     ${core}/install/install_kind.cpp)
@@ -273,3 +278,7 @@ target_include_directories(library_recovery_tests PRIVATE
     ${core}/library ${core}/catalog ${core}/install ${core}/settings ${core}/util)
 target_link_libraries(library_recovery_tests PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME library_recovery_tests COMMAND library_recovery_tests -o -,txt)
+if(WIN32)
+    target_link_libraries(plugin_boundary_tests PRIVATE crypt32)
+    target_link_libraries(library_recovery_tests PRIVATE crypt32)
+endif()

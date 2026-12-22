@@ -84,7 +84,7 @@ bool validGame(const QJsonObject& game)
         if (!fieldsMatch(config, QJsonValue::String,
                          {"productId", "sandboxId", "deploymentId", "clientId", "clientSecret",
                           "displayName"})
-            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "verboseLog"}))
+            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "verboseLog", "hasClientSecret"}))
             return false;
     }
     return validChildren(game.value(QStringLiteral("components")), true)
@@ -170,6 +170,23 @@ bool preserve(const QString& path, const QByteArray& bytes, QString& error)
     return false;
 }
 
+QByteArray sanitizedBackup(const QJsonArray& games, const QByteArray& original)
+{
+    QJsonArray sanitized = games;
+    bool changed = false;
+    for (qsizetype i = 0; i < games.size(); ++i) {
+        auto game = games.at(i).toObject();
+        auto eos = game.value(QStringLiteral("ucEosConfig")).toObject();
+        if (!eos.contains(QStringLiteral("clientSecret")))
+            continue;
+        eos.insert(QStringLiteral("hasClientSecret"), !eos.take(QStringLiteral("clientSecret")).toString().isEmpty());
+        game.insert(QStringLiteral("ucEosConfig"), eos);
+        sanitized.replace(i, game);
+        changed = true;
+    }
+    return changed ? QJsonDocument(sanitized).toJson() : original;
+}
+
 QString backupPath(const QString& primary)
 {
     return primary + QStringLiteral(".bak");
@@ -221,10 +238,12 @@ bool LibraryStore::writeLibrary(const QJsonArray& array, QString& error)
                     .arg(m_filePath);
         return false;
     }
+    if (!saveEosSecrets(error))
+        return false;
     if (previous.state == State::Valid) {
         if (previous.games == array)
             return true; // Redundant saves must not evict the last distinct generation.
-        if (!writeBytes(backupPath(m_filePath), previous.bytes, error))
+        if (!writeBytes(backupPath(m_filePath), sanitizedBackup(previous.games, previous.bytes), error))
             return false;
     }
     return saveJsonAtomically(m_filePath, QJsonDocument(array), &error);

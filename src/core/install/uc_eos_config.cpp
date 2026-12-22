@@ -1,12 +1,41 @@
 #include "uc_eos_config.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
 
 namespace arachnel::core {
 
 namespace {
 
-QString cleanEosField(const QString& value, int maxBytes)
+struct EosField {
+    QString UcEosConfig::*value;
+    const char* key;
+    const char* name;
+    int maxBytes;
+};
+
+constexpr EosField fields[] = {
+    {&UcEosConfig::productId, "productId", "ProductId", 63},
+    {&UcEosConfig::sandboxId, "sandboxId", "SandboxId", 63},
+    {&UcEosConfig::deploymentId, "deploymentId", "DeploymentId", 63},
+    {&UcEosConfig::clientId, "clientId", "ClientId", 127},
+    {&UcEosConfig::clientSecret, "clientSecret", "ClientSecret", 255},
+    {&UcEosConfig::displayName, "displayName", "DisplayName", 63},
+};
+
+struct EosFlag {
+    bool UcEosConfig::*value;
+    const char* key;
+    const char* name;
+};
+
+constexpr EosFlag flags[] = {
+    {&UcEosConfig::keepGameApp, "keepGameApp", "KeepGameApp"},
+    {&UcEosConfig::noPresence, "noPresence", "NoPresence"},
+    {&UcEosConfig::verboseLog, "verboseLog", "VerboseLog"},
+};
+
+QString cleanEosField(const QString& value)
 {
     QString cleaned;
     cleaned.reserve(value.size());
@@ -16,32 +45,35 @@ QString cleanEosField(const QString& value, int maxBytes)
             continue;
         cleaned.append(ch);
     }
-    cleaned = cleaned.trimmed();
-    QByteArray bytes = cleaned.toUtf8();
-    if (bytes.size() > maxBytes) {
-        bytes.truncate(maxBytes);
-        cleaned = QString::fromUtf8(bytes);
-        while (cleaned.endsWith(QChar::ReplacementCharacter))
-            cleaned.chop(1);
-        cleaned = cleaned.trimmed();
-    }
-    return cleaned;
+    return cleaned.trimmed();
 }
 
 } // namespace
 
+QString ucEosLengthError(const UcEosConfig& config)
+{
+    for (const auto& field : fields) {
+        if (cleanEosField(config.*field.value).toUtf8().size() > field.maxBytes)
+            return QCoreApplication::translate("Core", "%1 must fit in %2 UTF-8 bytes. Settings were not saved.")
+                .arg(QString::fromLatin1(field.name)).arg(field.maxBytes);
+    }
+    return {};
+}
+
 UcEosConfig normalizeUcEosConfig(const UcEosConfig& config)
 {
-    UcEosConfig normalized;
-    normalized.productId = cleanEosField(config.productId, 63);
-    normalized.sandboxId = cleanEosField(config.sandboxId, 63);
-    normalized.deploymentId = cleanEosField(config.deploymentId, 63);
-    normalized.clientId = cleanEosField(config.clientId, 127);
-    normalized.clientSecret = cleanEosField(config.clientSecret, 255);
-    normalized.displayName = cleanEosField(config.displayName, 63);
-    normalized.keepGameApp = config.keepGameApp;
-    normalized.noPresence = config.noPresence;
-    normalized.verboseLog = config.verboseLog;
+    auto normalized = config;
+    for (const auto& field : fields) {
+        auto& value = normalized.*field.value;
+        value = cleanEosField(value);
+        auto bytes = value.toUtf8();
+        if (bytes.size() > field.maxBytes) {
+            int end = field.maxBytes;
+            while ((bytes.at(end) & 0xc0) == 0x80)
+                --end;
+            value = QString::fromUtf8(bytes.constData(), end).trimmed();
+        }
+    }
     return normalized;
 }
 
@@ -55,22 +87,78 @@ bool ucEosConfigComplete(const UcEosConfig& config)
 
 bool ucEosConfigEmpty(const UcEosConfig& config)
 {
-    const auto normalized = normalizeUcEosConfig(config);
-    return normalized.productId.isEmpty() && normalized.sandboxId.isEmpty()
-        && normalized.deploymentId.isEmpty() && normalized.clientId.isEmpty()
-        && normalized.clientSecret.isEmpty() && normalized.displayName.isEmpty()
-        && !normalized.keepGameApp && !normalized.noPresence && !normalized.verboseLog;
+    return normalizeUcEosConfig(config) == UcEosConfig{};
 }
 
-bool ucEosConfigEqual(const UcEosConfig& a, const UcEosConfig& b)
+QVariantMap ucEosConfigMap(const UcEosConfig& raw)
 {
-    const auto left = normalizeUcEosConfig(a);
-    const auto right = normalizeUcEosConfig(b);
-    return left.productId == right.productId && left.sandboxId == right.sandboxId
-        && left.deploymentId == right.deploymentId && left.clientId == right.clientId
-        && left.clientSecret == right.clientSecret && left.displayName == right.displayName
-        && left.keepGameApp == right.keepGameApp && left.noPresence == right.noPresence
-        && left.verboseLog == right.verboseLog;
+    const auto config = normalizeUcEosConfig(raw);
+    QVariantMap values;
+    for (const auto& field : fields) {
+        if (field.value != &UcEosConfig::clientSecret)
+            values.insert(QString::fromLatin1(field.key), config.*field.value);
+    }
+    values.insert(QStringLiteral("hasClientSecret"), !config.clientSecret.isEmpty());
+    for (const auto& flag : flags)
+        values.insert(QString::fromLatin1(flag.key), config.*flag.value);
+    return values;
+}
+
+UcEosConfig ucEosConfigFromMap(const QVariantMap& values)
+{
+    UcEosConfig config;
+    for (const auto& field : fields)
+        config.*field.value = values.value(QString::fromLatin1(field.key)).toString();
+    for (const auto& flag : flags)
+        config.*flag.value = values.value(QString::fromLatin1(flag.key)).toBool();
+    return config;
+}
+
+QByteArray ucEosSection(const UcEosConfig& raw)
+{
+    const auto config = normalizeUcEosConfig(raw);
+    const bool complete = ucEosConfigComplete(config);
+    QByteArray body;
+    for (const auto& field : fields) {
+        if (!complete && field.value != &UcEosConfig::displayName)
+            continue;
+        const auto& value = config.*field.value;
+        if (!value.isEmpty())
+            body += QByteArray(field.name) + '=' + value.toUtf8() + '\n';
+    }
+    for (const auto& flag : flags) {
+        if (config.*flag.value)
+            body += QByteArray(flag.name) + "=1\n";
+    }
+    return body.isEmpty() ? QByteArray() : QByteArray("[EOS]\n") + body;
+}
+
+std::optional<UcEosConfig> parseUcEosSection(const QByteArray& section)
+{
+    const QByteArray tag("[EOS]\n");
+    if (!section.startsWith(tag))
+        return std::nullopt;
+    UcEosConfig config;
+    for (const auto& line : section.mid(tag.size()).split('\n')) {
+        const auto split = line.indexOf('=');
+        if (split <= 0)
+            continue;
+        const auto name = line.left(split);
+        const auto value = line.mid(split + 1);
+        for (const auto& field : fields) {
+            if (name == field.name)
+                config.*field.value = QString::fromUtf8(value);
+        }
+        for (const auto& flag : flags) {
+            if (name == flag.name)
+                config.*flag.value = value == "1";
+        }
+    }
+    // Only rewrite our exact format. This also rejects duplicates, extra lines,
+    // incomplete credentials, invalid flags and externally modified values.
+    if (ucEosSection(config) != section)
+        return std::nullopt;
+    return config;
 }
 
 } // namespace arachnel::core

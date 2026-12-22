@@ -1,10 +1,13 @@
 #include "library_store.h"
 
 #include "catalog_types.h"
+#include "private_file.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
 
@@ -125,6 +128,16 @@ void LibraryStore::setGames(QVector<LibraryGame> games)
 {
     if (m_blocked || m_cleared)
         return;
+    QHash<QString, QString> retained;
+    for (auto& game : games) {
+        auto& secret = game.ucEosConfig.clientSecret;
+        if (!secret.isEmpty())
+            retained.insert(game.id, std::exchange(secret, QString{}));
+        else if (m_eosSecrets.contains(game.id))
+            retained.insert(game.id, m_eosSecrets.value(game.id));
+    }
+    m_secretsDirty |= retained != m_eosSecrets;
+    m_eosSecrets = std::move(retained);
     m_games = std::move(games);
     emit gamesChanged();
     save();
@@ -140,19 +153,21 @@ const LibraryGame* LibraryStore::gameById(const QString& id) const
     return nullptr;
 }
 
-void LibraryStore::upsertGame(const LibraryGame& game)
+void LibraryStore::upsertGame(LibraryGame game)
 {
     if (m_blocked || m_cleared)
         return;
+    if (!game.ucEosConfig.clientSecret.isEmpty())
+        storeEosSecret(game);
     for (auto& existing : m_games) {
         if (existing.id == game.id) {
-            existing = game;
+            existing = std::move(game);
             emit gamesChanged();
             save();
             return;
         }
     }
-    m_games.append(game);
+    m_games.append(std::move(game));
     emit gamesChanged();
     save();
 }
@@ -165,6 +180,7 @@ void LibraryStore::removeGame(const QString& id)
                                  [&](const LibraryGame& game) { return game.id == id; });
     if (it == m_games.end())
         return;
+    m_secretsDirty |= m_eosSecrets.remove(id) > 0;
     m_games.erase(it);
     emit gamesChanged();
     save();
@@ -203,6 +219,19 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
     m_dirty = false;
     m_saveFailed = false;
     m_blocked = false;
+    const auto path = m_filePath + QStringLiteral(".eos");
+    QJsonObject secrets;
+    m_eosSecrets.clear();
+    m_secretsDirty = false;
+    m_secretsReadable = true;
+    if (QFile::exists(path)) {
+        const auto document = QJsonDocument::fromJson(readPrivateFile(path));
+        m_secretsReadable = document.isObject();
+        if (!m_secretsReadable)
+            emit saveFailed(tr("Could not read the saved EOS secrets. Check file access and restart Sprout."));
+        secrets = document.object();
+    }
+    bool migrateSecrets = false;
     QVector<LibraryGame> games;
     games.reserve(array.size());
     for (const auto& value : array) {
@@ -233,17 +262,15 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         game.playtimeMs = qMax<qint64>(0, obj.value(QStringLiteral("playtimeMs")).toInteger());
         game.lastSessionMs = qMax<qint64>(0, obj.value(QStringLiteral("lastSessionMs")).toInteger());
         const QJsonObject eos = obj.value(QStringLiteral("ucEosConfig")).toObject();
-        UcEosConfig eosConfig;
-        eosConfig.productId = eos.value(QStringLiteral("productId")).toString();
-        eosConfig.sandboxId = eos.value(QStringLiteral("sandboxId")).toString();
-        eosConfig.deploymentId = eos.value(QStringLiteral("deploymentId")).toString();
-        eosConfig.clientId = eos.value(QStringLiteral("clientId")).toString();
-        eosConfig.clientSecret = eos.value(QStringLiteral("clientSecret")).toString();
-        eosConfig.displayName = eos.value(QStringLiteral("displayName")).toString();
-        eosConfig.keepGameApp = eos.value(QStringLiteral("keepGameApp")).toBool();
-        eosConfig.noPresence = eos.value(QStringLiteral("noPresence")).toBool();
-        eosConfig.verboseLog = eos.value(QStringLiteral("verboseLog")).toBool();
-        game.ucEosConfig = normalizeUcEosConfig(eosConfig);
+        game.ucEosConfig = normalizeUcEosConfig(ucEosConfigFromMap(eos.toVariantMap()));
+        if (eos.contains(QStringLiteral("clientSecret"))) {
+            migrateSecrets = true;
+            storeEosSecret(game);
+        } else if (eos.value(QStringLiteral("hasClientSecret")).toBool()) {
+            const auto secret = secrets.value(game.id).toString();
+            if (!secret.isEmpty() || !m_secretsReadable)
+                m_eosSecrets.insert(game.id, secret);
+        }
         game.launchArgs = obj.value(QStringLiteral("launchArgs")).toString();
         game.executableOverride = obj.value(QStringLiteral("executableOverride")).toString();
         game.protonId = obj.value(QStringLiteral("protonId")).toString();
@@ -254,6 +281,10 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         games.append(game);
     }
     m_games = std::move(games);
+    if (migrateSecrets) {
+        m_secretsDirty = true;
+        save();
+    }
     emit gamesChanged();
 }
 
@@ -264,6 +295,55 @@ void LibraryStore::save()
     m_dirty = true;
     if (!m_saveTimer.isActive())
         m_saveTimer.start(400);
+}
+
+UcEosConfig LibraryStore::eosConfig(const LibraryGame& game) const
+{
+    auto config = game.ucEosConfig;
+    config.clientSecret = m_eosSecrets.value(game.id);
+    return config;
+}
+
+void LibraryStore::setEosConfig(LibraryGame game, const UcEosConfig& config)
+{
+    if (m_blocked || m_cleared)
+        return;
+    game.ucEosConfig = normalizeUcEosConfig(config);
+    storeEosSecret(game);
+    upsertGame(std::move(game));
+}
+
+void LibraryStore::storeEosSecret(LibraryGame& game)
+{
+    const auto secret = std::exchange(game.ucEosConfig.clientSecret, QString{});
+    if (m_eosSecrets.value(game.id) != secret) {
+        if (secret.isEmpty())
+            m_eosSecrets.remove(game.id);
+        else
+            m_eosSecrets.insert(game.id, secret);
+        m_secretsDirty = true;
+    }
+}
+
+bool LibraryStore::saveEosSecrets(QString& error)
+{
+    if (!m_secretsDirty)
+        return true;
+    const auto path = m_filePath + QStringLiteral(".eos");
+    QJsonObject secrets;
+    for (auto it = m_eosSecrets.cbegin(); it != m_eosSecrets.cend(); ++it)
+        secrets.insert(it.key(), it.value());
+    if (m_secretsReadable) {
+        const bool saved = secrets.isEmpty()
+            ? (!QFile::exists(path) || QFile::remove(path))
+            : writePrivateFile(path, QJsonDocument(secrets).toJson(QJsonDocument::Compact));
+        if (saved) {
+            m_secretsDirty = false;
+            return true;
+        }
+    }
+    error = tr("Could not save EOS secrets. Check file access and restart Sprout.");
+    return false;
 }
 
 void LibraryStore::flush()
@@ -296,28 +376,10 @@ void LibraryStore::flush()
         obj.insert(QStringLiteral("playStatus"), game.playStatus);
         obj.insert(QStringLiteral("playtimeMs"), game.playtimeMs);
         obj.insert(QStringLiteral("lastSessionMs"), game.lastSessionMs);
-        if (!ucEosConfigEmpty(game.ucEosConfig)) {
-            const auto eos = normalizeUcEosConfig(game.ucEosConfig);
-            QJsonObject config;
-            if (!eos.productId.isEmpty())
-                config.insert(QStringLiteral("productId"), eos.productId);
-            if (!eos.sandboxId.isEmpty())
-                config.insert(QStringLiteral("sandboxId"), eos.sandboxId);
-            if (!eos.deploymentId.isEmpty())
-                config.insert(QStringLiteral("deploymentId"), eos.deploymentId);
-            if (!eos.clientId.isEmpty())
-                config.insert(QStringLiteral("clientId"), eos.clientId);
-            if (!eos.clientSecret.isEmpty())
-                config.insert(QStringLiteral("clientSecret"), eos.clientSecret);
-            if (!eos.displayName.isEmpty())
-                config.insert(QStringLiteral("displayName"), eos.displayName);
-            if (eos.keepGameApp)
-                config.insert(QStringLiteral("keepGameApp"), true);
-            if (eos.noPresence)
-                config.insert(QStringLiteral("noPresence"), true);
-            if (eos.verboseLog)
-                config.insert(QStringLiteral("verboseLog"), true);
-            obj.insert(QStringLiteral("ucEosConfig"), config);
+        if (!ucEosConfigEmpty(game.ucEosConfig) || m_eosSecrets.contains(game.id)) {
+            auto eos = ucEosConfigMap(game.ucEosConfig);
+            eos.insert(QStringLiteral("hasClientSecret"), m_eosSecrets.contains(game.id));
+            obj.insert(QStringLiteral("ucEosConfig"), QJsonObject::fromVariantMap(eos));
         }
         obj.insert(QStringLiteral("launchArgs"), game.launchArgs);
         obj.insert(QStringLiteral("executableOverride"), game.executableOverride);

@@ -1,21 +1,13 @@
 #include "settings_store.h"
+#include "private_file.h"
 
 #include <QCoreApplication>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QSaveFile>
 #include <QStandardPaths>
-
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <wincrypt.h>
-#endif
 
 namespace arachnel::core {
 namespace {
@@ -27,39 +19,16 @@ QString keyPath()
 
 void SettingsStore::loadTorboxKey()
 {
-    QFile file(keyPath());
-    if (!file.open(QIODevice::ReadOnly))
+    const auto bytes = readPrivateFile(keyPath());
+    if (bytes.isNull())
         return;
-    QByteArray bytes = file.readAll();
-#ifdef Q_OS_WIN
-    DATA_BLOB input{static_cast<DWORD>(bytes.size()), reinterpret_cast<BYTE*>(bytes.data())};
-    DATA_BLOB output{};
-    if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
-        return;
-    bytes = QByteArray(reinterpret_cast<char*>(output.pbData), output.cbData);
-    LocalFree(output.pbData);
-#endif
     m_torboxApiKey = QString::fromUtf8(bytes).trimmed();
     emit debridChanged();
 }
 
 bool SettingsStore::saveTorboxKey(const QString& key)
 {
-    QByteArray bytes = key.toUtf8();
-#ifdef Q_OS_WIN
-    DATA_BLOB input{static_cast<DWORD>(bytes.size()), reinterpret_cast<BYTE*>(bytes.data())};
-    DATA_BLOB output{};
-    if (!CryptProtectData(&input, L"Sprout TorBox", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
-        return false;
-    bytes = QByteArray(reinterpret_cast<char*>(output.pbData), output.cbData);
-    LocalFree(output.pbData);
-#endif
-    QDir().mkpath(QFileInfo(keyPath()).absolutePath());
-    QSaveFile file(keyPath());
-    if (!file.open(QIODevice::WriteOnly)
-        || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
-        return false;
-    return file.write(bytes) == bytes.size() && file.commit();
+    return writePrivateFile(keyPath(), key.toUtf8());
 }
 
 void SettingsStore::setTorboxEnabled(bool enabled)

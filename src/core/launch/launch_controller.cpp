@@ -1322,9 +1322,10 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
         }
     }
     const QString appId = realSteamAppId(game);
-    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId)) {
-        const auto error = QCoreApplication::translate("OfflineMode",
-            "Could not update UC-ONLINE2. Check the game ID and compatibility files.");
+    QString repairError;
+    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game)) {
+        const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
+            "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
         logLine(QStringLiteral("[Compatibility files] ") + error);
         if (m_hooks.notice)
             m_hooks.notice(error);

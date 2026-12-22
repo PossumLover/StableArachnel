@@ -8,9 +8,12 @@ Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in
 For multiplayer Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC
 (`[DLC] UnlockAll=1`) and emulate peer-validated Steam auth tickets (`EmulateTicket=true`,
 `PassthroughTicket=false`) so sessions do not reject tickets issued for Spacewar, while
-leaving Steam ownership forcing off (`ForceOwnership=false`). Games that
+leaving Steam ownership forcing off (`ForceOwnership=false`). The optional per-game DLC list
+adds only installed and enabled Steam add-ons so games that enumerate DLC can see them;
+`UnlockAll=1` continues to answer ownership queries for any DLC ID. Games that
 enumerate their DLC through Steam still need explicit `[DLC]` entries, and publisher servers
 that validate tickets or ownership server-side are unaffected. `GetStubbedLol` stays off.
+Unrecognized configurations require review before launch.
 For 64-bit games Sprout also bundles the optional `EOS_custom.dll` plugin, deploys it to
 `.sprout-uc-online2-plugins` beside the game executable, and reads optional `[EOS]` settings
 from `union-crax.ini` (configured in **Game Settings → Compatibility → EOS_custom plugin

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QString>
+#include <QVariantMap>
+#include <optional>
 
 namespace arachnel::core {
 
@@ -15,11 +17,18 @@ struct UcEosConfig {
     bool keepGameApp = false;
     bool noPresence = false;
     bool verboseLog = false;
+
+    bool operator==(const UcEosConfig&) const = default;
 };
 
 UcEosConfig normalizeUcEosConfig(const UcEosConfig& config);
 bool ucEosConfigComplete(const UcEosConfig& config);
 bool ucEosConfigEmpty(const UcEosConfig& config);
-bool ucEosConfigEqual(const UcEosConfig& a, const UcEosConfig& b);
+QString ucEosLengthError(const UcEosConfig& config);
+QVariantMap ucEosConfigMap(const UcEosConfig& config);
+UcEosConfig ucEosConfigFromMap(const QVariantMap& config);
+
+QByteArray ucEosSection(const UcEosConfig& config);
+std::optional<UcEosConfig> parseUcEosSection(const QByteArray& section);
 
 } // namespace arachnel::core

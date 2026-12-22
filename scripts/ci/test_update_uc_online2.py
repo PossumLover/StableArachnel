@@ -35,6 +35,15 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(updater.eligible_releases(releases, "PossumLover/uc-online2"),
                          [older, first, later])
 
+    def test_metadata_keeps_local_plugin_checksum(self):
+        row = "| `plugins/EOS_custom.dll` | `" + "b" * 64 + "` |"
+        original = "Sprout requests example\n\n| File | SHA-256 |\n" + row + "\n"
+        release = dict(tag_name="v2", html_url="example")
+        updated, table = updater.metadata(original, release, "rev", {"x86/steam_api.dll": b"new"}, "sha")
+        self.assertEqual(updated.decode().count(row), 1)
+        self.assertIn(row, table)
+        self.assertIn(updater.digest(b"new"), table)
+
     def test_archive(self):
         data = fixture()
         with self.assertRaisesRegex(ValueError, "SHA-256"):

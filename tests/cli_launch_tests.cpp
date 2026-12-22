@@ -171,7 +171,7 @@ void CliLaunchTests::controllerMissingExecutable()
 #ifdef Q_OS_LINUX
     QVERIFY(lines.contains("Could not resolve a launch command (missing Proton or game executable)."));
 #else
-    QVERIFY(lines.contains(notices.first()));
+    QVERIFY(lines.contains(QStringLiteral("[Launch target] ") + notices.first()));
 #endif
     QVERIFY(ended.isEmpty());
 }

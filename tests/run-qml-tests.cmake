@@ -11,7 +11,7 @@ foreach(component IN ITEMS TransferHistory LaunchDiagnosis CatalogBrowsePanel Ca
 endforeach()
 file(GLOB mod_views "${repo}/qml/app/Mod*.qml")
 file(COPY ${mod_views} DESTINATION "${test_dir}")
-foreach(component IN ITEMS ExternalGamesDialog AppNavigation GameDetectionSummary PlaytestHistory CompatibilityAdvice ReFixPanel CompatibilitySelector CatalogInstallFlow FriendSuggestionOverlay MainPages)
+foreach(component IN ITEMS ExternalGamesDialog AppNavigation GameDetectionSummary PlaytestHistory CompatibilityAdvice ReFixPanel UcEosSettings CompatibilitySelector CatalogInstallFlow FriendSuggestionOverlay MainPages)
     configure_file("${repo}/qml/app/${component}.qml" "${test_dir}/${component}.qml" COPYONLY)
 endforeach()
 configure_file("${repo}/qml/settings/SettingsDebridPage.qml" "${test_dir}/SettingsDebridPage.qml" COPYONLY)

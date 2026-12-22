@@ -810,6 +810,11 @@ void CoreFlowTests::ucEosSettings()
     game.id = "steam-321";
     game.steamAppId = "321";
     game.title = "EOS Game";
+    game.components = {
+        {"steam-654", "Installed", {}, true, true},
+        {"steam-655", "Disabled", {}, true, false},
+        {"steam-656", "Missing", {}, false, true},
+    };
     game.installPath = install.path();
     GameLaunchOption option;
     option.id = "game";
@@ -845,7 +850,7 @@ void CoreFlowTests::ucEosSettings()
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
     };
 
-    library->setGameUcEosConfig(game.id, {
+    library->setGameUcSettings(game.id, {
         {"productId", "prod"}, {"sandboxId", "sand"}, {"deploymentId", "dep"},
         {"clientId", "client"}, {"clientSecret", "secret"}, {"displayName", "Player"},
         {"keepGameApp", true}, {"noPresence", true}, {"verboseLog", false},
@@ -853,20 +858,46 @@ void CoreFlowTests::ucEosSettings()
     const auto configured = details();
     QVERIFY(configured.value("ucEosConfigComplete").toBool());
     const QVariantMap stored = configured.value("ucEosConfig").toMap();
+    QVERIFY(!stored.contains("clientSecret"));
+    QVERIFY(stored.value("hasClientSecret").toBool());
+    QVERIFY(configured.value("ucEosPluginPresent").toBool());
+    QVERIFY(!core.m_library.gameInfo(game.id).contains("ucEosConfig"));
     QCOMPARE(stored.value("productId").toString(), QStringLiteral("prod"));
     QCOMPARE(stored.value("displayName").toString(), QStringLiteral("Player"));
     QVERIFY(stored.value("keepGameApp").toBool());
     QVERIFY(stored.value("noPresence").toBool());
     QVERIFY(!stored.value("verboseLog").toBool());
     QCOMPARE(core.m_libraryStore.gameById(game.id)->ucEosConfig.productId, QStringLiteral("prod"));
-    QVERIFY(readIni().contains("ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
-    QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\n"));
     QVERIFY(readIni().contains(
         "[EOS]\nProductId=prod\nSandboxId=sand\nDeploymentId=dep\nClientId=client\n"
         "ClientSecret=secret\nDisplayName=Player\nKeepGameApp=1\nNoPresence=1\n"));
+    QVERIFY(readIni().contains("ForceOwnership=false\nEmulateTicket=true\nPassthroughTicket=false\n"));
+    QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
     QVERIFY(!readIni().contains("VerboseLog=1"));
+    QVERIFY(!details().value("ucListInstalledDlc").toBool());
+    QVERIFY(library->setGameUcSettings(game.id, {{"listInstalledDlc", true}}));
+    QVERIFY(details().value("ucListInstalledDlc").toBool());
+    QVERIFY(readIni().contains("[DLC]\nUnlockAll=1\n654=Installed\n[EOS]\n"));
+    QVERIFY(readIni().contains("LoadOverlay=yes\n; Sprout installed DLC "));
+    QVERIFY(readIni().contains("ClientSecret=secret\n"));
+    QVERIFY(library->setGameUcSettings(game.id, {{"listInstalledDlc", false}}));
+    QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\n"));
+    QVERIFY(!readIni().contains("654=Installed"));
+    QVERIFY(!readIni().contains("Sprout installed DLC"));
+    const auto before = readIni();
+    auto edited = stored;
+    edited.insert("clientId", QString(128, QLatin1Char('x')));
+    QVERIFY(!library->setGameUcSettings(game.id, edited));
+    QCOMPARE(readIni(), before);
+    edited = stored;
+    edited.insert("displayName", "Edited");
+    QVERIFY(library->setGameUcSettings(game.id, edited));
+    QVERIFY(readIni().contains("ClientSecret=secret\nDisplayName=Edited"));
+    edited.insert("clientSecret", "");
+    QVERIFY(library->setGameUcSettings(game.id, edited));
+    QVERIFY(!readIni().contains("ClientSecret="));
 
-    library->setGameUcEosConfig(game.id, {
+    library->setGameUcSettings(game.id, {
         {"productId", "prod"}, {"keepGameApp", true},
     });
     QVERIFY(!details().value("ucEosConfigComplete").toBool());

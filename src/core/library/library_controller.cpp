@@ -1,6 +1,7 @@
 #include "refix_install.h"
 #include "library_controller.h"
 #include "steam_api_mode.h"
+#include "uc_eos_plugin.h"
 #include "game_detection.h"
 #include "compatibility_plan.h"
 
@@ -39,36 +40,6 @@
 #include <QSet>
 
 namespace arachnel::core {
-
-namespace {
-
-QString ucEosProbeKey(const UcEosConfig& raw)
-{
-    const auto config = normalizeUcEosConfig(raw);
-    return QStringList{config.productId, config.sandboxId, config.deploymentId,
-                       config.clientId, config.clientSecret, config.displayName,
-                       QString::number(config.keepGameApp), QString::number(config.noPresence),
-                       QString::number(config.verboseLog)}
-        .join(QChar(0x1f));
-}
-
-QVariantMap ucEosConfigMap(const UcEosConfig& raw)
-{
-    const auto config = normalizeUcEosConfig(raw);
-    return {
-        {QStringLiteral("productId"), config.productId},
-        {QStringLiteral("sandboxId"), config.sandboxId},
-        {QStringLiteral("deploymentId"), config.deploymentId},
-        {QStringLiteral("clientId"), config.clientId},
-        {QStringLiteral("clientSecret"), config.clientSecret},
-        {QStringLiteral("displayName"), config.displayName},
-        {QStringLiteral("keepGameApp"), config.keepGameApp},
-        {QStringLiteral("noPresence"), config.noPresence},
-        {QStringLiteral("verboseLog"), config.verboseLog},
-    };
-}
-
-} // namespace
 
 LibraryController::LibraryController(LibraryModel* library, CatalogModel* catalog,
                                      LibraryStore* store, JobStore* jobs,
@@ -268,7 +239,6 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
 {
     const QString key = installPath + QLatin1Char('|')
                         + (game ? game->selectedLaunchOptionId + QLatin1Char('|') + game->executableOverride
-                                  + QLatin1Char('|') + ucEosProbeKey(game->ucEosConfig)
                                 : QString());
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const auto it = m_fsProbe.constFind(entryId);
@@ -288,9 +258,10 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         const auto exe = game->executableOverride.isEmpty() ? probe.defaultExe : game->executableOverride;
         const bool ucMode = installedSteamApiMode(installPath) == SteamApiMode::UcOnline2;
         if (ucMode) {
-            const auto overlay = ucSteamOverlay(installPath);
-            probe.fixInfo.insert(QStringLiteral("steamOverlayCanToggle"), overlay.has_value());
-            probe.fixInfo.insert(QStringLiteral("steamOverlayForced"), overlay.value_or(false));
+            const auto options = ucOptions(installPath);
+            probe.fixInfo.insert(QStringLiteral("steamOverlayCanToggle"), options.has_value());
+            probe.fixInfo.insert(QStringLiteral("steamOverlayForced"), options && options->overlay);
+            probe.fixInfo.insert(QStringLiteral("ucListInstalledDlc"), options && options->listInstalledDlc);
         }
         const GameDetection detected = detectGameComponents(installPath, exe);
         auto& info = probe.fixInfo;
@@ -301,8 +272,9 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             info.insert(QStringLiteral("refixIssue"), refix.issue());
         }
         if (ucMode) {
-            const auto eos = normalizeUcEosConfig(game->ucEosConfig);
+            const auto eos = m_store->eosConfig(*game);
             info.insert(QStringLiteral("ucEosConfigAvailable"), detected.windowsBits == 64);
+            info.insert(QStringLiteral("ucEosPluginPresent"), ucEosPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucEosConfigComplete"), ucEosConfigComplete(eos));
             info.insert(QStringLiteral("ucEosConfig"), ucEosConfigMap(eos));
         }
@@ -663,29 +635,28 @@ void LibraryController::setGameSteamOverlayForced(const QString& entryId, bool f
     }
 }
 
-void LibraryController::setGameUcEosConfig(const QString& entryId, const UcEosConfig& config)
+bool LibraryController::setGameUcEosConfig(const QString& entryId, const UcEosConfig& config)
 {
     const LibraryGame* existing = m_store->gameById(entryId);
     if (!existing || existing->installPath.isEmpty())
-        return;
+        return false;
     if (inspectReFix(*existing).present())
-        return;
+        return false;
     const LibraryGame current = *existing;
     const UcEosConfig normalized = normalizeUcEosConfig(config);
-    if (!ucEosConfigEqual(current.ucEosConfig, normalized)) {
-        LibraryGame updated = current;
-        updated.ucEosConfig = normalized;
-        m_store->upsertGame(updated);
+    if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2
+        && !setUcEosConfig(current.installPath, normalized)) {
+        if (m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate(
+                "Core", "Could not update the EOS plugin settings in union-crax.ini."));
+        return false;
+    }
+    invalidateInstallProbe(entryId);
+    if (m_store->eosConfig(current) != normalized) {
+        m_store->setEosConfig(current, normalized);
         sync();
     }
-    bool applied = true;
-    if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2)
-        applied = setUcEosConfig(current.installPath, normalized);
-    invalidateInstallProbe(entryId);
-    if (!applied && m_hooks.notice) {
-        m_hooks.notice(QCoreApplication::translate(
-            "Core", "Could not update the EOS plugin settings in union-crax.ini."));
-    }
+    return true;
 }
 
 void LibraryController::setGameOnlineFixEnabled(const QString& entryId, bool enabled)

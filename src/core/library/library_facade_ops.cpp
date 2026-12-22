@@ -568,7 +568,7 @@ bool LibraryFacade::applyCompatibility(const QString& entryId, const QString& se
         executable = QDir(installPath).filePath(executable);
     const QString replacement = dll.isEmpty() ? bundledSteamApiDll(*target, executable) : dll.toLocalFile();
     const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
-                                             replacement, *target, game->ucEosConfig);
+                                             replacement, *target, m_services.libraryStore.eosConfig(*game));
     if (error.isEmpty() && *target == SteamApiMode::Original) {
         const auto overlay = detectOnlineFixOverlay(installPath);
         const bool enableOnlineFix = mode == QStringLiteral("online-fix");
@@ -664,27 +664,36 @@ void LibraryFacade::setGameSteamOverlayForced(const QString& entryId, bool force
         m_services.libraryController->setGameSteamOverlayForced(entryId, forced);
 }
 
-void LibraryFacade::setGameUcEosConfig(const QString& entryId, const QVariantMap& config)
+bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap& config)
 {
     if (runningGameId() == entryId || runtimeSetupGameId() == entryId
         || m_services.jobStore.entryHasActiveJob(entryId)) {
         emit noticeRequested(QCoreApplication::translate("arachnel::core::CoreController",
             "Close the game and wait for its current task to finish."));
-        return;
+        return false;
     }
     if (!m_services.libraryController)
-        return;
-    UcEosConfig eos;
-    eos.productId = config.value(QStringLiteral("productId")).toString();
-    eos.sandboxId = config.value(QStringLiteral("sandboxId")).toString();
-    eos.deploymentId = config.value(QStringLiteral("deploymentId")).toString();
-    eos.clientId = config.value(QStringLiteral("clientId")).toString();
-    eos.clientSecret = config.value(QStringLiteral("clientSecret")).toString();
-    eos.displayName = config.value(QStringLiteral("displayName")).toString();
-    eos.keepGameApp = config.value(QStringLiteral("keepGameApp")).toBool();
-    eos.noPresence = config.value(QStringLiteral("noPresence")).toBool();
-    eos.verboseLog = config.value(QStringLiteral("verboseLog")).toBool();
-    m_services.libraryController->setGameUcEosConfig(entryId, eos);
+        return false;
+    const auto* game = m_services.libraryStore.gameById(entryId);
+    if (!game || inspectReFix(*game).present())
+        return false;
+    if (config.contains(QStringLiteral("listInstalledDlc"))) {
+        if (!setUcInstalledDlc(*game, config.value(QStringLiteral("listInstalledDlc")).toBool())) {
+            emit noticeRequested(QCoreApplication::translate("Core", "Could not update the installed DLC list."));
+            return false;
+        }
+        m_services.libraryController->invalidateInstallProbe(entryId);
+        return true;
+    }
+    auto eos = ucEosConfigFromMap(config);
+    if (!config.contains(QStringLiteral("clientSecret")))
+        eos.clientSecret = m_services.libraryStore.eosConfig(*game).clientSecret;
+    const auto error = ucEosLengthError(eos);
+    if (!error.isEmpty()) {
+        emit noticeRequested(error);
+        return false;
+    }
+    return m_services.libraryController->setGameUcEosConfig(entryId, eos);
 }
 
 void LibraryFacade::setGameAddonEnabled(const QString& entryId, const QString& addonId,
