@@ -50,6 +50,13 @@ QString cleanEosField(const QString& value)
 
 } // namespace
 
+bool ucEosDefaultsNoPresence(const QString& appId)
+{
+    // Far Far West (3124540) and StarRupture (1631270) fail CreateLobby with
+    // EOS_InvalidUser when presence is enabled for the anonymous Device ID user.
+    return appId == QStringLiteral("3124540") || appId == QStringLiteral("1631270");
+}
+
 QString ucEosLengthError(const UcEosConfig& config)
 {
     for (const auto& field : fields) {

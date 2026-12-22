@@ -20,7 +20,7 @@ def fixture(swapped=False):
             struct.pack_into("<H", blob, 86, 0x2000)
             archive.writestr("uc-online2-release/" + name, blob)
         archive.writestr("../other", b"unused")
-        archive.writestr("plugins/steam_api.dll", b"unused")
+        archive.writestr("plugins/steam_overlay.dll", b"unused")
     return data.getvalue()
 
 
@@ -35,13 +35,15 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(updater.eligible_releases(releases, "PossumLover/uc-online2"),
                          [older, first, later])
 
-    def test_metadata_keeps_local_plugin_checksum(self):
-        row = "| `plugins/EOS_custom.dll` | `" + "b" * 64 + "` |"
-        original = "Sprout requests example\n\n| File | SHA-256 |\n" + row + "\n"
+    def test_metadata_uses_release_plugin_checksum(self):
+        old = "| `plugins/EOS_custom.dll` | `" + "b" * 64 + "` |"
+        original = "Sprout requests example\n\n| File | SHA-256 |\n" + old + "\n"
         release = dict(tag_name="v2", html_url="example")
-        updated, table = updater.metadata(original, release, "rev", {"x86/steam_api.dll": b"new"}, "sha")
-        self.assertEqual(updated.decode().count(row), 1)
-        self.assertIn(row, table)
+        updated, table = updater.metadata(
+            original, release, "rev",
+            {"x86/steam_api.dll": b"new", "plugins/EOS_custom.dll": b"plugin"}, "sha")
+        self.assertNotIn(old, updated.decode())
+        self.assertIn(updater.digest(b"plugin"), updated.decode())
         self.assertIn(updater.digest(b"new"), table)
 
     def test_archive(self):

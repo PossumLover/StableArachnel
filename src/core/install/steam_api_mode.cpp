@@ -143,7 +143,10 @@ QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
     auto bytes = ucSettings(appId.toLatin1(), kUcMultiplayerId, UcTemplate{});
     bytes.append(config.overlay ? overlayOn : overlayOff);
     bytes.append(config.dlc.isEmpty() ? dlcUnlockAll.toByteArray() : config.dlc);
-    return bytes + ucEosSection(config.eos);
+    auto eos = config.eos;
+    if (ucEosDefaultsNoPresence(appId))
+        eos.noPresence = true;
+    return bytes + ucEosSection(eos);
 }
 
 std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& gameId)
@@ -231,9 +234,89 @@ bool managedId(const QJsonObject& state, const QByteArray& value)
         || (isUcMode(state) && value == kUcMultiplayerId);
 }
 
-// Older Offline Mode and UC installs always put all three files together.
+// A packaged Unreal game can have a bootstrap EXE at the root whose real
+// shipping process starts from <Project>/Binaries/Win64. Any executable already
+// inside that folder is the shipping process itself.
+QString unrealShippingExecutable(const QDir& root, const QFileInfo& exe)
+{
+    if (!exe.isFile() || exe.isSymLink() || peImageBits(exe.filePath()) != 64)
+        return {};
+    const QString rootPath = root.canonicalPath();
+    const QString canonical = exe.canonicalFilePath();
+    if (rootPath.isEmpty() || canonical.isEmpty()
+        || !canonical.startsWith(rootPath + QLatin1Char('/')))
+        return {};
+    const QFileInfo canonicalExe(canonical);
+    if (canonicalExe.fileName().endsWith(QStringLiteral("-Win64-Shipping.exe"), Qt::CaseInsensitive)) {
+        const QDir dir = canonicalExe.dir();
+        const QDir binaries = QFileInfo(dir.path()).dir();
+        if (dir.dirName().compare(QStringLiteral("Win64"), Qt::CaseInsensitive) == 0
+            && binaries.dirName().compare(QStringLiteral("Binaries"), Qt::CaseInsensitive) == 0
+            && root.exists(QStringLiteral("Engine/Binaries")))
+            return canonical;
+    }
+    if (canonicalExe.canonicalPath() != rootPath)
+        return {};
+    const auto name = canonicalExe.completeBaseName();
+    const auto shipping = root.filePath(name + QStringLiteral("/Binaries/Win64/")
+                                        + name + QStringLiteral("-Win64-Shipping.exe"));
+    const QFileInfo shippingInfo(shipping);
+    if (!shippingInfo.isFile() || shippingInfo.isSymLink() || peImageBits(shipping) != 64)
+        return {};
+    const QString shippingCanonical = shippingInfo.canonicalFilePath();
+    return !shippingCanonical.isEmpty() && shippingCanonical.startsWith(rootPath + QLatin1Char('/'))
+        ? shippingCanonical : QString();
+}
+
+// UC-ONLINE2 reads union-crax.ini, steam_appid.txt and PluginsFolder from the
+// process executable's own directory. For an Unreal bootstrap that is the
+// shipping executable in Binaries/Win64, not the root launcher.
+QString runtimeConfigDirectory(const QDir& root, const QFileInfo& exe)
+{
+    const auto shipping = unrealShippingExecutable(root, exe);
+    return shipping.isEmpty() ? exe.absolutePath() : QFileInfo(shipping).absolutePath();
+}
+
+QString relativeConfigDirectory(const QDir& root, const QString& dir)
+{
+    const QString rootPath = root.canonicalPath();
+    const QString canonical = QFileInfo(dir).canonicalFilePath();
+    if (rootPath.isEmpty() || canonical.isEmpty())
+        return {};
+    if (canonical == rootPath)
+        return QStringLiteral(".");
+    if (!canonical.startsWith(rootPath + QLatin1Char('/')))
+        return {};
+    const auto relative = root.relativeFilePath(canonical);
+    return relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.contains(u'\\')
+        || QDir::cleanPath(relative) != relative || relative.startsWith(QStringLiteral("../"))
+        ? QString() : relative;
+}
+
+// Older Offline Mode and UC installs always put the files next to the selected
+// executable. UC installs now record the actual runtime directory explicitly.
 QString configDirectory(const QDir& root, const QJsonObject& state, const QString& dll)
 {
+    if (isUcMode(state) && state.contains(QStringLiteral("configDir"))) {
+        const auto relative = state.value(QStringLiteral("configDir")).toString();
+        if (relative.isEmpty() || QDir::isAbsolutePath(relative) || QDir::cleanPath(relative) != relative
+            || relative.startsWith(QStringLiteral("../")) || relative.contains(u'\\'))
+            return {};
+        const QString rootPath = root.canonicalPath();
+        if (rootPath.isEmpty())
+            return {};
+        if (relative == QStringLiteral("."))
+            return rootPath;
+        const QFileInfo dir(QDir(rootPath).filePath(relative));
+        if (dir.isSymLink() || !dir.isDir())
+            return {};
+        const QString canonical = dir.canonicalFilePath();
+        if (canonical.isEmpty() || canonical == rootPath
+            || !canonical.startsWith(rootPath + QLatin1Char('/'))
+            || canonical != dir.absoluteFilePath())
+            return {};
+        return canonical;
+    }
     if (!state.contains(QStringLiteral("executable")))
         return QFileInfo(dll).absolutePath();
     const auto relative = state.value(QStringLiteral("executable")).toString();
@@ -373,16 +456,11 @@ bool recordUcConfig(QJsonObject& state, const QString& path)
     return true;
 }
 
-// A packaged Unreal game can have a bootstrap EXE and a duplicate Steam DLL
-// at the root. Its shipping process loads the versioned engine SDK directly.
+// The shipping process loads the versioned engine Steamworks SDK directly,
+// not a duplicate copy beside the executable.
 QString unrealSteamLibrary(const QDir& root, const QFileInfo& exe)
 {
-    if (exe.canonicalPath() != root.path())
-        return {};
-    const auto name = exe.completeBaseName();
-    const auto shipping = root.filePath(name + QStringLiteral("/Binaries/Win64/")
-                                        + name + QStringLiteral("-Win64-Shipping.exe"));
-    if (!QFileInfo(shipping).isFile() || peImageBits(shipping) != 64)
+    if (unrealShippingExecutable(root, exe).isEmpty())
         return {};
     const QDir sdk(root.filePath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks")));
     const auto versions = sdk.entryList({QStringLiteral("Steamv*")}, QDir::Dirs | QDir::NoSymLinks);
@@ -443,8 +521,10 @@ QString validateKit(const QDir& root, const QString& executable, const QString& 
     if (dll.isEmpty())
         return message("Could not identify a unique matching Steam API DLL. Check the selected game executable.");
     if (mode == SteamApiMode::UcOnline2) {
+        const QFileInfo exe(executable);
+        const QDir configDir(runtimeConfigDirectory(root, exe));
         QJsonObject probe;
-        if (!recordUcConfig(probe, QDir(directory).filePath(QLatin1String(kUcConfig))))
+        if (configDir.path().isEmpty() || !recordUcConfig(probe, configDir.filePath(QLatin1String(kUcConfig))))
             return message("Could not back up the existing UC-ONLINE2 configuration.");
     }
     return {};
@@ -496,29 +576,37 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (safeDllPath(root, relative).isEmpty())
         return message("Could not safely back up the game's existing Steam API files.");
     const QString backup = dll + QLatin1String(kBackup);
-    const QDir appDir = mode == SteamApiMode::Offline ? QFileInfo(dll).dir() : exe.dir();
+    const QDir appDir = mode == SteamApiMode::Offline
+        ? QFileInfo(dll).dir() : QDir(runtimeConfigDirectory(root, exe));
     const QString appIdPath = appDir.filePath(QLatin1String(kAppId));
     const QByteArray original = fileData(dll);
     const QByteArray incoming = fileData(replacement);
-    if (original.isEmpty() || incoming.isEmpty() || QFileInfo(appIdPath).isSymLink())
+    if (original.isEmpty() || incoming.isEmpty() || QFileInfo(appIdPath).isSymLink()
+        || appDir.path().isEmpty())
         return message("Could not safely back up the game's existing Steam API files.");
     const bool online = detectOnlineFixOverlay(root.path()).enabled;
     QJsonObject state{{QStringLiteral("dll"), relative}, {QStringLiteral("replacement"), digest(incoming)},
                       {QStringLiteral("appId"), appId}, {QStringLiteral("onlineFix"), online}};
     state.insert(QStringLiteral("executable"), root.relativeFilePath(exe.canonicalFilePath()));
     state.insert(QStringLiteral("originalHash"), digest(original));
+    const QString configPath = appDir.filePath(QLatin1String(kUcConfig));
+    if (mode == SteamApiMode::UcOnline2) {
+        const auto relativeConfig = relativeConfigDirectory(root, appDir.path());
+        if (relativeConfig.isEmpty())
+            return message("Could not safely back up the game's existing Steam API files.");
+        state.insert(QStringLiteral("configDir"), relativeConfig);
+        if (!recordUcConfig(state, configPath))
+            return message("Could not back up the existing UC-ONLINE2 configuration.");
+    }
     if (!recordAppId(state, appIdPath))
         return message("Could not back up the existing Steam app ID file.");
-    const QString configPath = exe.dir().filePath(QLatin1String(kUcConfig));
-    if (mode == SteamApiMode::UcOnline2 && !recordUcConfig(state, configPath))
-        return message("Could not back up the existing UC-ONLINE2 configuration.");
     const auto backupError = saveRestorePoint(backup, original, statePath, state);
     if (!backupError.isEmpty())
         return backupError;
 
     QString error;
     const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
-    if (useEos && !ensureUcEosPlugin(statePath, exe.dir(), state))
+    if (useEos && !ensureUcEosPlugin(statePath, appDir, state))
         error = message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
     else if ((!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
              && save(dll, incoming)
@@ -618,31 +706,166 @@ bool setUcEosConfig(const QString& installPath, const UcEosConfig& eos)
     }).has_value();
 }
 
-// Earlier releases sometimes selected an Unreal bootstrapper. Repair only
-// identical originals, using the caller's lock and the normal restore path.
-static bool repairUcBootstrap(const QDir& root, const QString& statePath, QJsonObject& state,
-                              const UcEosConfig& eos)
+static bool restoreMigratedUcIni(const QDir& oldQ, const QDir& newQ, const QJsonObject& state,
+                                 QJsonObject& next)
 {
-    if (state.value(QStringLiteral("dll")).toString() != dllName(64))
+    const QString oldIni = oldQ.filePath(QLatin1String(kUcConfig));
+    const QString newIni = newQ.filePath(QLatin1String(kUcConfig));
+    const bool haveOldIni = QFileInfo::exists(oldIni);
+    const bool haveNewIni = QFileInfo::exists(newIni);
+    if (haveOldIni && haveNewIni && fileData(oldIni) != fileData(newIni))
+        return false;
+    const bool hasOriginal = state.contains(QStringLiteral("originalUcConfig"));
+    if (!haveOldIni) {
+        if (!hasOriginal)
+            return true;
+        const auto previous = QByteArray::fromBase64(
+            state.value(QStringLiteral("originalUcConfig")).toString().toLatin1());
+        next.remove(QStringLiteral("originalUcConfig"));
+        return save(oldIni, previous);
+    }
+    const auto managed = fileData(oldIni);
+    if (managed.isNull())
+        return false;
+    if (!haveNewIni && !save(newIni, managed))
+        return false;
+    if (hasOriginal) {
+        const auto previous = QByteArray::fromBase64(
+            state.value(QStringLiteral("originalUcConfig")).toString().toLatin1());
+        next.remove(QStringLiteral("originalUcConfig"));
+        return save(oldIni, previous);
+    }
+    const auto gameId = state.value(QStringLiteral("appId")).toString();
+    if (!readOverlay(oldIni, gameId).has_value()
+        && !preserveEdits(oldIni, ucConfig(gameId), QJsonValue()))
+        return false;
+    next.remove(QStringLiteral("originalUcConfig"));
+    return QFile::remove(oldIni);
+}
+
+static bool restoreMigratedUcAppId(const QDir& oldQ, const QDir& newQ, const QJsonObject& state,
+                                   QJsonObject& next)
+{
+    const QString oldApp = oldQ.filePath(QLatin1String(kAppId));
+    const QString newApp = newQ.filePath(QLatin1String(kAppId));
+    if (!preserveAppIdEdits(oldApp, state))
+        return false;
+    if (QFileInfo::exists(oldApp)) {
+        if (state.contains(QStringLiteral("originalAppId"))) {
+            const auto previous = QByteArray::fromBase64(
+                state.value(QStringLiteral("originalAppId")).toString().toLatin1());
+            if (!save(oldApp, previous))
+                return false;
+        } else if (!QFile::remove(oldApp)) {
+            return false;
+        }
+    }
+    if (QFileInfo::exists(newApp)) {
+        const auto previous = fileData(newApp);
+        if (previous.isNull())
+            return false;
+        next.insert(QStringLiteral("originalAppId"), QString::fromLatin1(previous.toBase64()));
+    } else {
+        next.remove(QStringLiteral("originalAppId"));
+    }
+    return save(newApp, QByteArray(kUcMultiplayerId));
+}
+
+static bool migrateUcConfigDirectory(const QString& oldDir, const QString& newDir,
+                                     const QJsonObject& state, QJsonObject& next, bool& changed)
+{
+    if (QDir::cleanPath(oldDir) == QDir::cleanPath(newDir))
+        return true;
+    const QDir oldQ(oldDir);
+    const QDir newQ(newDir);
+    if (!oldQ.exists() || !newQ.exists())
+        return false;
+    if (!restoreMigratedUcIni(oldQ, newQ, state, next)
+        || !restoreMigratedUcAppId(oldQ, newQ, state, next)
+        || !removeRecordedUcPlugin(oldQ, state))
+        return false;
+    next.remove(QStringLiteral("plugin"));
+    next.remove(QStringLiteral("pluginReplacement"));
+    next.remove(QStringLiteral("pluginFolderCreated"));
+    changed = true;
+    return true;
+}
+
+static bool migrateUcDllTarget(const QDir& root, const QFileInfo& exeInfo,
+                               const QJsonObject& state, QJsonObject& next, bool& changed)
+{
+    const QString oldDll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
+    if (oldDll.isEmpty())
+        return false;
+    const QString desiredDll = unrealSteamLibrary(root, exeInfo);
+    if (desiredDll.isEmpty()
+        || QFileInfo(oldDll).canonicalFilePath() == QFileInfo(desiredDll).canonicalFilePath())
+        return true;
+    const auto original = fileData(oldDll + QLatin1String(kBackup));
+    const auto current = fileData(oldDll);
+    const auto engineCurrent = fileData(desiredDll);
+    const auto expectedOriginal = state.value(QStringLiteral("originalHash")).toString();
+    const auto expectedReplacement = state.value(QStringLiteral("replacement")).toString();
+    if (original.isEmpty() || current.isEmpty() || engineCurrent.isEmpty()
+        || digest(original) != expectedOriginal || digest(current) != expectedReplacement)
+        return false;
+    const QString backup = desiredDll + QLatin1String(kBackup);
+    if (digest(engineCurrent) == expectedReplacement
+        && digest(fileData(backup)) == expectedOriginal) {
+        if (!save(oldDll, original) || !QFile::remove(oldDll + QLatin1String(kBackup)))
+            return false;
+    } else {
+        if (digest(engineCurrent) != expectedOriginal || QFileInfo::exists(backup))
+            return false;
+        if (!save(backup, engineCurrent))
+            return false;
+        if (!save(desiredDll, current)) {
+            QFile::remove(backup);
+            return false;
+        }
+        if (!save(oldDll, original) || !QFile::remove(oldDll + QLatin1String(kBackup)))
+            return false;
+    }
+    next.insert(QStringLiteral("dll"), root.relativeFilePath(desiredDll));
+    changed = true;
+    return true;
+}
+
+// Earlier UC installs kept the config beside a Unreal bootstrapper and/or
+// replaced a duplicate Steam DLL beside the selected executable. Move those
+// Sprout-owned files to the shipping process's real locations in place.
+static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObject& state)
+{
+    if (!isUcMode(state))
         return true;
     const auto exe = managedSteamExecutable(root.path());
     if (exe.isEmpty())
-        return true;
-    const auto engine = unrealSteamLibrary(root, QFileInfo(exe));
-    if (engine.isEmpty() || digest(fileData(engine)) != state.value(QStringLiteral("originalHash")).toString())
-        return true;
-
-    const auto gameId = state.value(QStringLiteral("appId")).toString();
-    const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
-    QString target;
-    if (activeSteamApiDll(root.path(), exe).isEmpty() || QFileInfo::exists(engine + QLatin1String(kBackup))
-        || !validateKit(root, exe, gameId, kit, SteamApiMode::UcOnline2, target).isEmpty() || target != engine)
         return false;
-    if (!restore(root, statePath, state).isEmpty()
-        || !enableSteamApiMode(root, statePath, exe, gameId, kit, SteamApiMode::UcOnline2, engine, eos).isEmpty())
+    const QFileInfo exeInfo(exe);
+    if (!exeInfo.isFile() || exeInfo.isSymLink())
         return false;
-    state = readState(root);
-    return isUcMode(state);
+    const QString oldDir = configDirectory(root, state, state.value(QStringLiteral("dll")).toString());
+    const QString newDir = runtimeConfigDirectory(root, exeInfo);
+    if (oldDir.isEmpty() || newDir.isEmpty())
+        return false;
+    QJsonObject next = state;
+    bool changed = false;
+    if (!migrateUcConfigDirectory(oldDir, newDir, state, next, changed)
+        || !migrateUcDllTarget(root, exeInfo, state, next, changed))
+        return false;
+    const auto relative = relativeConfigDirectory(root, newDir);
+    if (relative.isEmpty())
+        return false;
+    if (state.value(QStringLiteral("configDir")).toString() != relative) {
+        next.insert(QStringLiteral("configDir"), relative);
+        changed = true;
+    }
+    if (!changed)
+        return true;
+    if (!save(statePath, QJsonDocument(next).toJson()))
+        return false;
+    state = next;
+    return true;
 }
 
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error,
@@ -659,6 +882,8 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     QJsonObject state = readState(root);
     if (!isUcMode(state) || state.value(QStringLiteral("appId")).toString() != gameId)
         return false;
+    if (!migrateUcLayout(root, statePath, state))
+        return false;
     const auto appFile = managedSteamAppIdFile(canonical);
     if (appFile.isEmpty())
         return false;
@@ -666,9 +891,6 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     const auto ini = QFileInfo(appFile).dir().filePath(QLatin1String(kUcConfig));
     auto parsed = readUcConfig(ini, gameId);
     if (!managedId(state, id) || !parsed.has_value())
-        return false;
-
-    if (!repairUcBootstrap(root, statePath, state, parsed->eos))
         return false;
 
     const auto dll = state.value(QStringLiteral("dll")).toString();
@@ -728,22 +950,29 @@ QString activeSteamApiDll(const QString& installPath, const QString& executable)
     if (dll.isEmpty())
         return {};
     const QFileInfo exe(root, executable);
+    const QString configDir = isUcMode(state) ? configDirectory(root, state, dll) : QString();
     if (isUcMode(state)) {
+        if (configDir.isEmpty())
+            return {};
         const int bits = peImageBits(exe.absoluteFilePath());
-        if (!bits || exe.isSymLink() || configDirectory(root, state, dll) != exe.canonicalPath()
+        const auto runtimeExe = unrealShippingExecutable(root, exe);
+        const QString expectedDir = state.contains(QStringLiteral("configDir"))
+            ? QFileInfo(runtimeExe.isEmpty() ? exe.canonicalFilePath() : runtimeExe).absolutePath()
+            : exe.canonicalPath();
+        if (!bits || exe.isSymLink() || configDir != expectedDir
             || (state.contains(QStringLiteral("executable"))
                 && state.value(QStringLiteral("executable")).toString() != root.relativeFilePath(exe.canonicalFilePath()))
             || QFileInfo(dll).fileName().toLower() != dllName(bits))
             return {};
     }
-    const auto appDir = isUcMode(state) ? exe.dir() : QFileInfo(dll).dir();
+    const QDir appDir = isUcMode(state) ? QDir(configDir) : QFileInfo(dll).dir();
     const QString appIdPath = appDir.filePath(QLatin1String(kAppId));
     if (QFileInfo(appIdPath).isSymLink()
         || !managedId(state, fileData(appIdPath).trimmed())
         || digest(fileData(dll)) != state.value(QStringLiteral("replacement")).toString())
         return {};
     if (isUcMode(state)) {
-        const QString config = exe.dir().filePath(QLatin1String(kUcConfig));
+        const QString config = appDir.filePath(QLatin1String(kUcConfig));
         if (!readOverlay(config, state.value(QStringLiteral("appId")).toString()).has_value())
             return {};
     }

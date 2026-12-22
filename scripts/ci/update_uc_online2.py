@@ -16,7 +16,8 @@ SOURCE = "LukeWarmSodas/uc-online2"
 FIRST_PUBLICATION = {"LukeWarmSodas/uc-online2": "2026-12-15T20:59:08Z"}
 TARGET = "PossumLover/StableArachnel"
 ROOT = "resources/uc-online2"
-FILES = {"x86/steam_api.dll": 0x14C, "x64/steam_api64.dll": 0x8664}
+FILES = {"x86/steam_api.dll": 0x14C, "x64/steam_api64.dll": 0x8664,
+         "plugins/EOS_custom.dll": 0x8664}
 LIMIT = 256 * 1024 * 1024
 
 
@@ -85,10 +86,6 @@ def metadata(original, release, revision, files, checksum):
     notes = original[original.index("Sprout requests "):original.index("| File |")].strip()
     table = "| File | SHA-256 |\n| --- | --- |\n" + "".join(
         f"| `{name}` | `{digest(data)}` |\n" for name, data in files.items())
-    # The locally built plugin is independent of the upstream release ZIP.
-    for line in original.splitlines():
-        if line.startswith("| `plugins/EOS_custom.dll` |"):
-            table += line + "\n"
     text = (f"# UC-ONLINE2\n\nBundled from [{tag}]({release['html_url']}) "
             f"at [`{revision}`]({source}/tree/{revision}). See [LICENSE.md](LICENSE.md).\n\n"
             f"Release archive SHA-256 is `{checksum}`.\n\n{notes}\n\n{table}")
@@ -141,10 +138,10 @@ def propose(release, base, sha):
     files["README.md"], table = metadata(original, release, revision, files, checksum)
     head = commit(sha, branch, files, tag)
     run = f"https://github.com/{TARGET}/actions/runs/{os.getenv('GITHUB_RUN_ID', 'local')}"
-    body = (f"Updates the bundled DLLs from [{tag}]({release['html_url']}) "
+    body = (f"Updates the bundled DLLs and EOS plugin from [{tag}]({release['html_url']}) "
             f"([source](https://github.com/{SOURCE}/tree/{revision})).\n\n"
-            f"Verified archive SHA-256 `{checksum}` and both DLL architectures. "
-            "No patcher, plugins or debug files are included.\n\n"
+            f"Verified archive SHA-256 `{checksum}` and all binary architectures. "
+            "No patcher, overlay proxies or debug files are included.\n\n"
             f"{table}\n[Compatibility and regression tests]({run})\n\n"
             "Review the release and test results before merging. Check launch, saves and restoring original files.")
     pr = api(TARGET + "/pulls", {"head": branch, "base": base, "draft": True,

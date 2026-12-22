@@ -699,6 +699,65 @@ void CoreFlowTests::automaticCompatibility()
     settings.remove(pref);
 }
 
+#ifdef Q_OS_WIN
+void CoreFlowTests::eosOnlineLogDiagnostics()
+{
+    QTemporaryDir install;
+    const QDir local(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    QVERIFY(local.mkpath("."));
+    QTemporaryDir project(local.filePath("SproutEosXXXXXX"));
+    QVERIFY(install.isValid() && project.isValid());
+    const auto name = QDir(project.path()).dirName();
+    const auto exe = install.filePath(name + "-Win64-Shipping.exe");
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto& path : {exe, install.filePath("steam_api64.dll")}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    LibraryGame game;
+    game.id = "steam-123";
+    game.steamAppId = "123";
+    game.installPath = install.path();
+    game.executableOverride = exe;
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    core.libraryFacade()->setGameCompatibilityMode(game.id, "uc-online2");
+    auto* session = core.m_launchController;
+    session->m_gameId = game.id;
+    session->m_launchStartedAt = QDateTime::currentDateTime().addSecs(-2);
+    QVERIFY(QDir(project.path()).mkpath("Saved"));
+    QFile log(project.filePath("Saved/OnlineDebug.log"));
+    QVERIFY(log.open(QIODevice::WriteOnly));
+    const QByteArray failure = " EOS sign-in failed (EOS_Connect_ExternalTokenValidationFailed) private-test-data\n";
+    log.write("[2020.01.01-00.00.01]" + failure);
+    log.write("new unrelated line\n");
+    log.flush();
+    QVERIFY(!session->launchLogText(game.id).contains("ExternalTokenValidationFailed"));
+    log.write(QDateTime::currentDateTime().toString("[yyyy.MM.dd-HH.mm.ss]").toUtf8() + failure);
+    log.close();
+    const auto report = session->launchLogText(game.id);
+    QVERIFY(report.contains("OnlineDebug.log"));
+    QVERIFY(report.contains("EOS_Connect_ExternalTokenValidationFailed"));
+    QVERIFY(!report.contains("private-test-data"));
+    QVERIFY(log.remove());
+    QVERIFY(QDir(project.path()).mkpath("Saved/Logs"));
+    QFile unreal(project.filePath("Saved/Logs/" + name + ".log"));
+    QVERIFY(unreal.open(QIODevice::WriteOnly));
+    unreal.write("ErrorMessage=[Steam Session Ticket rejected. Expected Steam App ID(s) [3124540], got [480, 50].] private-test-data\n");
+    unreal.write(failure);
+    unreal.close();
+    const auto mismatch = session->launchLogText(game.id);
+    QVERIFY(mismatch.contains("EOS rejected the Steam ticket for a different App ID"));
+    QVERIFY(!mismatch.contains("private-test-data"));
+    session->m_gameId.clear();
+}
+#endif
+
 void CoreFlowTests::switchCompatibilityModes()
 {
     QTemporaryDir install;

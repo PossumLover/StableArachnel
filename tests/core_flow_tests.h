@@ -122,6 +122,9 @@ private slots:
     void reFixExternalInstall();
     void automaticCompatibility();
     void switchCompatibilityModes();
+#ifdef Q_OS_WIN
+    void eosOnlineLogDiagnostics();
+#endif
     void ucEosSettings();
     void setExecutableByName_data();
     void setExecutableByName();

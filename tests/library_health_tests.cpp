@@ -682,6 +682,29 @@ private slots:
         QVERIFY(!QFileInfo::exists(plugin));
     }
 
+    void ucEosNoPresenceDefaults()
+    {
+        for (const auto& [appId, expected] : {std::pair{"3124540", true}, std::pair{"2870790", false},
+                                              std::pair{"1631270", true}}) {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const auto exe = root.filePath("Game.exe");
+            const auto ini = root.filePath("union-crax.ini");
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+            const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+            QCOMPARE(changeSteamApiMode(root.path(), exe, appId, kit, SteamApiMode::UcOnline2), QString());
+            QFile file(ini);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray configured = file.readAll();
+            file.close();
+            QCOMPARE(configured.endsWith("[EOS]\nNoPresence=1\n"), expected);
+            if (expected)
+                QVERIFY(prepareUcMultiplayer(root.path(), appId));
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        }
+    }
+
     void ucEosPluginRoundTrip()
     {
         QTemporaryDir root;
@@ -954,6 +977,134 @@ private slots:
         }
     }
 
+    void eosDetection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        QVERIFY(dir.mkpath("Game_Data/Plugins/x86_64"));
+        QVERIFY(writeFile(dir.filePath("Game.exe"), peHeader()));
+        QVERIFY(writeFile(dir.filePath("EOS_custom.dll"), peHeader()));
+        const auto detect = [&] { return detectGameComponents(root.path(), "Game.exe"); };
+        QVERIFY(!detect().eosSdk);
+        const auto sdk = dir.filePath("Game_Data/Plugins/x86_64/EOSSDK-Win64-Shipping.dll");
+        QVERIFY(writeFile(sdk, "invalid"));
+        QVERIFY(!detect().eosSdk);
+        QVERIFY(writeFile(sdk, peHeader()));
+        QVERIFY(detect().eosSdk);
+        QVERIFY(QFile::remove(sdk));
+        QVERIFY(writeFile(dir.filePath("Game_Data/ScriptingAssemblies.json"),
+                          R"({"names":["Epic.OnlineServices.dll"]})"));
+        QCOMPARE(detect().services, QStringList{"Epic Online Services"});
+    }
+
+    void unrealShippingSteamLibrary()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QDir root(temp.path());
+        const QString exeRel = "RaccoonGame/Binaries/Win64/RaccoonGame-Win64-Shipping.exe";
+        const auto exe = root.filePath(exeRel);
+        const auto exeDir = root.filePath("RaccoonGame/Binaries/Win64");
+        const auto adjacent = root.filePath("RaccoonGame/Binaries/Win64/steam_api64.dll");
+        const auto engine = root.filePath("Engine/Binaries/ThirdParty/Steamworks/Steamv164/Win64/steam_api64.dll");
+        QVERIFY(root.mkpath(exeDir));
+        QVERIFY(root.mkpath(QFileInfo(engine).path()));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(adjacent, peHeader()));
+        QVERIFY(writeFile(engine, peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "2870790", kit, SteamApiMode::UcOnline2), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), engine);
+        QVERIFY(QFileInfo::exists(exeDir + "/union-crax.ini"));
+        QVERIFY(QFileInfo::exists(exeDir + "/.sprout-uc-online2-plugins/EOS_custom.dll"));
+        QVERIFY(!QFileInfo::exists(root.filePath("union-crax.ini")));
+        QFile untouched(adjacent);
+        QVERIFY(untouched.open(QIODevice::ReadOnly));
+        QCOMPARE(untouched.readAll(), peHeader());
+        untouched.close();
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile restoredEngine(engine);
+        QVERIFY(restoredEngine.open(QIODevice::ReadOnly));
+        QCOMPARE(restoredEngine.readAll(), peHeader());
+        QVERIFY(!QFileInfo::exists(engine + ".sprout-offline-original"));
+        QVERIFY(!QFileInfo::exists(exeDir + "/union-crax.ini"));
+        QVERIFY(!QFileInfo::exists(exeDir + "/.sprout-uc-online2-plugins"));
+    }
+
+    void ucMigratesLegacyUnrealLayouts()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const QString exeRel = "RaccoonGame/Binaries/Win64/RaccoonGame-Win64-Shipping.exe";
+        const auto exe = dir.filePath(exeRel);
+        const auto exeDir = dir.filePath("RaccoonGame/Binaries/Win64");
+        const auto adjacent = dir.filePath("RaccoonGame/Binaries/Win64/steam_api64.dll");
+        const auto engine = dir.filePath("Engine/Binaries/ThirdParty/Steamworks/Steamv164/Win64/steam_api64.dll");
+        QVERIFY(dir.mkpath(exeDir));
+        QVERIFY(dir.mkpath(QFileInfo(engine).path()));
+        const QByteArray original = peHeader();
+        const QByteArray replacement = original + "uc";
+        const auto hash = [](const QByteArray& data) {
+            return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+        };
+        QVERIFY(writeFile(exe, original));
+        QVERIFY(writeFile(adjacent, replacement));
+        QVERIFY(writeFile(adjacent + ".sprout-offline-original", original));
+        QVERIFY(writeFile(engine, original));
+        const QString appId = exeDir + "/steam_appid.txt";
+        const QString config = exeDir + "/union-crax.ini";
+        const QString plugin = exeDir + "/.sprout-uc-online2-plugins/EOS_custom.dll";
+        const QByteArray oldPlugin = "old bundled plugin";
+        QVERIFY(writeFile(appId, "480"));
+        QVERIFY(writeFile(config,
+            "[Settings]\nAppId=480\nogAppId=2870790\nForceOwnership=false\n"
+            "EmulateTicket=true\nPassthroughTicket=false\nGetStubbedLol=false\nLocalSaves=true\n"
+            "PluginsFolder=.sprout-uc-online2-plugins\nLoadOverlay=yes\n[DLC]\nUnlockAll=1\n"));
+        QVERIFY(QDir(exeDir).mkpath(".sprout-uc-online2-plugins"));
+        QVERIFY(writeFile(plugin, oldPlugin));
+        const QJsonObject legacy{
+            {"dll", "RaccoonGame/Binaries/Win64/steam_api64.dll"},
+            {"replacement", hash(replacement)},
+            {"appId", "2870790"},
+            {"onlineFix", false},
+            {"executable", exeRel},
+            {"originalHash", hash(original)},
+            {"mode", "uc-online2"},
+            {"plugin", ".sprout-uc-online2-plugins/EOS_custom.dll"},
+            {"pluginReplacement", hash(oldPlugin)},
+            {"pluginFolderCreated", true},
+        };
+        QVERIFY(writeFile(dir.filePath(kSteamApiModeState), QJsonDocument(legacy).toJson()));
+        QVERIFY(prepareUcMultiplayer(root.path(), "2870790"));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), engine);
+        QFile adjacentRestored(adjacent);
+        QVERIFY(adjacentRestored.open(QIODevice::ReadOnly));
+        QCOMPARE(adjacentRestored.readAll(), original);
+        adjacentRestored.close();
+        QVERIFY(!QFileInfo::exists(adjacent + ".sprout-offline-original"));
+        QFile engineReplaced(engine);
+        QVERIFY(engineReplaced.open(QIODevice::ReadOnly));
+        QCOMPARE(engineReplaced.readAll(), replacement);
+        engineReplaced.close();
+        QFile resource(QStringLiteral(":/uc-online2/plugins/EOS_custom.dll"));
+        QVERIFY(resource.open(QIODevice::ReadOnly));
+        const QByteArray expectedPlugin = resource.readAll();
+        QFile installedPlugin(plugin);
+        QVERIFY(installedPlugin.open(QIODevice::ReadOnly));
+        QCOMPARE(installedPlugin.readAll(), expectedPlugin);
+        installedPlugin.close();
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QFile engineRestored(engine);
+        QVERIFY(engineRestored.open(QIODevice::ReadOnly));
+        QCOMPARE(engineRestored.readAll(), original);
+        QVERIFY(!QFileInfo::exists(engine + ".sprout-offline-original"));
+        QVERIFY(!QFileInfo::exists(plugin));
+        QVERIFY(!QFileInfo::exists(config));
+        QVERIFY(!QFileInfo::exists(appId));
+    }
+
     void unrealDetection()
     {
         QTemporaryDir root;
@@ -969,6 +1120,11 @@ private slots:
         QCOMPARE(game.engine, "Unreal Engine");
         QCOMPARE(game.steamLibraries, QStringList{dll});
         QCOMPARE(game.services, QStringList{"Steamworks"});
+        QVERIFY(dir.mkpath("Engine/Binaries/Win64"));
+        QVERIFY(writeFile(dir.filePath("Engine/Binaries/Win64/EOSSDK-Win64-Shipping.dll"), peHeader()));
+        const auto withEos = detectGameComponents(root.path(), dir.filePath(exe));
+        QVERIFY(withEos.eosSdk);
+        QCOMPARE(withEos.services, QStringList({"Steamworks", "Epic Online Services"}));
     }
 
     void nativeAndUnknownDetection()

@@ -300,6 +300,8 @@ void LibraryStore::save()
 UcEosConfig LibraryStore::eosConfig(const LibraryGame& game) const
 {
     auto config = game.ucEosConfig;
+    if (ucEosDefaultsNoPresence(game.steamAppId))
+        config.noPresence = true;
     config.clientSecret = m_eosSecrets.value(game.id);
     return config;
 }

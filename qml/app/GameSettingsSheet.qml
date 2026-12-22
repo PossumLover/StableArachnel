@@ -501,6 +501,8 @@ MD.BottomSheet {
                 visible: root.installed && !!root.info.ucEosConfigAvailable
                 gameId: root.gameId
                 config: root.info.ucEosConfig || ({})
+                sdkDetected: !!root.info.eosSdkDetected
+                configComplete: !!root.info.ucEosConfigComplete
                 pluginPresent: !!root.info.ucEosPluginPresent
                 canSave: compatibility.canChangeMode && !!root.info.steamOverlayCanToggle
                 onSaved: root.detailsRevision++

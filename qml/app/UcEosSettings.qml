@@ -9,6 +9,8 @@ ColumnLayout {
     required property string gameId
     required property var config
     required property bool pluginPresent
+    property bool sdkDetected: false
+    property bool configComplete: false
     required property bool canSave
     property alias expanded: eosToggle.checked
     signal saved()
@@ -43,6 +45,27 @@ ColumnLayout {
     }
 
     spacing: MD.Token.spacing.small
+
+    MD.Label {
+        objectName: "eosStatus"
+        Layout.fillWidth: true
+        visible: panel.sdkDetected
+        text: {
+            if (!panel.pluginPresent)
+                return qsTr("Epic Online Services SDK detected.")
+            if (panel.config.keepGameApp)
+                return qsTr("EOS SDK detected. Plugin installed. KeepGameApp is selected.")
+            if (panel.configComplete)
+                return qsTr("EOS SDK detected. Plugin installed. Custom application settings saved.")
+            if (panel.config.productId || panel.config.sandboxId || panel.config.deploymentId
+                    || panel.config.clientId || panel.config.hasClientSecret)
+                return qsTr("EOS SDK detected. Plugin installed. Incomplete application settings stay in Sprout.")
+            return qsTr("EOS SDK detected. Plugin installed. No custom application configured.")
+        }
+        typescale: MD.Token.typescale.body_small
+        color: MD.Token.color.on_surface_variant
+        wrapMode: Text.WordWrap
+    }
 
     MD.Label {
         Layout.fillWidth: true

@@ -19,6 +19,21 @@ MD.Pane {
         name: "EosSettings"
         when: windowShown
 
+        function test_detection() {
+            const status = findChild(panel, "eosStatus")
+            verify(!status.visible)
+            panel.sdkDetected = true
+            verify(status.visible)
+            verify(status.text.includes("Incomplete"))
+            panel.configComplete = true
+            verify(status.text.includes("settings saved"))
+            panel.configComplete = false
+            panel.pluginPresent = false
+            verify(!status.text.includes("installed"))
+            panel.pluginPresent = true
+            panel.sdkDetected = false
+        }
+
         function test_keepReplaceAndRemoveSecret() {
             panel.expanded = true
             const secret = findChild(panel, "eosClientSecret")

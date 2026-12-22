@@ -168,6 +168,33 @@ bool pidAlive(qint64 processId)
 
 } // namespace
 
+#ifdef Q_OS_WIN
+ProcessTracker::EosStatus ProcessTracker::eosStatus(qint64 processId)
+{
+    // Only report the plugin state in the same process as the game's EOS SDK.
+    // A bootstrapper, an inaccessible process or a partial snapshot is inconclusive.
+    if (processId <= 0)
+        return EosStatus::Unknown;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, static_cast<DWORD>(processId));
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return EosStatus::Unknown;
+    MODULEENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    bool sdk = false;
+    bool plugin = false;
+    for (BOOL ok = Module32FirstW(snapshot, &entry); ok; ok = Module32NextW(snapshot, &entry)) {
+        const auto name = QString::fromWCharArray(entry.szModule);
+        sdk |= name.compare(QStringLiteral("EOSSDK-Win64-Shipping.dll"), Qt::CaseInsensitive) == 0;
+        plugin |= name.compare(QStringLiteral("EOS_custom.dll"), Qt::CaseInsensitive) == 0;
+    }
+    const bool complete = GetLastError() == ERROR_NO_MORE_FILES;
+    CloseHandle(snapshot);
+    if (!complete || !sdk)
+        return EosStatus::Unknown;
+    return plugin ? EosStatus::PluginLoaded : EosStatus::SdkOnly;
+}
+#endif
+
 QList<qint64> ProcessTracker::processTreePids(const qint64 processId)
 {
     QList<qint64> out;

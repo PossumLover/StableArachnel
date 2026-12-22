@@ -119,6 +119,13 @@ MD.Pane {
         }
 
         function test_diagnosis() {
+            diagnosis.logText = "Game process exited (code 0)\nUC-ONLINE2 [OnlineDebug.log] EOS sign-in attempt rejected (EOS_Connect_ExternalTokenValidationFailed)."
+            compare(diagnosis.category, "eosToken")
+            verify(diagnosis.title.includes("Epic Online Services"))
+            verify(diagnosis.hint.includes("Steam"))
+            diagnosis.logText += "\nUC-ONLINE2 [FarFarWest.log] EOS rejected the Steam ticket for a different App ID."
+            compare(diagnosis.category, "eosAppId")
+            verify(diagnosis.title.includes("Steam App ID"))
             diagnosis.logText = "Game process exited (code 1)"
             compare(diagnosis.title, "")
             diagnosis.logText = "Game process exited (code 1)\nExited quickly."

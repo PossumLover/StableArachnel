@@ -14,23 +14,23 @@ adds only installed and enabled Steam add-ons so games that enumerate DLC can se
 enumerate their DLC through Steam still need explicit `[DLC]` entries, and publisher servers
 that validate tickets or ownership server-side are unaffected. `GetStubbedLol` stays off.
 Unrecognized configurations require review before launch.
-For 64-bit games Sprout also bundles the optional `EOS_custom.dll` plugin, deploys it to
-`.sprout-uc-online2-plugins` beside the game executable, and reads optional `[EOS]` settings
+For 64-bit games Sprout also bundles the upstream `EOS_custom.dll` plugin, deploys it to
+`.sprout-uc-online2-plugins` beside the shipping executable, and reads optional `[EOS]` settings
 from `union-crax.ini` (configured in **Game Settings → Compatibility → EOS_custom plugin
-settings**). No default Epic app credentials are baked into the binary: enter all five
-Epic IDs in the plugin settings to redirect EOS, or enable `KeepGameApp`. Set the preferred
-layer in **Game Settings → Compatibility mode**. Selecting **Original files** restores the
-previous Steam API files and removes the Sprout-installed plugin copy; a replacement DLL
-you supplied is left in place.
+settings**). The release plugin includes the project's default Epic app, so EOS login works
+with no setup. Entering all five Epic IDs overrides the built-in app, and `KeepGameApp` keeps
+the game's own app for Device ID login. Sprout enables `NoPresence=1` by default for Far Far
+West and StarRupture, whose EOS lobbies reject anonymous users with presence on. Set the
+preferred layer in **Game Settings → Compatibility mode**. Selecting **Original files**
+restores the previous Steam API files and removes the Sprout-installed plugin copy; a
+replacement DLL you supplied is left in place.
 
-`EOS_custom.dll` was built with MinGW-w64 g++ from the v1.20.25 plugin sources
-(`EOS_custom_plugin.cpp`, `eos_baked_creds.h`, `eos_auth_fallback.h`,
-`eos_steam_accounts.h`), with MinHook 1.3.4 built from source and a fully static C/C++
-runtime. Upstream's release pipeline normally supplies baked credentials; this build has
-none, so user-supplied `[EOS]` credentials or `KeepGameApp=1` are required for redirects.
+`EOS_custom.dll` comes from the upstream v1.20.25 release archive with the project's default
+Epic app credentials baked in at release time. The credentials are recoverable from the DLL
+and are shared by everyone using the default app.
 
 | File | SHA-256 |
 | --- | --- |
 | `x86/steam_api.dll` | `964faba08365d7f6678e7d2aab36dc734d0505e20acb8309a8c34f4b18fcfd61` |
 | `x64/steam_api64.dll` | `b1bc05d93fe4e49e365b9f31b8b51fcdb82e6fb1b9c4e7377682ba3666444ade` |
-| `plugins/EOS_custom.dll` | `1921e63fb91f7a3184bd393c6684e097e65cdf0507bfb80eed92aeda826e301d` |
+| `plugins/EOS_custom.dll` | `14c7ce8dd2d32cd6fb969adb27d377516f63ed59483b87a9cc04313bda4d7815` |

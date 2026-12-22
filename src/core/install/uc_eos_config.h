@@ -22,6 +22,8 @@ struct UcEosConfig {
 };
 
 UcEosConfig normalizeUcEosConfig(const UcEosConfig& config);
+/** Games whose EOS lobbies reject an anonymous Device ID user with presence on. */
+bool ucEosDefaultsNoPresence(const QString& appId);
 bool ucEosConfigComplete(const UcEosConfig& config);
 bool ucEosConfigEmpty(const UcEosConfig& config);
 QString ucEosLengthError(const UcEosConfig& config);

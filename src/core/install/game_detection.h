@@ -10,6 +10,7 @@ struct GameDetection {
     QString runtime;
     int windowsBits = 0;
     int elfBits = 0;
+    bool eosSdk = false;
     QStringList photon;
     QStringList services;
     QStringList steamLibraries;

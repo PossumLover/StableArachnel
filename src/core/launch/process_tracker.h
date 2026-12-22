@@ -8,6 +8,10 @@ namespace arachnel::core {
 class ProcessTracker
 {
 public:
+#ifdef Q_OS_WIN
+    enum class EosStatus { Unknown, SdkOnly, PluginLoaded };
+    static EosStatus eosStatus(qint64 processId);
+#endif
     static bool isProcessRunning(qint64 processId, int* exitCodeOut = nullptr);
     static bool terminateProcess(qint64 processId);
     /** Root pid plus descendants / process-group peers (empty if rootPid <= 0). */

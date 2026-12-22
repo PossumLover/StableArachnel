@@ -9,6 +9,8 @@ QtObject {
     // a playtest record or triggers a retry.
     readonly property string category: {
         const text = logText.toLowerCase()
+        if (text.includes("eos rejected the steam ticket for a different app id")) return "eosAppId"
+        if (text.includes("eos_connect_externaltokenvalidationfailed")) return "eosToken"
         if (text.includes("invalid appid")) return "appid"
         if (text.includes("game requested a steam relaunch.")) return "relaunch"
         if (text.includes("[steam startup]")) return "startup"
@@ -29,6 +31,8 @@ QtObject {
     }
     readonly property string title: {
         switch (category) {
+        case "eosAppId": return qsTr("Epic Online Services expected a different Steam App ID")
+        case "eosToken": return qsTr("Epic Online Services rejected a sign-in token")
         case "appid": return qsTr("The game rejected the Steam App ID")
         case "relaunch": return qsTr("The game requested a restart through Steam")
         case "startup": return qsTranslate("OfflineMode", "Waiting for Steam to finish starting.")
@@ -55,6 +59,8 @@ QtObject {
     }
     readonly property string hint: {
         switch (category) {
+        case "eosAppId": return qsTr("Launch the original game through Steam with an account that owns it. Changing lobby or overlay settings won't change the Steam ticket.")
+        case "eosToken": return qsTr("An online sign-in attempt failed. Check whether sign-in works when launching the original game through Steam.")
         case "startup": return qsTranslate("OfflineMode", "Steam is still starting. Finish updating or signing in, then press Play again.")
         case "client": return qsTr("Sign in to Steam. If it is already running, fully exit Steam and reopen it.")
         case "files": return qsTr("Close the game and check Compatibility in Game settings. Restore Original files before verifying.")

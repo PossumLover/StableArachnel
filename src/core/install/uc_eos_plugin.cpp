@@ -3,6 +3,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
@@ -42,11 +43,38 @@ bool usablePlugin(const QString& path)
     return !path.isEmpty() && file.isReadable() && file.size() > 0;
 }
 
+QString pluginHash(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+bool savePluginState(const QString& statePath, const QJsonObject& state)
+{
+    QSaveFile record(statePath);
+    const auto json = QJsonDocument(state).toJson();
+    return record.open(QIODevice::WriteOnly) && record.write(json) == json.size() && record.commit();
+}
+
 } // namespace
 
 bool ucEosPluginPresent(const QString& executable)
 {
-    return !executable.isEmpty() && usablePlugin(validatedUcPluginPath(QFileInfo(executable).dir()));
+    if (executable.isEmpty())
+        return false;
+    const QFileInfo exe(executable);
+    QDir dir = exe.dir();
+    const auto name = exe.completeBaseName();
+    const auto shipping = dir.filePath(name + QStringLiteral("/Binaries/Win64/")
+                                       + name + QStringLiteral("-Win64-Shipping.exe"));
+    if (QFileInfo(shipping).isFile())
+        dir = QFileInfo(shipping).dir();
+    return usablePlugin(validatedUcPluginPath(dir));
 }
 
 bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& state)
@@ -54,8 +82,6 @@ bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& s
     const auto path = validatedUcPluginPath(dir);
     if (path.isEmpty())
         return false;
-    if (QFileInfo::exists(path))
-        return usablePlugin(path);
 
     QFile resource(QStringLiteral(":/uc-online2/plugins/EOS_custom.dll"));
     if (!resource.open(QIODevice::ReadOnly))
@@ -63,17 +89,41 @@ bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& s
     const auto bytes = resource.readAll();
     if (bytes.isEmpty() || bytes.size() != resource.size() || resource.error() != QFileDevice::NoError)
         return false;
+    const auto hash = QString::fromLatin1(
+        QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    const auto folder = QString::fromLatin1(kUcPluginsDir);
+
+    if (QFileInfo::exists(path)) {
+        if (!usablePlugin(path))
+            return false;
+        const auto current = pluginHash(path);
+        if (current == hash) {
+            if (state.value(QStringLiteral("plugin")).toString() != ucPluginRelativePath()
+                || state.value(QStringLiteral("pluginReplacement")).toString() != hash) {
+                state.insert(QStringLiteral("plugin"), ucPluginRelativePath());
+                state.insert(QStringLiteral("pluginReplacement"), hash);
+                if (!savePluginState(statePath, state))
+                    return false;
+            }
+            return true;
+        }
+        const auto recorded = state.value(QStringLiteral("pluginReplacement")).toString();
+        if (recorded.isEmpty() || current != recorded)
+            return true; // Preserve user replacements.
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+            return false;
+        state.insert(QStringLiteral("plugin"), ucPluginRelativePath());
+        state.insert(QStringLiteral("pluginReplacement"), hash);
+        return savePluginState(statePath, state);
+    }
 
     // Record ownership before publishing the DLL so interrupted repairs are retryable.
-    const auto folder = QString::fromLatin1(kUcPluginsDir);
-    const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
     state.insert(QStringLiteral("plugin"), ucPluginRelativePath());
-    state.insert(QStringLiteral("pluginReplacement"), QString::fromLatin1(hash));
+    state.insert(QStringLiteral("pluginReplacement"), hash);
     if (!dir.exists(folder))
         state.insert(QStringLiteral("pluginFolderCreated"), true);
-    QSaveFile record(statePath);
-    const auto json = QJsonDocument(state).toJson();
-    if (!record.open(QIODevice::WriteOnly) || record.write(json) != json.size() || !record.commit())
+    if (!savePluginState(statePath, state))
         return false;
     if (!dir.mkpath(folder) || validatedUcPluginPath(dir) != path || QFileInfo::exists(path))
         return false;

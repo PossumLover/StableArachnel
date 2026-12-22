@@ -288,6 +288,7 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         info.insert(QStringLiteral("gameEngine"), detected.engine);
         info.insert(QStringLiteral("engineRuntime"), detected.runtime);
         info.insert(QStringLiteral("photonComponents"), detected.photon);
+        info.insert(QStringLiteral("eosSdkDetected"), detected.eosSdk);
         info.insert(QStringLiteral("multiplayerComponents"), detected.services);
         info.insert(QStringLiteral("steamApiPaths"), detected.steamLibraries);
         // Offline Mode prefers a matching library beside the selected executable.

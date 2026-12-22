@@ -80,6 +80,8 @@ void identifyServices(GameDetection& result, const QSet<QString>& names)
         || has("com.rlabrecque.steamworks.net.dll") || has("facepunch.steamworks.win64.dll")
         || has("facepunch.steamworks.win32.dll") || has("facepunch.steamworks.posix.dll"))
         result.services << QStringLiteral("Steamworks");
+    if (result.eosSdk)
+        result.services << QStringLiteral("Epic Online Services");
     if (!result.photon.isEmpty())
         result.services << QStringLiteral("Photon (%1)").arg(result.photon.join(QStringLiteral(", ")));
     if (has("playfabsdk.dll") || has("playfabclientapi.dll") || has("playfab.dll"))
@@ -124,6 +126,30 @@ QSet<QString> inspectUnity(GameDetection& result, const QDir& root, const QDir& 
     collectSteam(result, root, QDir(data.filePath(bits == 64 ? QStringLiteral("Plugins/x86_64")
                                                             : QStringLiteral("Plugins/x86"))));
     return names;
+}
+
+bool hasEosSdk(const QDir& root, const QDir& folder, const QDir& data,
+               const QSet<QString>& names, int bits)
+{
+    if (names.contains(QStringLiteral("epic.onlineservices.dll"))
+        || names.contains(QStringLiteral("eossdk.dll")))
+        return true;
+    if (bits != 32 && bits != 64)
+        return false;
+    const auto platform = QStringLiteral("Win%1").arg(bits);
+    const auto dll = QStringLiteral("EOSSDK-%1-Shipping.dll").arg(platform);
+    QStringList paths{folder.filePath(dll), root.filePath("Engine/Binaries/" + platform + '/' + dll),
+                      root.filePath("Engine/Binaries/ThirdParty/EOSSDK/" + platform + '/' + dll)};
+    if (data.exists() && inside(root, QFileInfo(data.path()))) {
+        paths << data.filePath("Plugins/" + dll)
+              << data.filePath((bits == 64 ? QStringLiteral("Plugins/x86_64/") : QStringLiteral("Plugins/x86/")) + dll);
+    }
+    for (const auto& path : paths) {
+        const QFileInfo file(path);
+        if (file.isFile() && inside(root, file) && peImageBits(path) == bits)
+            return true;
+    }
+    return false;
 }
 
 void inspectUnreal(GameDetection& result, const QDir& root)
@@ -175,6 +201,7 @@ GameDetection detectGameComponents(const QString& installPath, const QString& ex
             && pack.open(QIODevice::ReadOnly) && pack.read(4) == "GDPC")
             result.engine = QStringLiteral("Godot");
     }
+    result.eosSdk = hasEosSdk(root, folder, data, names, result.windowsBits);
     identifyServices(result, names);
     return result;
 }

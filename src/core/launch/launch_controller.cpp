@@ -4,6 +4,8 @@
 #include "steam_startup.h"
 #include "mods/mod_manager.h"
 #include "steam_api_mode.h"
+#include "game_detection.h"
+#include "uc_eos_plugin.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -269,12 +271,45 @@ QString unityPlayerLog(const QFileInfo& exe)
 }
 #endif
 
+QString eosFailureInLog(const QFileInfo& file, const QString& sample, const QDateTime& started)
+{
+    const auto rejected = QStringLiteral("EOS_Connect_ExternalTokenValidationFailed");
+    const auto wrongApp = QStringLiteral("Steam Session Ticket rejected. Expected Steam App ID(s) [");
+    if (!sample.contains(rejected) && !sample.contains(wrongApp))
+        return {};
+    // OnlineDebug.log spans launches. Its timestamps are local, with second precision.
+    const bool persistent = file.fileName() == QStringLiteral("OnlineDebug.log");
+    const auto firstSecond = started.addMSecs(-started.time().msec());
+    for (const auto line : QStringView(sample).tokenize(u'\n')) {
+        const bool mismatch = line.contains(wrongApp) && line.contains(QStringLiteral("], got ["));
+        if (!mismatch && !line.contains(rejected))
+            continue;
+        if (persistent) {
+            const auto stamp = QDateTime::fromString(line.left(21).toString(),
+                                                     QStringLiteral("[yyyy.MM.dd-HH.mm.ss]"));
+            if (!stamp.isValid() || stamp < firstSecond || stamp > QDateTime::currentDateTime())
+                continue;
+        }
+        if (mismatch)
+            return QStringLiteral("UC-ONLINE2 [%1] EOS rejected the Steam ticket for a different App ID.")
+                .arg(file.fileName());
+        return QStringLiteral("UC-ONLINE2 [%1] EOS sign-in attempt rejected (%2).")
+            .arg(file.fileName(), rejected);
+    }
+    return {};
+}
+
 QString steamFailureInLog(const QString& path, const QDateTime& started)
 {
     const QFileInfo file(path);
     if (path.isEmpty() || !file.isFile() || file.isSymLink() || file.lastModified() < started)
         return {};
     const auto sample = readFileTailUtf8(path, 256 * 1024);
+    const auto eos = eosFailureInLog(file, sample, started);
+    if (!eos.isEmpty())
+        return eos;
+    if (file.fileName() == QStringLiteral("OnlineDebug.log"))
+        return {};
     QString reason;
     if (sample.contains(QStringLiteral("Invalid APPID"), Qt::CaseInsensitive))
         reason = QStringLiteral("Invalid APPID");
@@ -310,10 +345,24 @@ QString ucSessionFailure(const LibraryGame* game, const QDateTime& started)
         const auto unity = steamFailureInLog(unityPlayerLog(exe), started);
         if (!unity.isEmpty())
             return unity;
-        const auto name = exe.completeBaseName();
+        auto name = exe.completeBaseName();
+        for (const auto& suffix : {QStringLiteral("-Win64-Shipping"), QStringLiteral("-Win32-Shipping")}) {
+            if (name.endsWith(suffix, Qt::CaseInsensitive))
+                name.chop(suffix.size());
+        }
         QDir logs(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
-        if (logs.cd(name) && logs.cd("Saved") && logs.cd("Logs"))
-            return steamFailureInLog(logs.filePath(name + ".log"), started);
+        if (name.isEmpty() || name == "." || name == ".." || QFileInfo(logs, name).isSymLink()
+            || !logs.cd(name) || QFileInfo(logs, "Saved").isSymLink() || !logs.cd("Saved"))
+            return {};
+        const auto online = steamFailureInLog(logs.filePath("OnlineDebug.log"), started);
+        if (!online.isEmpty())
+            return online;
+        if (!QFileInfo(logs, "Logs").isSymLink() && logs.cd("Logs")) {
+            const auto project = steamFailureInLog(logs.filePath(name + ".log"), started);
+            if (!project.isEmpty() || name == exe.completeBaseName())
+                return project;
+            return steamFailureInLog(logs.filePath(exe.completeBaseName() + ".log"), started);
+        }
     }
 #endif
     return native;
@@ -437,6 +486,19 @@ void LaunchController::markRunning(const LibraryGame& game, qint64 processId,
     logLine(QCoreApplication::translate("Core", "Game process started (PID %1)")
                 .arg(processId > 0 ? QString::number(processId)
                                    : QCoreApplication::translate("Core", "n/a")));
+#ifdef Q_OS_WIN
+    if (processId > 0 && installedSteamApiMode(game.installPath) == SteamApiMode::UcOnline2) {
+        QTimer::singleShot(15000, this, [this, processId, started = m_launchStartedAt]() {
+            if (m_processId != processId || m_launchStartedAt != started)
+                return;
+            const auto status = ProcessTracker::eosStatus(processId);
+            if (status == ProcessTracker::EosStatus::PluginLoaded)
+                logLine(QStringLiteral("EOS SDK and EOS_custom plugin loaded."));
+            else if (status == ProcessTracker::EosStatus::SdkOnly)
+                logLine(QStringLiteral("EOS SDK loaded. EOS_custom plugin not detected 15 seconds after launch."));
+        });
+    }
+#endif
     emit runningGameChanged();
     processId > 0 ? m_timer->start() : m_timer->stop();
 }
@@ -1344,6 +1406,14 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                     .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
+        const auto detected = detectGameComponents(game.installPath, executable);
+        if (detected.eosSdk) {
+            logLine(QStringLiteral("Epic Online Services SDK detected."));
+            if (detected.windowsBits == 64)
+                logLine(ucEosPluginPresent(managedSteamExecutable(game.installPath))
+                            ? QStringLiteral("EOS_custom plugin installed.")
+                            : QStringLiteral("EOS_custom plugin missing or unreadable."));
+        }
     } else {
         info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
         info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
