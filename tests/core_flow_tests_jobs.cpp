@@ -1,6 +1,7 @@
 // Downloads and installs as jobs: completion, plugin installs, retries and restarts.
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
+#include "game_update_service.h"
 
 void CoreFlowTests::downloadCompletion()
 {
@@ -550,6 +551,43 @@ void CoreFlowTests::retryInstall()
     QVERIFY(notices.size() <= 1);
 }
 
+void CoreFlowTests::autoUpdateReportsOnlyStartedJobs()
+{
+    const QString root = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(root));
+    QTemporaryDir plugins(QDir(root).filePath("auto-update-XXXXXX"));
+    CoreController core;
+    loadInstallPlugin(core.m_pluginHost, plugins);
+    QVERIFY(core.m_pluginHost->pluginOwnsDownload("boundary-test"));
+    core.m_settings.setAutoInstallUpdates(true);
+    LibraryGame game;
+    game.id = "auto-update";
+    game.hasUpdate = true;
+    core.m_libraryStore.setGames({game});
+    CatalogEntry offer;
+    offer.id = game.id;
+    offer.sourceId = "boundary-test";
+    const QVector<CatalogEntry> catalog{offer};
+    QStringList notices;
+    int requests = 0;
+    bool active = false;
+    GameUpdateService::Hooks hooks;
+    hooks.entryHasActiveJob = [&](const QString&) { return active; };
+    hooks.updateCatalogEntry = [&](const QString&) { active = ++requests == 2; };
+    hooks.notice = [&](const QString& message) { notices.append(message); };
+    GameUpdateService updates(&core.m_libraryStore, &core.m_settings, core.m_pluginHost,
+                              nullptr, &catalog, hooks);
+    updates.runAutoInstallUpdates();
+    QCOMPARE(requests, 1);
+    QVERIFY(notices.isEmpty());
+    updates.runAutoInstallUpdates();
+    QCOMPARE(notices, QStringList{"Started 1 update(s)"});
+    updates.runAutoInstallUpdates();
+    QCOMPARE(requests, 2);
+    QCOMPARE(notices.size(), 1);
+    core.m_settings.setAutoInstallUpdates(false);
+}
+
 void CoreFlowTests::restartOwnedDownload_data()
 {
     // Expected uses {game} {lib} {downloads} {install} placeholders; empty = the restart refuses.
@@ -558,6 +596,12 @@ void CoreFlowTests::restartOwnedDownload_data()
     QTest::addColumn<QString>("expected");
     QTest::newRow("not a plugin job") << "torrent" << false << "";
     QTest::newRow("plugin not loaded") << "no-plugin" << false << "Plugin not loaded: missing-plugin";
+    QTest::newRow("retry verify while running") << "verify-running" << false
+        << "Close Restart Game before verifying its files";
+    QTest::newRow("retry update while running") << "update-running" << false
+        << "Close Restart Game before updating its files";
+    QTest::newRow("external update while running") << "update-external-running" << false
+        << "Close Restart Game before updating its files";
     QTest::newRow("verify without install") << "verify-missing" << false << "Install the game first";
     QTest::newRow("fresh download") << "download" << true << "{lib}|{downloads}/install/{game}|480||dlc";
     QTest::newRow("update into install") << "update" << true << "{install}|{downloads}/update/{game}|480|update|dlc";
@@ -586,7 +630,7 @@ void CoreFlowTests::restartOwnedDownload()
     core.m_catalogCache = {entry};
     core.catalogFacade()->rebuildCatalogIdIndex();
     const QString installPath = files.filePath("installed");
-    if (scenario == "update" || scenario == "verify") {
+    if (scenario == "update" || scenario == "verify" || scenario.endsWith("-running")) {
         LibraryGame game;
         game.id = entry.id;
         game.title = entry.title;
@@ -602,8 +646,8 @@ void CoreFlowTests::restartOwnedDownload()
     job.title = entry.title;
     job.sourceId = scenario == "no-plugin" ? QString("missing-plugin") : entry.sourceId;
     job.status = "downloading";
-    job.pluginDownload = scenario != "torrent";
-    job.kind = scenario == "update" ? JobKind::Update
+    job.pluginDownload = scenario != "torrent" && scenario != "update-external-running";
+    job.kind = scenario.startsWith("update") ? JobKind::Update
                : scenario.startsWith("verify") ? JobKind::Verify : JobKind::Download;
     job.addonIdsRecorded = true;
     job.addonIds = {"dlc"};
@@ -618,7 +662,21 @@ void CoreFlowTests::restartOwnedDownload()
     connect(core.installFacade(), &InstallFacade::noticeRequested, this,
             [&](const QString& text) { notices << text; });
 
-    QCOMPARE(core.installFacade()->restartPluginOwnedDownload(job.id), started);
+    if (scenario.endsWith("-running")) {
+        job.status = "failed";
+        core.m_jobStore.upsertJob(job);
+        core.m_jobs.setJobs({job});
+        core.m_launchController->m_gameId = entry.id;
+        core.installFacade()->retryJob(job.id);
+        core.m_launchController->m_gameId.clear();
+        if (!job.pluginDownload) {
+            QCOMPARE(notices, QStringList{expected});
+            QCOMPARE(core.m_jobStore.jobById(job.id)->status, QString("failed"));
+            return;
+        }
+    } else {
+        QCOMPARE(core.installFacade()->restartPluginOwnedDownload(job.id), started);
+    }
     core.m_pluginHost->waitForInFlightPluginWorkers();
     QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
     QCoreApplication::processEvents();

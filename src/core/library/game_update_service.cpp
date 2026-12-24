@@ -181,7 +181,9 @@ void GameUpdateService::runAutoInstallUpdates()
             if (m_plugins && m_plugins->pluginOwnsDownload(entry.sourceId)) {
                 if (m_hooks.updateCatalogEntry) {
                     m_hooks.updateCatalogEntry(entry.id);
-                    ++started;
+                    // DLC discovery can defer or reject the request before a job exists.
+                    if (m_hooks.entryHasActiveJob && m_hooks.entryHasActiveJob(entry.id))
+                        ++started;
                 }
             } else {
                 started +=

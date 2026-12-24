@@ -265,7 +265,11 @@ void CoreController::wireLibraryServices()
         else
             m_catalogFacade->refreshCatalog(sourceId);
     };
-    updateHooks.entryPlayable = [this](const QString& entryId) { return m_libraryFacade->isEntryPlayable(entryId); };
+    updateHooks.entryPlayable = [this](const QString& entryId) {
+        return m_libraryFacade->runningGameId() != entryId
+            && m_libraryFacade->runtimeSetupGameId() != entryId
+            && m_libraryFacade->isEntryPlayable(entryId);
+    };
     updateHooks.entryHasActiveJob = [this](const QString& entryId) {
         return m_jobStore.entryHasActiveJob(entryId);
     };

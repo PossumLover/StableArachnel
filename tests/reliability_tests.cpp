@@ -503,6 +503,27 @@ private slots:
         QCOMPARE(done.first().at(1).toString(), QDir(saveDir).absoluteFilePath(files.first()));
         QCOMPARE(contents(QDir(saveDir).filePath(files.first())), QByteArray("payload"));
     }
+    void emptyDownloadPreservesArchive()
+    {
+        for (const QByteArray status : {QByteArray("200 OK"), QByteArray("204 No Content")}) {
+            QTemporaryDir temp;
+            QVERIFY(temp.isValid());
+            const auto path = temp.filePath("game.zip");
+            QVERIFY(writeFile(path, "previous"));
+            QTcpServer server;
+            QByteArray request;
+            const auto base = serveReply(server, status, {}, {}, &request);
+            QVERIFY(!base.isEmpty());
+            HttpDownloadSession http;
+            QSignalSpy done(&http, &HttpDownloadSession::httpFinished);
+            QSignalSpy failed(&http, &HttpDownloadSession::httpFailed);
+            QVERIFY(http.addJob("1", base + "/game.zip", {}, temp.path()));
+            QTRY_COMPARE(failed.size(), 1);
+            QCOMPARE(done.size(), 0);
+            QCOMPARE(contents(path), QByteArray("previous"));
+        }
+    }
+
     void directDownloadRefusals()
     {
         QTemporaryDir temp;

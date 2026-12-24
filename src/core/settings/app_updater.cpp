@@ -1,6 +1,7 @@
 #include "app_updater.h"
 
 #include "app_update_hint.h"
+#include "installer_download.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -22,6 +23,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QUuid>
 #include <QVersionNumber>
 
 #include <memory>
@@ -135,6 +137,7 @@ AppUpdater::AppUpdater(QObject* parent)
     : QObject(parent)
     , m_network(new QNetworkAccessManager(this))
 {
+    m_network->setTransferTimeout(60000);
     m_releasePageUrl = QString::fromUtf8(kGithubReleasesPage);
     m_statusText = QCoreApplication::translate("Core", "Not checked yet");
 }
@@ -493,95 +496,84 @@ void AppUpdater::startDownload(const QUrl& url)
     emit downloadProgressChanged();
     setStatusText(QCoreApplication::translate("Core", "Downloading Sprout update…"));
 
-    const QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    QDir().mkpath(tempDir);
-    const QString fileName =
-        QStringLiteral("SproutLauncher-%1-Setup.exe").arg(m_latestVersion.isEmpty()
-                                                            ? QStringLiteral("update")
-                                                            : m_latestVersion);
-    const QString targetPath = QDir(tempDir).absoluteFilePath(fileName);
-    QFile::remove(targetPath);
-
-    auto* outFile = new QFile(targetPath, this);
-    if (!outFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        outFile->deleteLater();
-        setDownloading(false);
-        const QString error =
-            QCoreApplication::translate("Core", "Could not save the downloaded installer");
-        setLastError(error);
-        setStatusText(error);
-        emit updateFailed(error);
+    const QUrl manifest(m_checksumsUrl);
+    if (manifest.scheme() != QStringLiteral("https") || url.scheme() != QStringLiteral("https")) {
+        failDownload(tr("No secure installer or release checksums available. Open the release page."));
         return;
     }
-
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Arachnel/%1").arg(currentVersion()));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    if (m_activeReply) {
-        QObject::disconnect(m_activeReply, nullptr, this, nullptr);
-        m_activeReply->abort();
-        m_activeReply->deleteLater();
+    QNetworkRequest request(manifest);
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Sprout/") + currentVersion());
+    auto* reply = m_network->get(request);
+    m_activeReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
+        reply->deleteLater();
+        if (reply != m_activeReply)
+            return;
         m_activeReply = nullptr;
-    }
+        if (reply->error() != QNetworkReply::NoError) {
+            failDownload(tr("Could not fetch release checksums: %1").arg(reply->errorString()));
+            return;
+        }
+        const auto expected = installerChecksum(reply->readAll(), m_latestVersion);
+        if (expected.isEmpty()) {
+            failDownload(tr("The release has no valid checksum for this installer."));
+            return;
+        }
+        downloadInstaller(url, expected);
+    });
+}
 
-    QNetworkReply* reply = m_network->get(request);
+void AppUpdater::downloadInstaller(const QUrl& url, const QByteArray& expectedHash)
+{
+    const auto path = QDir::temp().filePath(QStringLiteral("SproutLauncher-%1-Setup.exe")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    auto out = std::make_shared<QSaveFile>(path);
+    if (!out->open(QIODevice::WriteOnly)) {
+        failDownload(tr("Could not save the downloaded installer: %1").arg(out->errorString()));
+        return;
+    }
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Sprout/") + currentVersion());
+    auto* reply = m_network->get(request);
     m_activeReply = reply;
     trackDownloadProgress(reply);
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply, outFile]() {
-        if (m_activeReply != reply || !outFile)
-            return;
-        outFile->write(reply->readAll());
+    connect(reply, &QNetworkReply::readyRead, this, [reply, out] {
+        if (!writeInstallerChunk(*out, reply->readAll())) {
+            out->cancelWriting();
+            reply->abort();
+        }
     });
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply, outFile, targetPath]() {
-        if (m_activeReply == reply)
-            m_activeReply = nullptr;
-
-        outFile->write(reply->readAll());
-        outFile->close();
-        outFile->deleteLater();
+    connect(reply, &QNetworkReply::finished, this, [this, reply, out, path, expectedHash] {
         reply->deleteLater();
-
+        if (reply != m_activeReply)
+            return;
+        m_activeReply = nullptr;
+        if (out->error() != QFileDevice::NoError) {
+            failDownload(tr("Could not save the downloaded installer: %1").arg(out->errorString()));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
-            QFile::remove(targetPath);
-            setDownloading(false);
-            if (reply->error() == QNetworkReply::OperationCanceledError)
-                return;
-            const QString error = QCoreApplication::translate("Core", "Download failed: %1")
-                                      .arg(reply->errorString());
-            setLastError(error);
-            setStatusText(error);
-            emit updateFailed(error);
+            failDownload(tr("Download failed: %1").arg(reply->errorString()));
             return;
         }
-
-        if (QFileInfo(targetPath).size() <= 0) {
-            QFile::remove(targetPath);
-            setDownloading(false);
-            const QString error =
-                QCoreApplication::translate("Core", "Could not save the downloaded installer");
-            setLastError(error);
-            setStatusText(error);
-            emit updateFailed(error);
+        if (!writeInstallerChunk(*out, reply->readAll()) || !out->commit()) {
+            failDownload(tr("Could not save the downloaded installer: %1").arg(out->errorString()));
             return;
         }
-
+        if (!installerMatches(path, expectedHash)) {
+            QFile::remove(path);
+            failDownload(tr("The download does not match the release checksums."));
+            return;
+        }
         m_downloadProgress = 100;
         emit downloadProgressChanged();
         setStatusText(QCoreApplication::translate("Core", "Updating Sprout…"));
-
-        QString launchError;
-        if (!launchInstaller(targetPath, &launchError)) {
-            setDownloading(false);
-            setLastError(launchError);
-            setStatusText(launchError);
-            emit updateFailed(launchError);
+        QString error;
+        if (!launchInstaller(path, &error)) {
+            QFile::remove(path);
+            failDownload(error);
             return;
         }
-
         emit installerLaunchRequested();
     });
 }

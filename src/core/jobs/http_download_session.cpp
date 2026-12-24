@@ -91,6 +91,8 @@ struct DownloadOutput {
     {
         if (error.isEmpty() && reply->error() != QNetworkReply::NoError)
             error = reply->errorString();
+        if (error.isEmpty() && file.pos() == 0)
+            error = QCoreApplication::translate("Core", "The server returned an empty download.");
         if (error.isEmpty() && !file.commit())
             error = file.errorString();
         return error;

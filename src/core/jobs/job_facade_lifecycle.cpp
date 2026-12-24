@@ -421,6 +421,14 @@ void InstallFacade::toggleJobPause(const QString& jobId)
     if (jobId.isEmpty())
         return;
     const JobEntry* job = m_services.jobStore.jobById(jobId);
+    if (job && isJobPaused(job->status)
+        && (job->kind == JobKind::Update || job->kind == JobKind::Verify)) {
+        const auto error = gameFileJobError(job->entryId, job->kind, jobId);
+        if (!error.isEmpty()) {
+            emit noticeRequested(error);
+            return;
+        }
+    }
     if (job && job->pluginDownload) {
         if (isJobTerminal(job->status))
             return;
@@ -458,6 +466,15 @@ void InstallFacade::retryJob(const QString& jobId)
 {
     if (jobId.isEmpty())
         return;
+    // Plugin retries also pass through restartPluginOwnedDownload on startup.
+    const auto* job = m_services.jobStore.jobById(jobId);
+    if (job && !job->pluginDownload && job->kind == JobKind::Update) {
+        const auto error = gameFileJobError(job->entryId, job->kind, jobId);
+        if (!error.isEmpty()) {
+            emit noticeRequested(error);
+            return;
+        }
+    }
     m_services.jobOrchestrator->retryJob(jobId);
 }
 

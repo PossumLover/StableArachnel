@@ -159,16 +159,15 @@ bool InstallFacade::restartPluginOwnedDownload(const QString& jobId)
     const JobEntry job = *jobPtr;
     const bool isVerify = job.kind == JobKind::Verify;
 
+    if (isVerify || job.kind == JobKind::Update) {
+        const auto error = gameFileJobError(entry->id, job.kind, jobId);
+        if (!error.isEmpty())
+            return failOwnedRestart(jobId, error);
+    }
     m_services.jobOrchestrator->preparePluginJobResume(jobId);
 
     const LibraryGame* existing = m_services.libraryStore.gameById(entry->id);
     const bool hasInstall = existing && !existing->installPath.isEmpty() && QDir(existing->installPath).exists();
-    // A verify with no install left would download the whole game into a new folder.
-    if (isVerify && !hasInstall) {
-        m_services.jobOrchestrator->failPluginDownload(
-            jobId, QCoreApplication::translate("Core", "Install the game first"));
-        return false;
-    }
     InstallContext ctx = ownedResumeContext(job, *entry, hasInstall ? existing->installPath : QString());
     restoreDownloadAddons(job, *entry, existing, ctx);
 

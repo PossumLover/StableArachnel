@@ -252,6 +252,14 @@ QString InstallFacade::installResolvedCatalogEntry(const CatalogEntry& entryIn,
         return {};
     }
     const bool isUpdate = owned && installMode.compare(QStringLiteral("update"), Qt::CaseInsensitive) == 0;
+    if (isUpdate) {
+        // Recheck after asynchronous DLC discovery and for direct source installs.
+        const auto error = gameFileJobError(entryId, JobKind::Update);
+        if (!error.isEmpty()) {
+            emit noticeRequested(error);
+            return {};
+        }
+    }
     const QString jobId = owned ? startOwnedCatalogJob(entry, libId, isUpdate)
                                 : m_services.jobOrchestrator->startCatalogDownload(entry, JobKind::Download, libId);
     if (jobId.isEmpty()) {
@@ -371,8 +379,9 @@ void InstallFacade::updateCatalogEntry(const QString& entryId)
     }
 
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
-    if (game && inspectReFix(*game).present()) {
-        emit noticeRequested(reFixRemovalNotice());
+    const auto error = gameFileJobError(entryId, JobKind::Update);
+    if (!error.isEmpty()) {
+        emit noticeRequested(error);
         return;
     }
     const QString libId = game && !game->libraryId.isEmpty() ? game->libraryId

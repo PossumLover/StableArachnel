@@ -185,6 +185,7 @@ private:
                                     const QString& sourceId);
     void restoreOnlineFixAfterVerify(const QString& jobId, const QString& entryId);
     void finishGameFilesVerify(const QString& jobId, const QString& entryId);
+    QString gameFileJobError(const QString& entryId, JobKind kind, const QString& ownJobId = {}) const;
     /** A refused fix addon often has a newer sibling that still downloads; try it. */
     bool retryAddonWithSiblingVersion(const QString& jobId, const QString& error);
     /** Returns the started job id, empty when the install did not start (a notice says why). */

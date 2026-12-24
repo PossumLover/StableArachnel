@@ -64,6 +64,7 @@ private:
     void handleReleasePayload(const QByteArray& payload, bool notifyIfUpToDate);
     void handleReleasesListPayload(const QByteArray& payload, bool notifyIfUpToDate);
     void startDownload(const QUrl& url);
+    void downloadInstaller(const QUrl& url, const QByteArray& expectedHash);
     bool launchInstaller(const QString& installerPath, QString* errorOut);
 #if defined(Q_OS_LINUX)
     void startAppImageDownload(const QUrl& url, const QString& appImagePath);

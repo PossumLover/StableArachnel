@@ -156,6 +156,7 @@ private slots:
     void pluginProgress();
     void retryInstall_data();
     void retryInstall();
+    void autoUpdateReportsOnlyStartedJobs();
     void restartOwnedDownload_data();
     void restartOwnedDownload();
     void resolveEntryFillsGaps();

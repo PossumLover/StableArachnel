@@ -89,6 +89,32 @@ CatalogEntry InstallFacade::entryForVerify(const LibraryGame& game) const
     return entry;
 }
 
+QString InstallFacade::gameFileJobError(const QString& entryId, JobKind kind,
+                                        const QString& ownJobId) const
+{
+    const auto* game = m_services.libraryStore.gameById(entryId);
+    const bool verify = kind == JobKind::Verify;
+    if (verify && (!game || game->installPath.isEmpty() || !QDir(game->installPath).exists()))
+        return QCoreApplication::translate("Core", "Install the game first");
+    if (game && inspectReFix(*game).present())
+        return reFixRemovalNotice();
+    if (verify && installedSteamApiMode(game->installPath) != SteamApiMode::Original)
+        return QCoreApplication::translate("OfflineMode", "Select Original files before verifying game files.");
+
+    const auto title = game ? game->title : entryId;
+    const auto* library = m_services.libraryFacade;
+    if (library->runningGameId() == entryId
+        || (library->runtimeSetupInProgress() && library->runtimeSetupGameId() == entryId))
+        return (verify ? QCoreApplication::translate("Core", "Close %1 before verifying its files")
+                       : QCoreApplication::translate("Core", "Close %1 before updating its files")).arg(title);
+    for (const auto& job : m_services.jobStore.jobs()) {
+        if (job.id != ownJobId && isJobInProgress(job.status)
+            && (job.entryId == entryId || (verify && job.parentEntryId == entryId)))
+            return QCoreApplication::translate("Core", "%1 is busy - wait for its current task to finish").arg(title);
+    }
+    return {};
+}
+
 /**
  * Steam's "verify integrity of game files", for sources that download the game
  * themselves. The plugin runs its own download again into the existing install in
@@ -98,34 +124,12 @@ CatalogEntry InstallFacade::entryForVerify(const LibraryGame& game) const
  */
 void InstallFacade::verifyGameFiles(const QString& entryId)
 {
-    const LibraryGame* existing = m_services.libraryStore.gameById(entryId);
-    if (!existing || existing->installPath.isEmpty() || !QDir(existing->installPath).exists()) {
-        emit noticeRequested(QCoreApplication::translate("Core", "Install the game first"));
+    const auto error = gameFileJobError(entryId, JobKind::Verify);
+    if (!error.isEmpty()) {
+        emit noticeRequested(error);
         return;
     }
-    if (inspectReFix(*existing).present()) {
-        emit noticeRequested(reFixRemovalNotice());
-        return;
-    }
-    if (installedSteamApiMode(existing->installPath) != SteamApiMode::Original) {
-        emit noticeRequested(QCoreApplication::translate("OfflineMode",
-            "Select Original files before verifying game files."));
-        return;
-    }
-    const LibraryGame game = *existing;
-
-    if (m_services.libraryFacade->runningGameId() == entryId
-        || (m_services.libraryFacade->runtimeSetupInProgress() && m_services.libraryFacade->runtimeSetupGameId() == entryId)) {
-        emit noticeRequested(QCoreApplication::translate("Core", "Close %1 before verifying its files")
-                       .arg(game.title));
-        return;
-    }
-    if (m_services.jobStore.entryHasActiveJob(entryId)) {
-        emit noticeRequested(QCoreApplication::translate(
-                       "Core", "%1 is busy - wait for its current task to finish")
-                       .arg(game.title));
-        return;
-    }
+    const LibraryGame game = *m_services.libraryStore.gameById(entryId);
 
     ISourcePlugin* plugin = m_services.pluginHost ? m_services.pluginHost->plugin(game.sourceId) : nullptr;
     if (!plugin) {
