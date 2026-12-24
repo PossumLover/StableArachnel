@@ -451,6 +451,10 @@ void CoreFlowTests::ownedInstallGuards()
     job.status = "downloading";
     core.m_jobStore.upsertJob(job);
     QVERIFY(core.installFacade()->installResolvedCatalogEntry(entry, {}, {}, "UPDATE").isEmpty());
+    QCOMPARE(core.userNotice(), QString("owned-install is busy - wait for its current task to finish"));
+    QCOMPARE(core.m_jobStore.jobs().size(), jobs + 1);
+    QVERIFY(!core.m_libraryStore.gameById(entry.id));
+    QVERIFY(core.installFacade()->installResolvedCatalogEntry(entry, {}, {}, {}).isEmpty());
     QCOMPARE(core.userNotice(), QString("Owned fixture is already downloading"));
     QCOMPARE(core.m_jobStore.jobs().size(), jobs + 1);
     QVERIFY(!core.m_libraryStore.gameById(entry.id));
