@@ -24,6 +24,10 @@ struct ResolvedLaunch {
     bool unsetSteamAppId = false;
     // The default Windows shell launch inherits the parent environment.
     bool requireChildEnvironment = false;
+    /** The Proton command was wrapped with the Artitux command prefix. */
+    bool artituxApplied = false;
+    /** Set when Artitux is enabled for the game but cannot be applied. */
+    QString artituxError;
 };
 
 QStringList splitLaunchArguments(const QString& text);
@@ -62,6 +66,13 @@ QString chooseLaunchExecutable(const LaunchInfo& pluginInfo, const LibraryGame& 
 QString realSteamAppId(const LibraryGame& game);
 
 ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& game,
-                             const SettingsStore& settings, ProtonManager* protonManager = nullptr);
+                             const SettingsStore& settings, ProtonManager* protonManager = nullptr,
+                             const QString& artituxWrapper = {});
+
+/** Wrap an already resolved Proton command with the Artitux command prefix. */
+void applyArtituxWrapper(ResolvedLaunch& resolved, const QString& artituxWrapper);
+
+/** Whether the global toggle or the per-game override enables Artitux. */
+bool artituxRequestedForGame(const SettingsStore& settings, const LibraryGame& game);
 
 } // namespace arachnel::core

@@ -553,6 +553,23 @@ void LibraryController::setGameProtonId(const QString& entryId, const QString& p
     sync();
 }
 
+void LibraryController::setGameArtituxMode(const QString& entryId, const QString& mode)
+{
+    const LibraryGame* existing = m_store->gameById(entryId);
+    if (!existing)
+        return;
+    const QString normalized = mode.trimmed().toLower();
+    const QString value = (normalized == QStringLiteral("on") || normalized == QStringLiteral("off"))
+                              ? normalized
+                              : QString();
+    if (existing->artituxMode == value)
+        return;
+    LibraryGame game = *existing;
+    game.artituxMode = value;
+    m_store->upsertGame(game);
+    sync();
+}
+
 void LibraryController::setGameUnsteamEnabled(const QString& entryId, bool enabled)
 {
     const LibraryGame* existing = m_store->gameById(entryId);
@@ -1386,6 +1403,8 @@ void LibraryController::applyCatalogToRecoveredGame(LibraryGame& game, const Sca
     }
     game.description = entry.description;
     game.genres = entry.genres;
+    if (entry.hasDrm)
+        game.drmFlagged = true;
     game.sizeLabel = entry.sizeLabel;
     game.magnetUri = entry.magnetUris.value(0);
     game.steamAppId = entry.steamAppId;

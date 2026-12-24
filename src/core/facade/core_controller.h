@@ -11,6 +11,7 @@
 #include "social_controller.h"
 #include "source_plugin_model.h"
 #include "app_updater.h"
+#include "artitux_service.h"
 #include "plugin_catalog_service.h"
 
 #include <QObject>
@@ -90,6 +91,7 @@ class CoreController : public QObject
     Q_PROPERTY(QString protonVersion READ protonVersion NOTIFY protonStateChanged)
     Q_PROPERTY(QVariantList availableProtons READ availableProtons NOTIFY availableProtonsChanged)
     Q_PROPERTY(AppUpdater* appUpdater READ appUpdater CONSTANT)
+    Q_PROPERTY(ArtituxService* artitux READ artitux CONSTANT)
     Q_PROPERTY(PluginCatalogService* pluginCatalog READ pluginCatalog CONSTANT)
     Q_PROPERTY(QObject* social READ social CONSTANT)
     Q_PROPERTY(QString pendingDeepLinkGameId READ pendingDeepLinkGameId NOTIFY pendingDeepLinkChanged)
@@ -111,6 +113,7 @@ public:
     NotificationModel* notifications() { return &m_notifications; }
     SettingsStore* settings() { return &m_settings; }
     AppUpdater* appUpdater() { return m_appUpdater; }
+    ArtituxService* artitux() { return m_artituxService; }
     PluginCatalogService* pluginCatalog() { return m_pluginCatalog; }
     QObject* social() { return m_socialController; }
 

@@ -356,6 +356,7 @@ void CoreController::wireLaunchServices()
     launchHooks.ensureRuntime = [this](const LibraryGame& game, std::function<void(bool)> done) {
         m_libraryFacade->ensureRuntimeDependenciesForGame(game, std::move(done));
     };
+    launchHooks.artituxWrapper = []() { return findArtituxWrapper(); };
     launchHooks.touchLastPlayed = [this](const QString& gameId) {
         m_libraryFacade->touchLastPlayed(gameId);
         m_libraryFacade->refreshGameAchievements(gameId);

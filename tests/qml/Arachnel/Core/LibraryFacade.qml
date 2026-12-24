@@ -11,6 +11,8 @@ QtObject {
     property string savedGameStatus: ""
     property string savedGameId: ""
     function setGamePlayStatus(id, status) { savedGameId = id; savedGameStatus = status }
+    property string savedArtituxMode: ""
+    function setGameArtituxMode(id, mode) { savedArtituxMode = mode }
     property bool gameRunning: false
     property string runningGameId: ""
     property int achievementRefreshCount: 0

@@ -4,6 +4,7 @@
 #include "install_heuristics.h"
 #include "proton_manager.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -216,6 +217,31 @@ void applyUserLaunchOptions(ResolvedLaunch* resolved, const LaunchOptions& globa
 
 } // namespace
 
+bool artituxRequestedForGame(const SettingsStore& settings, const LibraryGame& game)
+{
+    const QString mode = game.artituxMode.trimmed().toLower();
+    if (mode == QStringLiteral("on"))
+        return true;
+    if (mode == QStringLiteral("off"))
+        return false;
+    return settings.artituxEnabled() && game.drmFlagged;
+}
+
+void applyArtituxWrapper(ResolvedLaunch& resolved, const QString& artituxWrapper)
+{
+    const QString wrapper = artituxWrapper.trimmed();
+    if (wrapper.isEmpty() || !QFileInfo(wrapper).isExecutable()) {
+        resolved.artituxError = QCoreApplication::translate(
+            "Core",
+            "Artitux is enabled for this game, but the runtime is not installed. "
+            "Install it in Settings → Launch, or set Denuvo runtime to Off for this game.");
+        return;
+    }
+    resolved.arguments.prepend(resolved.program);
+    resolved.program = wrapper;
+    resolved.artituxApplied = true;
+}
+
 QString chooseLaunchExecutable(const LaunchInfo& pluginInfo, const LibraryGame& game,
                                bool* fromOverride)
 {
@@ -394,7 +420,8 @@ void prepareNativeLaunch(ResolvedLaunch& resolved, const LaunchInfo& pluginInfo,
 } // namespace
 
 ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& game,
-                             const SettingsStore& settings, ProtonManager* protonManager)
+                             const SettingsStore& settings, ProtonManager* protonManager,
+                             const QString& artituxWrapper)
 {
     ResolvedLaunch resolved;
     bool fromOverride = false;
@@ -427,6 +454,10 @@ ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& ga
         applyUserLaunchOptions(&resolved, globalOptions, gameOptions);
         if (resolved.unsetSteamAppId)
             resolved.environment.remove(steamAppId);
+        // Artitux stays outermost so it sees the full Proton/Steam-runtime command and
+        // composes with wrappers from launch options (mangohud, gamemoderun, ...).
+        if (artituxRequestedForGame(settings, game) && !resolved.program.isEmpty())
+            applyArtituxWrapper(resolved, artituxWrapper);
         return resolved;
     }
 

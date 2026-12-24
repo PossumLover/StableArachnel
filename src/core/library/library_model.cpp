@@ -254,6 +254,8 @@ QVariantMap LibraryModel::toMap(const LibraryGame& game) const
         {QStringLiteral("launchArgs"), game.launchArgs},
         {QStringLiteral("executableOverride"), game.executableOverride},
         {QStringLiteral("protonId"), game.protonId},
+        {QStringLiteral("artituxMode"), game.artituxMode},
+        {QStringLiteral("drmFlagged"), game.drmFlagged},
         {QStringLiteral("steamAppId"), game.steamAppId},
         {QStringLiteral("selectedLaunchOptionId"), game.selectedLaunchOptionId},
         {QStringLiteral("launchOptions"), options},

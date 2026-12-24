@@ -43,6 +43,8 @@ class SettingsStore : public QObject
                    globalLaunchArgsChanged)
     Q_PROPERTY(QString defaultProtonId READ defaultProtonId WRITE setDefaultProtonId NOTIFY
                    defaultProtonIdChanged)
+    Q_PROPERTY(bool artituxEnabled READ artituxEnabled WRITE setArtituxEnabled NOTIFY
+                   artituxEnabledChanged)
     Q_PROPERTY(QStringList protonPriority READ protonPriority WRITE setProtonPriority NOTIFY
                    protonPriorityChanged)
     Q_PROPERTY(QStringList bookmarkedEntryIds READ bookmarkedEntryIds NOTIFY bookmarkedEntryIdsChanged)
@@ -77,6 +79,7 @@ public:
     bool onboardingCompleted() const { return m_onboardingCompleted; }
     QString globalLaunchArgs() const { return m_globalLaunchArgs; }
     QString defaultProtonId() const { return m_defaultProtonId; }
+    bool artituxEnabled() const { return m_artituxEnabled; }
     QStringList protonPriority() const { return m_protonPriority; }
     QStringList bookmarkedEntryIds() const;
     QVariantList bookmarks() const;
@@ -114,6 +117,7 @@ public:
     void setOnboardingCompleted(bool completed);
     void setGlobalLaunchArgs(const QString& args);
     void setDefaultProtonId(const QString& id);
+    void setArtituxEnabled(bool enabled);
     void setProtonPriority(const QStringList& ids);
     void promoteProtonInPriority(const QString& id);
     void setBookmarkedEntryIds(const QStringList& ids);
@@ -151,6 +155,7 @@ signals:
     void onboardingCompletedChanged();
     void globalLaunchArgsChanged();
     void defaultProtonIdChanged();
+    void artituxEnabledChanged();
     void protonPriorityChanged();
     void bookmarkedEntryIdsChanged();
     void pluginStatesChanged();
@@ -186,6 +191,7 @@ private:
     bool m_onboardingCompleted = false;
     QString m_globalLaunchArgs;
     QString m_defaultProtonId;
+    bool m_artituxEnabled = false;
     QStringList m_protonPriority;
     QVector<BookmarkEntry> m_bookmarks;
     QString m_legacyProtonPath;

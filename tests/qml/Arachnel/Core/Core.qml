@@ -14,12 +14,32 @@ QtObject {
     property var sources: []
     property QtObject settings: QtObject {
         property bool hideAdultGames: true
+        property bool artituxEnabled: false
         signal debridChanged()
         property string torboxApiKey: ""
         property bool torboxEnabled: false
         property bool torboxChecking: false
         property string torboxStatus: ""
         function checkTorboxConnection() { torboxStatus = "Connected to TorBox" }
+    }
+    property QtObject artitux: QtObject {
+        property bool available: false
+        property string wrapperPath: ""
+        property string version: ""
+        property string targetVersion: "1.1.10"
+        property bool busy: false
+        property string action: ""
+        property string statusText: ""
+        property string errorText: ""
+        property var checks: []
+        property bool checked: false
+        property bool ready: false
+        property bool sysrootRecommended: false
+        property string report: ""
+        function refresh() {}
+        function installOrUpdate() {}
+        function generateSysroot() {}
+        function cancel() {}
     }
     function openExternalUrl(url) {}
 }

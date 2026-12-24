@@ -63,6 +63,8 @@ public:
     void setGameLaunchArgs(const QString& entryId, const QString& args);
     void setGameExecutableOverride(const QString& entryId, const QString& path);
     void setGameProtonId(const QString& entryId, const QString& protonId);
+    /** Artitux override: empty inherits the global setting, else "on" or "off". */
+    void setGameArtituxMode(const QString& entryId, const QString& mode);
     void setGameOnlineFixEnabled(const QString& entryId, bool enabled);
     void setGameSteamOverlayForced(const QString& entryId, bool forced);
     /** Store optional [EOS] plugin settings and update the active UC-ONLINE2 ini live. */

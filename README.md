@@ -48,6 +48,13 @@ TorBox setup and protected Hydra catalogs: [download guide](docs/torbox-hydra.md
 
 [Workshop, local mods, backups and profiles](docs/mods.md)
 
+## Denuvo on Linux
+
+Linux builds can run Proton games through the optional
+[Artitux](docs/denuvo-artitux.md) runtime for Denuvo and Artifact-protected
+releases. Games the catalog marks **DRM** use it by default once enabled, and
+the setup card can install the Artitux kernel module with DKMS.
+
 ## Plugins
 
 Arachnel doesn't ship a game catalog. A plugin is a small add-on that talks to a source, fills Catalog, and handles download, install, and Play.

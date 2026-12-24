@@ -156,7 +156,7 @@ void CoreController::setCrashReporterMode(bool enabled)
 }
 
 CoreController::CoreController(QObject* parent)
-    : QObject(parent)
+    : QObject(parent), m_artituxService(new ArtituxService(this))
 {
     if (g_crashReporterMode) {
         createCatalogFacade();

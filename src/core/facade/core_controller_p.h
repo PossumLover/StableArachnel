@@ -19,6 +19,7 @@
     void onCatalogReady();
     void runAutoInstallUpdates();
     void repairLibraryTitles();
+    void syncLibraryDrmFlags();
     void syncProtonCatalog();
 
     void migratePollutedEntryIds();
@@ -66,6 +67,7 @@
     GameUpdateService* m_gameUpdates = nullptr;
     LaunchController* m_launchController = nullptr;
     ProtonManager* m_protonManager = nullptr;
+    ArtituxService* m_artituxService = nullptr;
     SteamlessService* m_steamlessService = nullptr;
     SocialController* m_socialController = nullptr;
     AppUpdater* m_appUpdater = nullptr;

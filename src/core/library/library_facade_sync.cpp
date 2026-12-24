@@ -82,6 +82,8 @@ void InstallFacade::ensureLibraryPlaceholder(const CatalogEntry& entry, const QS
     game.version = entry.version;
     game.description = entry.description;
     game.genres = entry.genres;
+    if (entry.hasDrm)
+        game.drmFlagged = true;
     game.sizeLabel = entry.sizeLabel;
     game.installKind = entry.installKind;
     game.uploadDate = entry.uploadDate;
@@ -344,9 +346,29 @@ void CoreController::repairLibraryTitles()
         m_libraryFacade->syncLibraryFromStore();
 }
 
+void CoreController::syncLibraryDrmFlags()
+{
+    bool changed = false;
+    for (const LibraryGame& game : m_libraryStore.games()) {
+        const LibraryGame* current = m_libraryStore.gameById(game.id);
+        if (!current || !m_catalogFacade)
+            continue;
+        const CatalogEntry* entry = m_catalogFacade->findCatalogEntry(game.id);
+        if (!entry || current->drmFlagged == entry->hasDrm)
+            continue;
+        LibraryGame fixed = *current;
+        fixed.drmFlagged = entry->hasDrm;
+        m_libraryStore.upsertGame(fixed);
+        changed = true;
+    }
+    if (changed)
+        m_libraryFacade->syncLibraryFromStore();
+}
+
 void CoreController::onCatalogReady()
 {
     repairLibraryTitles();
+    syncLibraryDrmFlags();
     const int updates = recalculateLibraryUpdates(false);
     m_catalogFacade->refreshDiscovery();
 

@@ -94,6 +94,11 @@ private slots:
     void detachedLaunchUsesChildEnvironment();
 #endif
     void resolveProtonLaunch();
+    void resolveProtonArtituxLaunch();
+    void artituxCheckParsing();
+    void artituxGameModePersistence();
+    void artituxLiveInstallCheck();
+    void artituxLiveKernelModule();
 #ifdef Q_OS_WIN
     void steamShimBypassesWrapper();
 #endif

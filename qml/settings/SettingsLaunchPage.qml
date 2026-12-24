@@ -241,5 +241,10 @@ Flickable {
                 }
             }
         }
+
+        SettingsDenuvoRuntimeCard {
+            Layout.fillWidth: true
+            visible: root.onLinux
+        }
     }
 }

@@ -363,6 +363,8 @@ void InstallSessionService::commitInstalledCatalogGame(const CatalogEntry& entry
     game.sourceName = m_hooks.sourceNameForId(sourceId);
     game.description = catalog.description;
     game.genres = catalog.genres;
+    if (catalog.hasDrm)
+        game.drmFlagged = true;
     game.sizeLabel = catalog.sizeLabel;
     game.installKind = installKind;
     if (!catalog.magnetUris.isEmpty())

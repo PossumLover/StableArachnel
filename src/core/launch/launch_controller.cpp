@@ -1334,7 +1334,15 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
     }
     applyVrLaunchMode(gameCopy, *info);
 
-    ResolvedLaunch resolved = resolveLaunch(*info, gameCopy, *m_settings, m_protons);
+    const QString artituxWrapper = m_hooks.artituxWrapper ? m_hooks.artituxWrapper() : QString();
+    ResolvedLaunch resolved =
+        resolveLaunch(*info, gameCopy, *m_settings, m_protons, artituxWrapper);
+    if (!resolved.artituxError.isEmpty()) {
+        logLine(QStringLiteral("[Artitux] ") + resolved.artituxError);
+        if (m_hooks.notice)
+            m_hooks.notice(resolved.artituxError);
+        return;
+    }
     if (!refix.present() && mode == SteamApiMode::UcOnline2
         && realSteamAppId(gameCopy) == QStringLiteral("892970")) {
         // Valheim reads SteamAppId before Steamworks initializes. Only its startup
@@ -1706,6 +1714,9 @@ void LaunchController::logLaunchSummary(const LibraryGame& game, const ResolvedL
     }
     if (const QString appId = readSteamAppId(game.installPath); !appId.isEmpty())
         logLine(QStringLiteral("steam_appid.txt: %1").arg(appId));
+    if (resolved.artituxApplied) {
+        logLine(QCoreApplication::translate("Core", "Denuvo runtime: Artitux"));
+    }
     logLine(QCoreApplication::translate("Core", "Program: %1").arg(resolved.program));
     logLine(QCoreApplication::translate("Core", "Working dir: %1").arg(resolved.workingDirectory));
     logLine(QCoreApplication::translate("Core", "Args: %1")

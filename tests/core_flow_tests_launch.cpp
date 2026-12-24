@@ -1,6 +1,7 @@
 // Launching: VR detection, launch resolution, logs, game details and running-game tracking.
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
+#include "artitux_service.h"
 #include "steam_api_mode.h"
 #include "steam_registration.h"
 #include "process_launcher.h"
@@ -222,6 +223,231 @@ void CoreFlowTests::resolveProtonLaunch()
     QCOMPARE(wrapped.program, QStringLiteral("/usr/bin/mangohud"));
     QCOMPARE(wrapped.arguments, QStringList{proton.fileName()} + resolved.arguments);
     QCOMPARE(wrapped.protonProgram, proton.fileName());
+#endif
+}
+
+void CoreFlowTests::resolveProtonArtituxLaunch()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Proton resolution is Linux-only");
+#else
+    ProtonManager manager;
+    const QString installDir = manager.protonInstallRoot() + QStringLiteral("/artitux-test-proton");
+    QVERIFY(QDir().mkpath(installDir));
+    QFile proton(installDir + QStringLiteral("/proton"));
+    QVERIFY(proton.open(QIODevice::WriteOnly));
+    proton.close();
+
+    QTemporaryDir wrapperDir;
+    QVERIFY(wrapperDir.isValid());
+    const QString wrapper = wrapperDir.filePath(QStringLiteral("artitux"));
+    QFile wrapperFile(wrapper);
+    QVERIFY(wrapperFile.open(QIODevice::WriteOnly));
+    QVERIFY(wrapperFile.write("#!/bin/sh\nexit 0\n") > 0);
+    wrapperFile.close();
+    QVERIFY(QFile::setPermissions(wrapper, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                               | QFileDevice::ExeOwner));
+
+    SettingsStore settings;
+    LibraryGame game;
+    game.id = "artitux-test-game";
+    game.protonId = manager.idForInstallDir(installDir);
+    QVERIFY(!game.protonId.isEmpty());
+    game.launchArgs = "/usr/bin/mangohud %command% game";
+
+    LaunchInfo info;
+    info.executable = installDir + QStringLiteral("/Game.exe");
+    info.argumentsPrefix = {"prefix"};
+    info.arguments = {"plugin"};
+    info.environmentExtras.insert(QStringLiteral("LD_PRELOAD"), QStringLiteral("::overlay.so"));
+
+    settings.setArtituxEnabled(true);
+    // Global default wraps only games the catalog marks with DRM.
+    const auto unflagged = resolveLaunch(info, game, settings, &manager, wrapper);
+    QVERIFY(unflagged.viaProton);
+    QVERIFY(!unflagged.artituxApplied);
+    QVERIFY(unflagged.artituxError.isEmpty());
+    QCOMPARE(unflagged.program, QStringLiteral("/usr/bin/mangohud"));
+
+    game.drmFlagged = true;
+    const auto resolved = resolveLaunch(info, game, settings, &manager, wrapper);
+    QVERIFY(resolved.viaProton);
+    QVERIFY(resolved.artituxApplied);
+    QVERIFY(resolved.artituxError.isEmpty());
+    QCOMPARE(resolved.program, wrapper);
+    QCOMPARE(resolved.arguments,
+             (QStringList{"/usr/bin/mangohud", proton.fileName(), QStringLiteral("prefix"),
+                          QStringLiteral("waitforexitandrun"), info.executable,
+                          QStringLiteral("plugin"), QStringLiteral("game")}));
+    QCOMPARE(resolved.environment.value(QStringLiteral("LD_PRELOAD")), QStringLiteral("overlay.so"));
+
+    // The per-game choice wins over the global default in both directions.
+    game.artituxMode = QStringLiteral("off");
+    const auto off = resolveLaunch(info, game, settings, &manager, wrapper);
+    QVERIFY(!off.artituxApplied);
+    QVERIFY(off.artituxError.isEmpty());
+    QCOMPARE(off.program, QStringLiteral("/usr/bin/mangohud"));
+    QCOMPARE(off.arguments.first(), proton.fileName());
+
+    settings.setArtituxEnabled(false);
+    game.artituxMode = QStringLiteral("on");
+    game.drmFlagged = false;
+    const auto on = resolveLaunch(info, game, settings, &manager, wrapper);
+    QVERIFY(on.artituxApplied);
+    QCOMPARE(on.program, wrapper);
+
+    const auto missing = resolveLaunch(info, game, settings, &manager, {});
+    QVERIFY(!missing.artituxApplied);
+    QVERIFY(!missing.artituxError.isEmpty());
+    QCOMPARE(missing.program, QStringLiteral("/usr/bin/mangohud"));
+
+    // Native Linux games are not wrapped.
+    game.launchArgs.clear();
+    LaunchInfo nativeInfo;
+    nativeInfo.executable = installDir + QStringLiteral("/native-game");
+    const auto native = resolveLaunch(nativeInfo, game, settings, &manager, wrapper);
+    QVERIFY(!native.viaProton);
+    QVERIFY(!native.artituxApplied);
+    QVERIFY(native.artituxError.isEmpty());
+    QCOMPARE(native.program, nativeInfo.executable);
+#endif
+}
+
+void CoreFlowTests::artituxCheckParsing()
+{
+    const QString sample = QStringLiteral(
+        "artitux 1.1.10\n"
+        "  library      ok    /home/u/.local/share/artitux/Artitux.so\n"
+        "  UMIP         FAIL  enabled (see \"Requirements\" in the README)\n"
+        "  CPUID        ok    CPUID faulting is supported\n"
+        "  XCR0         info  not 0x7; VBS 2.0 needs clearcpuid=avx512f (see docs/vbs-2.0.md)\n"
+        "  FSGSBASE     ok    enabled for user space\n"
+        "  CPUs         info  16 available\n"
+        "artitux: extra line ignored\n");
+    QString version;
+    const auto checks = parseArtituxChecks(sample, &version);
+    QCOMPARE(version, QStringLiteral("1.1.10"));
+    QCOMPARE(checks.size(), 6);
+    QCOMPARE(checks.at(0).name, QStringLiteral("library"));
+    QCOMPARE(checks.at(0).status, QStringLiteral("ok"));
+    QVERIFY(checks.at(0).detail.endsWith(QStringLiteral("Artitux.so")));
+    QCOMPARE(checks.at(1).name, QStringLiteral("UMIP"));
+    QCOMPARE(checks.at(1).status, QStringLiteral("FAIL"));
+    QVERIFY(checks.at(1).detail.contains(QStringLiteral("enabled")));
+    QCOMPARE(checks.at(3).name, QStringLiteral("XCR0"));
+    QCOMPARE(checks.at(3).status, QStringLiteral("info"));
+    QVERIFY(checks.at(3).detail.contains(QStringLiteral("VBS 2.0")));
+
+    const QVariantList variant = artituxChecksToVariantList(checks);
+    QCOMPARE(variant.size(), 6);
+    QCOMPARE(variant.at(0).toMap().value(QStringLiteral("name")).toString(),
+             QStringLiteral("library"));
+    QCOMPARE(variant.at(1).toMap().value(QStringLiteral("status")).toString(),
+             QStringLiteral("FAIL"));
+}
+
+void CoreFlowTests::artituxGameModePersistence()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("library.json"));
+    {
+        LibraryStore store(path);
+        LibraryGame game;
+        game.id = "artitux-persist";
+        game.title = "Artitux Persist";
+        game.installPath = dir.path();
+        game.artituxMode = QStringLiteral("on");
+        game.drmFlagged = true;
+        store.upsertGame(game);
+        store.flush();
+    }
+    LibraryStore loaded(path);
+    loaded.load();
+    const LibraryGame* game = loaded.gameById(QStringLiteral("artitux-persist"));
+    QVERIFY(game);
+    QCOMPARE(game->artituxMode, QStringLiteral("on"));
+    QVERIFY(game->drmFlagged);
+    LibraryModel model;
+    model.setGames(loaded.games());
+    const QVariantMap info = model.gameInfo(QStringLiteral("artitux-persist"));
+    QCOMPARE(info.value(QStringLiteral("artituxMode")).toString(), QStringLiteral("on"));
+    QCOMPARE(info.value(QStringLiteral("drmFlagged")).toBool(), true);
+
+    SettingsStore settings;
+    QSignalSpy enabledSpy(&settings, &SettingsStore::artituxEnabledChanged);
+    settings.setArtituxEnabled(true);
+    QVERIFY(settings.artituxEnabled());
+    QCOMPARE(enabledSpy.size(), 1);
+    settings.save();
+    SettingsStore reloaded;
+    reloaded.load();
+    QVERIFY(reloaded.artituxEnabled());
+    settings.setArtituxEnabled(false);
+    QVERIFY(!settings.artituxEnabled());
+}
+
+void CoreFlowTests::artituxLiveInstallCheck()
+{
+    if (!qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_TEST"))
+        QSKIP("Set SPROUT_ARTITUX_LIVE_TEST=1 on Linux to run the live Artitux install/check");
+    ArtituxService service;
+    service.installOrUpdate();
+    QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
+    qInfo().noquote() << "Artitux install:" << service.statusText() << service.errorText();
+    QVERIFY2(service.available(), qPrintable(service.errorText().isEmpty() ? service.statusText()
+                                                                        : service.errorText()));
+    QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 120000);
+    qInfo().noquote() << "Artitux wrapper:" << service.wrapperPath();
+    qInfo().noquote() << "Artitux version:" << service.version();
+    qInfo().noquote() << "Artitux kernel module:" << service.kernelModuleState();
+    qInfo().noquote() << "Artitux status:" << service.statusText();
+    qInfo().noquote() << "Artitux error:" << service.errorText();
+    qInfo().noquote() << "Artitux report:\n" << service.report();
+    QVERIFY(service.checked());
+    QVERIFY(!service.checks().isEmpty());
+    QVERIFY(!service.version().isEmpty());
+    if (qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_SYSROOT")
+        && service.sysrootRecommended()) {
+        service.generateSysroot();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 1800000);
+        qInfo().noquote() << "Sysroot result:" << service.statusText() << service.errorText();
+        QVERIFY2(service.errorText().isEmpty(),
+                 qPrintable(service.errorText().isEmpty() ? service.statusText()
+                                                         : service.errorText()));
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 120000);
+        qInfo().noquote() << "Artitux status after sysroot:" << service.statusText();
+        qInfo().noquote() << "Artitux report after sysroot:\n" << service.report();
+        QVERIFY(service.checked());
+        QVERIFY(!service.sysrootRecommended());
+    }
+}
+
+void CoreFlowTests::artituxLiveKernelModule()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("The Artitux kernel module is Linux-only");
+#else
+    if (!qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_KMOD"))
+        QSKIP("Set SPROUT_ARTITUX_LIVE_KMOD=1 to run the live kernel module install/remove");
+    ArtituxService service;
+    service.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 60000);
+    qInfo().noquote() << "Initial kernel module state:" << service.kernelModuleState();
+    if (service.kernelModuleState() == QStringLiteral("missing")) {
+        service.installKernelModule();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
+        qInfo().noquote() << "Install result:" << service.statusText() << service.errorText();
+        QVERIFY2(service.kernelModuleState() != QStringLiteral("missing"),
+                 qPrintable(service.errorText().isEmpty() ? service.statusText()
+                                                         : service.errorText()));
+    }
+    if (qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_KMOD_REMOVE")) {
+        service.removeKernelModule();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
+        qInfo().noquote() << "Remove result:" << service.statusText() << service.errorText();
+        QCOMPARE(service.kernelModuleState(), QStringLiteral("missing"));
+    }
 #endif
 }
 

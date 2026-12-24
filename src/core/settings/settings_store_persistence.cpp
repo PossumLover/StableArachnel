@@ -71,6 +71,7 @@ void SettingsStore::loadPreferences(const QJsonObject& obj)
                                 : true;
     m_globalLaunchArgs = obj.value(QStringLiteral("globalLaunchArgs")).toString();
     m_defaultProtonId = obj.value(QStringLiteral("defaultProtonId")).toString();
+    m_artituxEnabled = obj.value(QStringLiteral("artituxEnabled")).toBool(false);
     m_legacyProtonPath = obj.value(QStringLiteral("protonPath")).toString();
     m_lastLaunchedAppVersion = obj.value(QStringLiteral("lastLaunchedAppVersion")).toString();
     m_protonPriority.clear();
@@ -181,6 +182,7 @@ void SettingsStore::emitLoaded(bool withBookmarks)
     emit onboardingCompletedChanged();
     emit globalLaunchArgsChanged();
     emit defaultProtonIdChanged();
+    emit artituxEnabledChanged();
     emit protonPriorityChanged();
     if (withBookmarks)
         emit bookmarkedEntryIdsChanged();
@@ -204,6 +206,7 @@ void SettingsStore::save()
     obj.insert(QStringLiteral("onboardingCompleted"), m_onboardingCompleted);
     obj.insert(QStringLiteral("globalLaunchArgs"), m_globalLaunchArgs);
     obj.insert(QStringLiteral("defaultProtonId"), m_defaultProtonId);
+    obj.insert(QStringLiteral("artituxEnabled"), m_artituxEnabled);
     obj.insert(QStringLiteral("lastLaunchedAppVersion"), m_lastLaunchedAppVersion);
     QJsonArray priority;
     for (const QString& id : m_protonPriority)

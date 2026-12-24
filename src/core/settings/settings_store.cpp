@@ -288,6 +288,15 @@ void SettingsStore::setDefaultProtonId(const QString& id)
     save();
 }
 
+void SettingsStore::setArtituxEnabled(bool enabled)
+{
+    if (m_artituxEnabled == enabled)
+        return;
+    m_artituxEnabled = enabled;
+    emit artituxEnabledChanged();
+    save();
+}
+
 void SettingsStore::setProtonPriority(const QStringList& ids)
 {
     QStringList normalized;

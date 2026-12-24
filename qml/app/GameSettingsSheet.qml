@@ -626,6 +626,66 @@ MD.BottomSheet {
                     }
                 }
             }
+            ColumnLayout {
+                visible: root.onLinux && root.installed && root.gameId.length > 0
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.small
+
+                MD.Label {
+                    text: qsTr("Denuvo runtime (Artitux)")
+                    typescale: MD.Token.typescale.title_small
+                }
+
+                MD.Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Run this game through Artitux. Default uses Artitux for DRM-marked games when enabled in Settings → Launch.")
+                    color: MD.Token.color.on_surface_variant
+                    typescale: MD.Token.typescale.body_small
+                    wrapMode: Text.WordWrap
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: MD.Token.spacing.small
+
+                    MD.FilterChip {
+                        text: qsTr("Default")
+                        checked: !(root.info.artituxMode ?? "").length
+                        onClicked: LibraryFacade.setGameArtituxMode(root.gameId, "")
+                    }
+
+                    MD.FilterChip {
+                        text: qsTr("On")
+                        checked: (root.info.artituxMode ?? "") === "on"
+                        onClicked: LibraryFacade.setGameArtituxMode(root.gameId, "on")
+                    }
+
+                    MD.FilterChip {
+                        text: qsTr("Off")
+                        checked: (root.info.artituxMode ?? "") === "off"
+                        onClicked: LibraryFacade.setGameArtituxMode(root.gameId, "off")
+                    }
+                }
+
+                MD.Label {
+                    Layout.fillWidth: true
+                    visible: !!(root.info.hasDrm || root.info.drmFlagged)
+                    text: qsTr("Sprout marks this game as DRM-protected, so Default runs it through Artitux when the global setting is on.")
+                    color: MD.Token.color.on_surface_variant
+                    typescale: MD.Token.typescale.body_small
+                    wrapMode: Text.WordWrap
+                }
+
+                MD.Label {
+                    Layout.fillWidth: true
+                    visible: (root.info.artituxMode ?? "") !== "off"
+                            && Core.artitux.checked && !Core.artitux.ready
+                    text: qsTr("Artitux requirements are not met yet. Check them in Settings → Launch.")
+                    color: MD.Token.color.error
+                    typescale: MD.Token.typescale.body_small
+                    wrapMode: Text.WordWrap
+                }
+            }
             GameSettingsRuntimePanel {
                 id: runtimePanel
                 Layout.fillWidth: true

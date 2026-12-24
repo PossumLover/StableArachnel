@@ -306,6 +306,8 @@ void registerCoreTypes()
                                            QStringLiteral("Use Core.appUpdater"));
     qmlRegisterUncreatableType<PluginCatalogService>("Arachnel.Core", 1, 0, "PluginCatalogService",
                                                      QStringLiteral("Use Core.pluginCatalog"));
+    qmlRegisterUncreatableType<ArtituxService>("Arachnel.Core", 1, 0, "ArtituxService",
+                                               QStringLiteral("Use Core.artitux"));
     qmlRegisterUncreatableType<StorageLibraryModel>("Arachnel.Core", 1, 0, "StorageLibraryModel",
                                                     QStringLiteral("Use Core.settings.storageLibraries"));
 }

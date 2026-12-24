@@ -45,6 +45,8 @@ public:
         std::function<void(const QString&, qint64, qint64, bool)> playtimeProgress;
         std::function<void(const QString& gameId, bool enabled)> setOnlineFixEnabled;
         std::function<void(const QString& gameId, const QString& optionId)> setSelectedLaunchOption;
+        /** Resolve the installed Artitux wrapper now; empty when it is not available. */
+        std::function<QString()> artituxWrapper;
     };
 
     LaunchController(LibraryModel* library, SettingsStore* settings, PluginHost* plugins,

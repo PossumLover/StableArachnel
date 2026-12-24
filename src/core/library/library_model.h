@@ -71,6 +71,10 @@ struct LibraryGame {
     UcEosConfig ucEosConfig;
     /** Optional Photon settings for the bundled photon_universal plugin. */
     UcPhotonConfig ucPhotonConfig;
+    /** Artitux override: empty follows the global setting, else "on" / "off". */
+    QString artituxMode;
+    /** Catalog marks the game with the DRM token (Denuvo/Artifact style releases). */
+    bool drmFlagged = false;
 };
 
 class LibraryModel : public QAbstractListModel

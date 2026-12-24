@@ -10,6 +10,8 @@ game can run. It contains common environment support rather than source logic.
 - `RuntimeDepotCatalog` describes available runtime depots.
 - `RuntimeContainerManager` manages per-game runtime container data.
 - `ProtonManager` discovers, orders and downloads Proton versions.
+- `ArtituxService` installs, checks, manages the DKMS kernel module and wraps
+  Proton launches with the optional Artitux Denuvo-compatibility runtime on Linux.
 - `WindowsRunner` builds Windows-specific run environment data.
 
 The install and launch flows call runtime support through services or façade

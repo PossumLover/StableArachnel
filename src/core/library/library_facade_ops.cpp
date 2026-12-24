@@ -484,6 +484,7 @@ void LibraryFacade::setGameProtonId(const QString& entryId, const QString& proto
     game.version = catalogEntry->version;
     game.description = catalogEntry->description;
     game.genres = catalogEntry->genres;
+    game.drmFlagged = catalogEntry->hasDrm;
     game.sizeLabel = catalogEntry->sizeLabel;
     game.installKind = catalogEntry->installKind;
     game.uploadDate = catalogEntry->uploadDate;
@@ -492,6 +493,12 @@ void LibraryFacade::setGameProtonId(const QString& entryId, const QString& proto
     game.protonId = normalized;
     m_services.libraryStore.upsertGame(game);
     syncLibraryFromStore();
+}
+
+void LibraryFacade::setGameArtituxMode(const QString& entryId, const QString& mode)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameArtituxMode(entryId, mode);
 }
 
 void LibraryFacade::setGameUnsteamEnabled(const QString& entryId, bool enabled)

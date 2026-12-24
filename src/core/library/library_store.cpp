@@ -288,6 +288,10 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         game.launchArgs = obj.value(QStringLiteral("launchArgs")).toString();
         game.executableOverride = obj.value(QStringLiteral("executableOverride")).toString();
         game.protonId = obj.value(QStringLiteral("protonId")).toString();
+        const QString artituxMode = obj.value(QStringLiteral("artituxMode")).toString().trimmed().toLower();
+        if (artituxMode == QStringLiteral("on") || artituxMode == QStringLiteral("off"))
+            game.artituxMode = artituxMode;
+        game.drmFlagged = obj.value(QStringLiteral("drmFlagged")).toBool(false);
         game.steamAppId = obj.value(QStringLiteral("steamAppId")).toString();
         game.selectedLaunchOptionId = obj.value(QStringLiteral("selectedLaunchOptionId")).toString();
         game.launchOptions = launchOptionsFromJson(obj.value(QStringLiteral("launchOptions")).toArray());
@@ -416,6 +420,9 @@ void LibraryStore::flush()
         obj.insert(QStringLiteral("launchArgs"), game.launchArgs);
         obj.insert(QStringLiteral("executableOverride"), game.executableOverride);
         obj.insert(QStringLiteral("protonId"), game.protonId);
+        if (!game.artituxMode.isEmpty())
+            obj.insert(QStringLiteral("artituxMode"), game.artituxMode);
+        obj.insert(QStringLiteral("drmFlagged"), game.drmFlagged);
         obj.insert(QStringLiteral("steamAppId"), game.steamAppId);
         if (!game.selectedLaunchOptionId.isEmpty())
             obj.insert(QStringLiteral("selectedLaunchOptionId"), game.selectedLaunchOptionId);
