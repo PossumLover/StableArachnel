@@ -25,7 +25,7 @@ preferred layer in **Game Settings → Compatibility mode**. Selecting **Origina
 restores the previous Steam API files and removes the Sprout-installed plugin copies; a
 replacement DLL you supplied is left in place.
 
-`EOS_custom.dll` comes from the upstream v1.20.25 release archive with the project's default
+`EOS_custom.dll` comes from the upstream release archive with the project's default
 Epic app credentials baked in at release time. The credentials are recoverable from the DLL
 and are shared by everyone using the default app. For 64-bit Unity IL2CPP games that use
 Unity Gaming Services authentication, Sprout also deploys `unity_auth_bypass.dll` from the
@@ -44,4 +44,5 @@ provider at `https://photon.lukewarmsodas.workers.dev` and uncheck rejection on 
 | `x64/steam_api64.dll` | `92ea6c55c81ef479f3b1f60757fbe14502d7e852bf6b4711df69caec9bd83c32` |
 | `plugins/EOS_custom.dll` | `5da893cbc19b1b323a45d4f1e7f8e62603e3e3519e78f48a8b19b165670ef787` |
 | `plugins/unity_auth_bypass.dll` | `3ab03d859440f2252065c3d5a2d73cf74c4fb8ba3a76fb7afe6ea469b4e603ab` |
+| `plugins/photon_universal.dll` | `c266efd1049ee8d7ce8f671d71240aa84994081e31c9f1f30f26c7ab167898bf` |
 | `plugins/overlay_proxy.dll` | `fef038336b6de7b6a8c4f3fbe385a839aebc75db1d08dc2343909c51bcd51b3e` |

@@ -35,6 +35,11 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(updater.eligible_releases(releases, "PossumLover/uc-online2"),
                          [older, first, later])
 
+    def test_bundled_plugins_are_updated(self):
+        for name in ("plugins/EOS_custom.dll", "plugins/unity_auth_bypass.dll",
+                     "plugins/photon_universal.dll", "plugins/overlay_proxy.dll"):
+            self.assertEqual(updater.FILES.get(name), 0x8664)
+
     def test_metadata_uses_release_plugin_checksum(self):
         old = "| `plugins/EOS_custom.dll` | `" + "b" * 64 + "` |"
         original = "Sprout requests example\n\n| File | SHA-256 |\n" + old + "\n"
