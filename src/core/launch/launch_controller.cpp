@@ -5,7 +5,7 @@
 #include "mods/mod_manager.h"
 #include "steam_api_mode.h"
 #include "game_detection.h"
-#include "uc_eos_plugin.h"
+#include "uc_plugins.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -1385,7 +1385,8 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     }
     const QString appId = realSteamAppId(game);
     QString repairError;
-    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game)) {
+    GameDetection detected;
+    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game, &detected)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
         logLine(QStringLiteral("[Compatibility files] ") + error);
@@ -1406,7 +1407,6 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                     .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
-        const auto detected = detectGameComponents(game.installPath, executable);
         if (detected.eosSdk) {
             logLine(QStringLiteral("Epic Online Services SDK detected."));
             if (detected.windowsBits == 64)

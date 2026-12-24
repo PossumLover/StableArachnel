@@ -1,15 +1,13 @@
 #include "uc_photon_config.h"
 
 #include <QCoreApplication>
+#include <QUuid>
 
 namespace arachnel::core {
 
 namespace {
 
 // Shared Photon applications used when a game has no per-game override.
-// Point each application's Custom Authentication provider at kUcPhotonAuthUrl.
-// Leave empty until the shared applications exist; a game with no app ID is
-// left untouched rather than redirected to an empty or invalid AppId.
 constexpr char kDefaultRealtimeAppId[] = "03ae6fff-fa46-48b6-a556-c09b6c77b740";
 constexpr char kDefaultVoiceAppId[] = "25fb1a8d-52ba-4fc8-997f-db6efdebff14";
 constexpr char kDefaultFusionAppId[] = "fbca4ad1-a117-4aad-ad61-b6a31969f9c4";
@@ -79,12 +77,17 @@ PhotonFlavor photonFlavor(const QStringList& components)
 
 } // namespace
 
-QString ucPhotonLengthError(const UcPhotonConfig& config)
+QString ucPhotonValidationError(const UcPhotonConfig& config)
 {
     for (const auto& field : fields) {
-        if (cleanPhotonField(config.*field.value).toUtf8().size() > field.maxBytes)
+        const auto value = (config.*field.value).trimmed();
+        if (value.toUtf8().size() > field.maxBytes)
             return QCoreApplication::translate("Core", "%1 must fit in %2 UTF-8 bytes. Settings were not saved.")
                 .arg(QString::fromLatin1(field.name)).arg(field.maxBytes);
+        if (field.value != &UcPhotonConfig::nickname && !value.isEmpty()
+            && (value.size() != 36 || QUuid::fromString(value).isNull()))
+            return QCoreApplication::translate("Core", "%1 must be a valid GUID or blank.")
+                .arg(QString::fromLatin1(field.name));
     }
     return {};
 }
@@ -106,10 +109,12 @@ UcPhotonConfig normalizeUcPhotonConfig(const UcPhotonConfig& config)
     return normalized;
 }
 
-UcPhotonConfig ucPhotonEffectiveConfig(const UcPhotonConfig& config,
-                                       const QStringList& components)
+ResolvedPhotonConfig resolveUcPhotonConfig(const UcPhotonConfig& overrides,
+                                           const QStringList& components)
 {
-    auto effective = normalizeUcPhotonConfig(config);
+    if (components.isEmpty())
+        return {};
+    auto effective = normalizeUcPhotonConfig(overrides);
     const auto flavor = photonFlavor(components);
     if (flavor.realtime && effective.realtimeAppId.isEmpty())
         effective.realtimeAppId = QString::fromLatin1(kDefaultRealtimeAppId);
@@ -117,36 +122,13 @@ UcPhotonConfig ucPhotonEffectiveConfig(const UcPhotonConfig& config,
         effective.voiceAppId = QString::fromLatin1(kDefaultVoiceAppId);
     if (flavor.fusion && effective.fusionAppId.isEmpty())
         effective.fusionAppId = QString::fromLatin1(kDefaultFusionAppId);
-    return normalizeUcPhotonConfig(effective);
-}
-
-bool ucPhotonConfigReady(const UcPhotonConfig& config, bool realtime, bool fusion, bool voice)
-{
-    if (normalizeUcPhotonConfig(config).keepGameApp)
-        return true;
-    if (!realtime && !fusion)
-        return false;
-    QStringList components;
-    if (realtime)
-        components << QStringLiteral("Realtime");
-    if (fusion)
-        components << QStringLiteral("Fusion");
-    if (voice)
-        components << QStringLiteral("Voice");
-    const auto effective = ucPhotonEffectiveConfig(config, components);
-    if (realtime && effective.realtimeAppId.isEmpty())
-        return false;
-    if (fusion && effective.fusionAppId.isEmpty())
-        return false;
-    if (voice && effective.voiceAppId.isEmpty())
-        return false;
-    return true;
-}
-
-bool ucPhotonConfigReadyForComponents(const UcPhotonConfig& config, const QStringList& components)
-{
-    const auto flavor = photonFlavor(components);
-    return ucPhotonConfigReady(config, flavor.realtime, flavor.fusion, flavor.voice);
+    const bool ready = effective.keepGameApp
+        || ((flavor.realtime || flavor.fusion)
+            && (!flavor.realtime || !effective.realtimeAppId.isEmpty())
+            && (!flavor.fusion || !effective.fusionAppId.isEmpty())
+            && (!flavor.voice || !effective.voiceAppId.isEmpty())
+            && ucPhotonValidationError(effective).isEmpty());
+    return ready ? ResolvedPhotonConfig{effective, true} : ResolvedPhotonConfig{};
 }
 
 bool ucPhotonConfigEmpty(const UcPhotonConfig& config)
@@ -216,57 +198,36 @@ std::optional<UcPhotonConfig> parseUcPhotonSections(const QByteArray& section)
         return UcPhotonConfig{};
     if (!section.endsWith('\n'))
         return std::nullopt;
-    enum class Current { None, Realtime, Fusion };
-    Current current = Current::None;
     UcPhotonConfig config;
-    const auto lines = section.split('\n');
-    for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
-        const auto& line = lines.at(i);
-        if (line == "[Realtime]") {
-            if (current != Current::None)
-                return std::nullopt;
-            current = Current::Realtime;
+    for (const auto& line : section.split('\n')) {
+        if (line.isEmpty() || line == "[Realtime]" || line == "[Fusion]" || line == "ForcedAuthType=0")
+            continue;
+        if (line == "VerboseLog=1") {
+            config.verboseLog = true;
             continue;
         }
-        if (line == "[Fusion]") {
-            if (current == Current::Fusion)
-                return std::nullopt;
-            current = Current::Fusion;
+        if (line == "KeepGameApp=1") {
+            config.keepGameApp = true;
             continue;
         }
-        if (current == Current::None)
-            return std::nullopt;
         const auto split = line.indexOf('=');
         if (split <= 0)
             return std::nullopt;
-        const auto name = line.left(split);
-        const auto value = line.mid(split + 1);
-        if (current == Current::Realtime) {
-            if (name == "PhotonAppIdRealtime")
-                config.realtimeAppId = QString::fromUtf8(value);
-            else if (name == "PhotonAppIdVoice")
-                config.voiceAppId = QString::fromUtf8(value);
-            else if (name == "Nickname")
-                config.nickname = QString::fromUtf8(value);
-            else if (name == "ForcedAuthType" && value == "0") {
-            } else if (name == "VerboseLog" && value == "1")
-                config.verboseLog = true;
-            else if (name == "KeepGameApp" && value == "1")
-                config.keepGameApp = true;
-            else
-                return std::nullopt;
-        } else if (current == Current::Fusion) {
-            if (name == "PhotonAppIdFusion")
-                config.fusionAppId = QString::fromUtf8(value);
-            else if (name == "ForcedAuthType" && value == "0") {
-            } else if (name == "VerboseLog" && value == "1")
-                config.verboseLog = true;
-            else
-                return std::nullopt;
-        }
+        const auto key = line.first(split);
+        const auto value = QString::fromUtf8(line.sliced(split + 1));
+        if (key == "PhotonAppIdRealtime")
+            config.realtimeAppId = value;
+        else if (key == "PhotonAppIdVoice")
+            config.voiceAppId = value;
+        else if (key == "PhotonAppIdFusion")
+            config.fusionAppId = value;
+        else if (key == "Nickname")
+            config.nickname = value;
+        else
+            return std::nullopt;
     }
-    // Only rewrite our exact format. This rejects duplicates, extra keys,
-    // non-canonical ordering and externally modified values.
+    // The writer defines the grammar. Comparing bytes also checks section
+    // membership, ordering, duplicate keys and normalization without a second schema.
     if (ucPhotonSections(config) != section)
         return std::nullopt;
     return config;

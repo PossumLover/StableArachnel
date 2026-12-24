@@ -1,5 +1,5 @@
 #include "steam_api_mode.h"
-#include "uc_eos_plugin.h"
+#include "uc_plugins.h"
 #include "uc_overlay_proxy.h"
 
 #include "file_utils.h"
@@ -31,40 +31,6 @@ constexpr auto kUcConfig = "union-crax.ini";
 QString message(const char* text)
 {
     return QCoreApplication::translate("OfflineMode", text);
-}
-
-bool ucNeedsUnityAuthPlugin(const QString& installPath, const QString& executable)
-{
-    const auto detected = detectGameComponents(installPath, executable);
-    return detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
-        && detected.runtime == QStringLiteral("IL2CPP") && detected.unityGamingServices;
-}
-
-bool ucNeedsPhotonPlugin(const QString& installPath, const QString& executable,
-                         const UcPhotonConfig& config)
-{
-    const auto detected = detectGameComponents(installPath, executable);
-    if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity")
-        || detected.photon.isEmpty())
-        return false;
-    return ucPhotonConfigReadyForComponents(config, detected.photon);
-}
-
-bool ucNeedsEarlyOverlayProxy(const QString& installPath, const QString& executable,
-                              const QString& appId)
-{
-    // Phasmophobia inventories files beside its executable and aborts on an
-    // unrecognised version.dll (upstream's patcher skips it too).
-    if (appId == QStringLiteral("739630"))
-        return false;
-    const auto detected = detectGameComponents(installPath, executable);
-    if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity"))
-        return false;
-    for (const auto& library : detected.steamLibraries) {
-        if (library.contains(QStringLiteral("_Data/Plugins/"), Qt::CaseInsensitive))
-            return true;
-    }
-    return false;
 }
 
 QJsonObject readState(const QDir& root)
@@ -186,10 +152,55 @@ QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
     return bytes + ucEosSection(eos) + ucPhotonSections(config.photon);
 }
 
+// The marker immediately precedes [DLC]. Start the boundary search after
+// the header so the next plugin section never contributes to the checksum.
+bool parseDlcSection(QByteArrayView& tail, bool expected, UcIniConfig& config)
+{
+    if (!expected)
+        return !tail.startsWith("[DLC]");
+    if (tail.startsWith(dlcUnlockAll)) {
+        tail.slice(dlcUnlockAll.size());
+        return true;
+    }
+    if (!tail.startsWith(dlcMarker))
+        return false;
+    const auto lineEnd = tail.indexOf('\n');
+    if (lineEnd != dlcMarker.size() + 64)
+        return false;
+    const auto body = tail.sliced(lineEnd + 1);
+    if (!body.startsWith(dlcUnlockAll))
+        return false;
+    const auto next = body.indexOf("\n[");
+    const auto size = next < 0 ? body.size() : next + 1;
+    if (tail.sliced(dlcMarker.size(), 64) != digest(body.first(size).toByteArray()).toLatin1())
+        return false;
+    config.dlc = tail.first(lineEnd + 1 + size).toByteArray();
+    tail.slice(config.dlc.size());
+    return true;
+}
+
+bool parsePluginSections(QByteArrayView tail, UcIniConfig& config)
+{
+    if (tail.startsWith("[EOS]\n")) {
+        const auto next = tail.indexOf("\n[");
+        const auto size = next < 0 ? tail.size() : next + 1;
+        const auto eos = parseUcEosSection(tail.first(size).toByteArray());
+        if (!eos)
+            return false;
+        config.eos = *eos;
+        tail.slice(size);
+    }
+    const auto photon = parseUcPhotonSections(tail.toByteArray());
+    if (!photon)
+        return false;
+    config.photon = *photon;
+    return true;
+}
+
 std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& gameId)
 {
     // Sprout has generated a few policy variants over time. Accept only exact
-    // known templates (plus the optional overlay, generated DLC list and [EOS]
+    // known templates (plus the optional overlay, generated DLC list and plugin
     // sections); any other settings require review and are left untouched.
     const UcTemplate templates[] = {
         {},                    // ForceOwnership=false, emulated tickets, all DLC answered
@@ -210,50 +221,9 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
                 config.overlay = false;
                 tail.slice(overlayOff.size());
             }
-            if (options.unlockDlc) {
-                if (tail.startsWith(dlcMarker)) {
-                    const auto lineEnd = tail.indexOf('\n');
-                    const auto eosStart = tail.indexOf("\n[EOS]\n");
-                    const auto size = eosStart < 0 ? tail.size() : eosStart + 1;
-                    if (lineEnd != dlcMarker.size() + 64 || size <= lineEnd)
-                        return std::nullopt;
-                    const auto section = tail.first(size).sliced(lineEnd + 1);
-                    if (!section.startsWith(dlcUnlockAll)
-                        || tail.sliced(dlcMarker.size(), 64) != digest(section.toByteArray()).toLatin1())
-                        return std::nullopt;
-                    config.dlc = tail.first(size).toByteArray();
-                    tail.slice(size);
-                } else if (tail.startsWith(dlcUnlockAll)) {
-                    tail.slice(dlcUnlockAll.size());
-                } else {
-                    return std::nullopt;
-                }
-            } else if (tail.startsWith("[DLC]")) {
+            if (!parseDlcSection(tail, options.unlockDlc, config)
+                || !parsePluginSections(tail, config))
                 return std::nullopt;
-            }
-            if (!tail.isEmpty()) {
-                QByteArray rest = tail.toByteArray();
-                if (rest.startsWith("[EOS]\n")) {
-                    qsizetype next = -1;
-                    for (const char* tag : {"\n[Realtime]\n", "\n[Fusion]\n"}) {
-                        const qsizetype pos = rest.indexOf(tag);
-                        if (pos >= 0 && (next < 0 || pos < next))
-                            next = pos;
-                    }
-                    const qsizetype eosSize = next < 0 ? rest.size() : next + 1;
-                    const auto eos = parseUcEosSection(rest.left(eosSize));
-                    if (!eos)
-                        return std::nullopt;
-                    config.eos = *eos;
-                    rest = rest.mid(eosSize);
-                }
-                if (!rest.isEmpty()) {
-                    const auto photon = parseUcPhotonSections(rest);
-                    if (!photon)
-                        return std::nullopt;
-                    config.photon = *photon;
-                }
-            }
             return config;
         }
     }
@@ -649,27 +619,6 @@ QString saveRestorePoint(const QString& backup, const QByteArray& original,
     return {};
 }
 
-QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& appDir,
-                      const QString& executable, QJsonObject& state,
-                      const UcPhotonConfig& photon)
-{
-    if (!isUcMode(state) || peImageBits(executable) != 64)
-        return {};
-    if (!ensureUcEosPlugin(statePath, appDir, state))
-        return message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
-    if (!syncUcUnityAuthPlugin(statePath, appDir, state,
-                               ucNeedsUnityAuthPlugin(root.path(), executable)))
-        return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
-    if (!syncUcPhotonPlugin(statePath, appDir, state,
-                            ucNeedsPhotonPlugin(root.path(), executable, photon)))
-        return message("Could not install photon_universal.dll. Check the plugin folder and game permissions.");
-    if (!syncUcOverlayProxy(statePath, appDir, state,
-                            ucNeedsEarlyOverlayProxy(root.path(), executable,
-                                                     state.value(QStringLiteral("appId")).toString())))
-        return message("Could not install the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
-    return {};
-}
-
 QString enableSteamApiMode(const QDir& root, const QString& statePath, const QString& executable,
                            const QString& appId, const QString& replacement, SteamApiMode mode,
                            const QString& dll, const UcEosConfig& eos,
@@ -708,16 +657,20 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!backupError.isEmpty())
         return backupError;
 
-    const auto effectivePhoton = ucPhotonEffectiveConfig(
-        photon, detectGameComponents(root.path(), executable).photon);
-    QString error = syncUcPlugins(root, statePath, appDir, executable, state, effectivePhoton);
-    const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
+    const bool usePlugins = isUcMode(state) && peImageBits(executable) == 64;
+    QString error;
+    ResolvedPhotonConfig resolved;
+    if (usePlugins) {
+        const auto detected = detectGameComponents(root.path(), executable);
+        resolved = resolveUcPhotonConfig(photon, detected.photon);
+        error = syncUcPlugins(statePath, appDir, state, detected, resolved);
+    }
     if (error.isEmpty()
         && (!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
         && save(dll, incoming)
         && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
-        && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{},
-                                useEos ? effectivePhoton : UcPhotonConfig{}))
+        && writeUcConfigForMode(configPath, mode, appId, usePlugins ? eos : UcEosConfig{},
+                                resolved.config))
         return {};
     const QString restoreError = restore(root, statePath, state);
     if (!restoreError.isEmpty())
@@ -795,16 +748,6 @@ bool setUcSteamOverlay(const QString& installPath, bool enabled)
 {
     return managedUcConfig(installPath, [enabled](UcIniConfig& config) {
         config.overlay = enabled;
-    }).has_value();
-}
-
-bool setUcPhotonConfig(const QString& installPath, const UcPhotonConfig& config)
-{
-    const auto executable = managedSteamExecutable(installPath);
-    const auto components = executable.isEmpty()
-        ? QStringList{} : detectGameComponents(installPath, executable).photon;
-    return managedUcConfig(installPath, [&config, &components](UcIniConfig& ini) {
-        ini.photon = ucPhotonEffectiveConfig(config, components);
     }).has_value();
 }
 
@@ -992,7 +935,7 @@ static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObj
 }
 
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error,
-                          const LibraryGame* game)
+                          const LibraryGame* game, GameDetection* detection)
 {
     const auto canonical = QFileInfo(installPath).canonicalFilePath();
     if (canonical.isEmpty() || gameId.isEmpty())
@@ -1019,38 +962,26 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     const auto dll = state.value(QStringLiteral("dll")).toString();
     const QDir pluginDir = QFileInfo(appFile).dir();
     const auto executable = managedSteamExecutable(installPath);
-    const auto detectedPhoton = detectGameComponents(canonical, executable).photon;
-    const auto sourcePhoton = game && !ucPhotonConfigEmpty(game->ucPhotonConfig)
-        ? game->ucPhotonConfig : parsed->photon;
-    const auto effectivePhoton = ucPhotonEffectiveConfig(sourcePhoton, detectedPhoton);
+    const auto detected = detectGameComponents(canonical, executable);
+    if (detection)
+        *detection = detected;
     if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
-        if (!ensureUcEosPlugin(statePath, pluginDir, state)) {
+        // Empty library overrides mean current defaults. Only standalone repairs
+        // without a library record need to recover settings from the INI.
+        const auto& overrides = game ? game->ucPhotonConfig : parsed->photon;
+        const auto photon = resolveUcPhotonConfig(overrides, detected.photon);
+        const auto failure = syncUcPlugins(statePath, pluginDir, state, detected, photon);
+        if (!failure.isEmpty()) {
             if (error)
-                *error = message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.");
+                *error = failure;
             return false;
         }
-        if (!syncUcUnityAuthPlugin(statePath, pluginDir, state,
-                                   ucNeedsUnityAuthPlugin(canonical, executable))) {
-            if (error)
-                *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
-            return false;
-        }
-        if (!syncUcPhotonPlugin(statePath, pluginDir, state,
-                                ucNeedsPhotonPlugin(canonical, executable, effectivePhoton))) {
-            if (error)
-                *error = message("Could not repair photon_universal.dll. Check the plugin folder and game permissions.");
-            return false;
-        }
-        if (!syncUcOverlayProxy(statePath, pluginDir, state,
-                                ucNeedsEarlyOverlayProxy(canonical, executable, gameId))) {
-            if (error)
-                *error = message("Could not repair the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
-            return false;
-        }
+        parsed->photon = photon.config;
+    } else {
+        parsed->photon = {};
     }
 
     // Each atomic write is safe to retry. Leave the original restore records untouched.
-    parsed->photon = effectivePhoton;
     if (game && !parsed->dlc.isEmpty())
         parsed->dlc = installedDlcSection(*game);
     const auto desired = ucConfig(gameId, *parsed);

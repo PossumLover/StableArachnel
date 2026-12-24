@@ -8,13 +8,14 @@
 
 namespace arachnel::core {
 
+struct GameDetection;
 struct LibraryGame;
 
 inline constexpr auto kSteamApiModeState = ".sprout-offline.json";
 
 inline constexpr char kUcMultiplayerId[] = "480"; // Spacewar
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error = nullptr,
-                          const LibraryGame* game = nullptr);
+                          const LibraryGame* game = nullptr, GameDetection* detection = nullptr);
 
 enum class SteamApiMode { Original, Offline, UcOnline2 };
 
@@ -28,7 +29,6 @@ std::optional<bool> ucSteamOverlay(const QString& installPath);
 bool setUcInstalledDlc(const LibraryGame& game, bool enabled);
 bool setUcSteamOverlay(const QString& installPath, bool enabled);
 bool setUcEosConfig(const QString& installPath, const UcEosConfig& config);
-bool setUcPhotonConfig(const QString& installPath, const UcPhotonConfig& config);
 QString managedSteamAppIdFile(const QString& installPath);
 QString managedSteamExecutable(const QString& installPath);
 QString bundledSteamApiDll(SteamApiMode mode, const QString& executable);

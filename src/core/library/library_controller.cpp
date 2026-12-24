@@ -1,7 +1,7 @@
 #include "refix_install.h"
 #include "library_controller.h"
 #include "steam_api_mode.h"
-#include "uc_eos_plugin.h"
+#include "uc_plugins.h"
 #include "game_detection.h"
 #include "compatibility_plan.h"
 
@@ -285,7 +285,7 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             info.insert(QStringLiteral("ucPhotonPluginPresent"),
                         ucPhotonPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucPhotonConfigComplete"),
-                        photonAvailable && ucPhotonConfigReadyForComponents(photon, detected.photon));
+                        photonAvailable && resolveUcPhotonConfig(photon, detected.photon).ready);
             info.insert(QStringLiteral("ucPhotonConfig"), ucPhotonConfigMap(photon));
             info.insert(QStringLiteral("ucPhotonAuthUrl"), QString::fromLatin1(kUcPhotonAuthUrl));
         }
@@ -683,17 +683,15 @@ bool LibraryController::setGameUcPhotonConfig(const QString& entryId, const UcPh
     LibraryGame updated = current;
     updated.ucPhotonConfig = normalized;
     if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2) {
-        if (!setUcPhotonConfig(current.installPath, normalized)) {
+        QString error;
+        if (!prepareUcMultiplayer(current.installPath, realSteamAppId(current), &error, &updated)) {
+            invalidateInstallProbe(entryId);
             if (m_hooks.notice)
-                m_hooks.notice(QCoreApplication::translate(
-                    "Core", "Could not update the Photon plugin settings in union-crax.ini."));
+                m_hooks.notice(error.isEmpty() ? QCoreApplication::translate(
+                    "Core", "Could not apply Photon settings. Check the game ID and compatibility files.")
+                    : error);
             return false;
         }
-        QString appId = current.steamAppId;
-        if (appId.isEmpty() && current.id.startsWith(QStringLiteral("steam-")))
-            appId = current.id.mid(6);
-        if (!appId.isEmpty())
-            prepareUcMultiplayer(current.installPath, appId, nullptr, &updated);
     }
     invalidateInstallProbe(entryId);
     if (m_store->photonConfig(current) != normalized) {

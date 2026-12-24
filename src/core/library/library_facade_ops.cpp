@@ -692,7 +692,7 @@ bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap&
         || config.contains(QStringLiteral("fusionAppId"))
         || config.contains(QStringLiteral("nickname"))) {
         const auto photon = ucPhotonConfigFromMap(config);
-        const auto error = ucPhotonLengthError(photon);
+        const auto error = ucPhotonValidationError(photon);
         if (!error.isEmpty()) {
             emit noticeRequested(error);
             return false;
