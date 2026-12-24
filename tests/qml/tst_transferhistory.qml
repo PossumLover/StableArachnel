@@ -31,10 +31,33 @@ MD.Pane {
         }
 
         function init() {
+            host.width = 640
             page.visible = true
             page.enabled = true
             history.active = true
             history.updateGroups([])
+        }
+
+        function test_plotLayout_data() {
+            return [{ tag: "wide", width: 900 }, { tag: "compact", width: 360 }]
+        }
+
+        function test_plotLayout(data) {
+            host.width = data.width
+            history.updateGroups([job("game", 100)])
+            history.updateGroups([job("game", 300)])
+            tick()
+            history.updateGroups([job("game", 400)])
+            tick()
+
+            const bars = findChild(history, "speedBars")
+            const plot = bars.parent
+            tryVerify(() => history.width === data.width && plot.width >= data.width * 0.4)
+            const peak = bars.itemAt(history.capacity - 2)
+            const latest = bars.itemAt(history.capacity - 1)
+            verify(peak.x + peak.width <= latest.x)
+            compare(peak.height, plot.height)
+            compare(latest.height, plot.height / 2)
         }
 
         function test_ratesAndBound() {

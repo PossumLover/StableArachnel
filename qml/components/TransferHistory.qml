@@ -138,6 +138,7 @@ Rectangle {
         spacing: MD.Token.spacing.medium
 
         ColumnLayout {
+            Layout.fillWidth: false
             Layout.preferredWidth: 132
             Layout.minimumWidth: 0
             spacing: 0
@@ -162,10 +163,12 @@ Rectangle {
         Item {
             id: plot
             Layout.fillWidth: true
+            Layout.minimumWidth: 2 * root.capacity
             Layout.preferredHeight: 36
             clip: true
 
             Repeater {
+                objectName: "speedBars"
                 model: root.capacity
                 Rectangle {
                     required property int index
@@ -185,6 +188,7 @@ Rectangle {
 
         ColumnLayout {
             visible: root.width >= 480
+            Layout.fillWidth: false
             Layout.preferredWidth: 128
             spacing: 0
             MD.Label {
