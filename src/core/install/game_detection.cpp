@@ -59,29 +59,6 @@ QSet<QString> unityAssemblies(const QDir& data)
     return names;
 }
 
-bool containsText(const QString& path, const QByteArray& needle)
-{
-    const QFileInfo file(path);
-    if (!file.isFile() || file.isSymLink() || file.size() <= 0
-        || file.size() > 1024LL * 1024 * 1024)
-        return false;
-    QFile input(path);
-    if (!input.open(QIODevice::ReadOnly))
-        return false;
-    QByteArray carry;
-    while (!input.atEnd()) {
-        const QByteArray chunk = input.read(1024 * 1024);
-        if (chunk.isEmpty())
-            break;
-        QByteArray data = carry;
-        data += chunk;
-        if (data.contains(needle))
-            return true;
-        carry = data.right(needle.size() - 1);
-    }
-    return false;
-}
-
 QSet<QByteArray> findTexts(const QString& path, const QList<QByteArray>& needles)
 {
     QSet<QByteArray> found;
@@ -111,21 +88,6 @@ QSet<QByteArray> findTexts(const QString& path, const QList<QByteArray>& needles
     return found;
 }
 
-bool hasUnityGamingServices(const QDir& root, const QDir& folder, const QDir& data,
-                            const QSet<QString>& names)
-{
-    for (const auto& name : names) {
-        if (name.startsWith(QStringLiteral("unity.services.authentication")))
-            return true;
-    }
-    const QByteArray needle("Unity.Services.Authentication");
-    const QFileInfo metadata(data.filePath(QStringLiteral("il2cpp_data/Metadata/global-metadata.dat")));
-    if (inside(root, metadata) && containsText(metadata.filePath(), needle))
-        return true;
-    const QFileInfo assembly(folder.filePath(QStringLiteral("GameAssembly.dll")));
-    return inside(root, assembly) && containsText(assembly.filePath(), needle);
-}
-
 void appendPhoton(GameDetection& result, const QString& label)
 {
     if (!result.photon.contains(label))
@@ -146,19 +108,32 @@ void identifyPhoton(GameDetection& result, const QSet<QString>& names)
         appendPhoton(result, QStringLiteral("Voice"));
 }
 
-void identifyPhotonMetadata(GameDetection& result, const QDir& root, const QDir& data)
+void inspectUnityServices(GameDetection& result, const QDir& root, const QDir& folder,
+                          const QDir& data, const QSet<QString>& names)
 {
+    const QByteArray auth("Unity.Services.Authentication");
     const QFileInfo metadata(data.filePath(QStringLiteral("il2cpp_data/Metadata/global-metadata.dat")));
-    if (!inside(root, metadata) || !metadata.isFile() || metadata.isSymLink())
-        return;
-    const QList<QByteArray> needles{"PhotonNetwork", "LoadBalancingClient", "NetworkRunner",
-                                    "PhotonVoice"};
-    const auto found = findTexts(metadata.filePath(), needles);
+    QSet<QByteArray> found;
+    if (inside(root, metadata)) {
+        found = findTexts(metadata.filePath(), {auth, "PhotonNetwork", "LoadBalancingClient",
+                                               "NetworkRunner", "Fusion.Runtime", "PhotonVoice"});
+    }
+    result.unityGamingServices = found.contains(auth);
+    for (const auto& name : names) {
+        if (name.startsWith(QStringLiteral("unity.services.authentication")))
+            result.unityGamingServices = true;
+    }
+    if (!result.unityGamingServices) {
+        const QFileInfo assembly(folder.filePath(QStringLiteral("GameAssembly.dll")));
+        result.unityGamingServices = inside(root, assembly)
+            && findTexts(assembly.filePath(), {auth}).contains(auth);
+    }
+
     if (found.contains("PhotonNetwork"))
         appendPhoton(result, QStringLiteral("PUN"));
     else if (found.contains("LoadBalancingClient"))
         appendPhoton(result, QStringLiteral("Realtime"));
-    if (found.contains("NetworkRunner"))
+    if (found.contains("NetworkRunner") && found.contains("Fusion.Runtime"))
         appendPhoton(result, QStringLiteral("Fusion"));
     if (found.contains("PhotonVoice"))
         appendPhoton(result, QStringLiteral("Voice"));
@@ -215,7 +190,7 @@ QSet<QString> inspectUnity(GameDetection& result, const QDir& root, const QDir& 
     else if (data.exists(QStringLiteral("Managed/Assembly-CSharp.dll"))
              || folder.exists(QStringLiteral("MonoBleedingEdge")))
         result.runtime = QStringLiteral("Mono");
-    result.unityGamingServices = hasUnityGamingServices(root, folder, data, names);
+    inspectUnityServices(result, root, folder, data, names);
     collectSteam(result, root, QDir(data.filePath(QStringLiteral("Plugins"))));
     const auto bits = result.windowsBits ? result.windowsBits : result.elfBits;
     collectSteam(result, root, QDir(data.filePath(bits == 64 ? QStringLiteral("Plugins/x86_64")
@@ -282,7 +257,6 @@ GameDetection detectGameComponents(const QString& installPath, const QString& ex
     const QDir data(folder.filePath(exe.completeBaseName() + QStringLiteral("_Data")));
     if (data.exists() && inside(root, QFileInfo(data.path()))) {
         names = inspectUnity(result, root, folder, data);
-        identifyPhotonMetadata(result, root, data);
     } else if (root.exists(QStringLiteral("Engine/Binaries"))
                || (exe.completeBaseName().endsWith(QStringLiteral("-Shipping"), Qt::CaseInsensitive)
                    && folder.dirName().startsWith(QStringLiteral("Win"))

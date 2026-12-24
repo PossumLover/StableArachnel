@@ -1031,11 +1031,17 @@ private slots:
         QVERIFY(writeFile(exe, peHeader()));
         QVERIFY(dir.mkpath("Game_Data/il2cpp_data/Metadata"));
         QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "il2cpp"));
-        QVERIFY(writeFile(dir.filePath("Game_Data/il2cpp_data/Metadata/global-metadata.dat"),
-                          "LoadBalancingClient PhotonVoice NetworkRunner"));
+        const auto metadata = dir.filePath("Game_Data/il2cpp_data/Metadata/global-metadata.dat");
+        QVERIFY(writeFile(metadata, "UnrelatedNetworkRunner NetworkRunner"));
+        QVERIFY(detectGameComponents(root.path(), exe).photon.isEmpty());
+
+        // Force a match across the scanner's 1 MiB chunk boundary.
+        QVERIFY(writeFile(metadata, QByteArray(1024 * 1024 - 3, 'x')
+            + "Fusion.Runtime LoadBalancingClient PhotonVoice NetworkRunner Unity.Services.Authentication"));
         const auto detected = detectGameComponents(root.path(), "Game.exe");
         QCOMPARE(detected.engine, QStringLiteral("Unity"));
         QCOMPARE(detected.runtime, QStringLiteral("IL2CPP"));
+        QVERIFY(detected.unityGamingServices);
         QCOMPARE(detected.photon, QStringList({"Realtime", "Fusion", "Voice"}));
     }
 
@@ -1058,8 +1064,8 @@ private slots:
 
         UcPhotonConfig longId;
         longId.realtimeAppId = QString(80, QLatin1Char('a'));
-        QVERIFY(ucPhotonLengthError(longId).contains("63"));
-        QVERIFY(ucPhotonLengthError(normalized).isEmpty());
+        QVERIFY(ucPhotonValidationError(longId).contains("63"));
+        QVERIFY(!ucPhotonValidationError(normalized).isEmpty());
         QCOMPARE(normalizeUcPhotonConfig(longId).realtimeAppId, QString(63, QLatin1Char('a')));
 
         const auto map = ucPhotonConfigMap(normalized);
@@ -1067,32 +1073,100 @@ private slots:
         QVERIFY(map.value("keepGameApp").toBool());
         QCOMPARE(ucPhotonConfigFromMap(map), normalized);
 
-        const auto defaults = ucPhotonEffectiveConfig(
-            UcPhotonConfig{}, {"PUN", "Voice", "Fusion"});
+        const auto resolved = resolveUcPhotonConfig({}, {"PUN", "Voice", "Fusion"});
+        QVERIFY(resolved.ready);
+        const auto& defaults = resolved.config;
         QCOMPARE(defaults.realtimeAppId, QStringLiteral("03ae6fff-fa46-48b6-a556-c09b6c77b740"));
         QCOMPARE(defaults.voiceAppId, QStringLiteral("25fb1a8d-52ba-4fc8-997f-db6efdebff14"));
         QCOMPARE(defaults.fusionAppId, QStringLiteral("fbca4ad1-a117-4aad-ad61-b6a31969f9c4"));
-        QVERIFY(ucPhotonConfigReady(UcPhotonConfig{}, true, true, true));
+        QVERIFY(ucPhotonValidationError(defaults).isEmpty());
+        QVERIFY(!resolveUcPhotonConfig({}, {"Voice"}).ready);
+        QVERIFY(!resolveUcPhotonConfig(defaults, {}).ready);
         UcPhotonConfig partial;
-        partial.realtimeAppId = "rt";
-        QVERIFY(ucPhotonConfigReady(partial, true, false, true));
+        partial.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+        const auto mixed = resolveUcPhotonConfig(partial, {"PUN", "Voice"});
+        QVERIFY(mixed.ready);
+        QCOMPARE(mixed.config.realtimeAppId, partial.realtimeAppId);
+        QCOMPARE(mixed.config.voiceAppId, defaults.voiceAppId);
         partial.keepGameApp = true;
-        QVERIFY(ucPhotonConfigReady(partial, true, true, true));
+        QVERIFY(resolveUcPhotonConfig(partial, {"Realtime", "Fusion", "Voice"}).ready);
+    }
+
+    void ucPhotonGuidValidation()
+    {
+        UcPhotonConfig config;
+        config.nickname = "Nick";
+        QVERIFY(ucPhotonValidationError(config).isEmpty());
+        for (auto field : {&UcPhotonConfig::realtimeAppId, &UcPhotonConfig::voiceAppId,
+                           &UcPhotonConfig::fusionAppId}) {
+            for (const auto invalid : {"hello", "00000000-0000-0000-0000-000000000000",
+                                       "12345678-1234-1234-1234-123456789abz"}) {
+                config.*field = invalid;
+                QVERIFY(!ucPhotonValidationError(config).isEmpty());
+                QVERIFY(!resolveUcPhotonConfig(config, {"PUN", "Voice", "Fusion"}).ready);
+            }
+            config.*field = "  ABCDEF12-1234-4234-8234-123456789abc  ";
+            QVERIFY(ucPhotonValidationError(config).isEmpty());
+        }
+    }
+
+    void ucPhotonDefaultsAndDlc()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        QVERIFY(dir.mkpath("Game_Data/Managed"));
+        const auto exe = dir.filePath("Game.exe");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+        const auto assembly = dir.filePath("Game_Data/Managed/PhotonRealtime.dll");
+        QVERIFY(writeFile(assembly, "rt"));
+        UcPhotonConfig previous;
+        previous.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, {}, previous),
+                 QString());
+        LibraryGame game;
+        game.installPath = root.path();
+        game.steamAppId = "123";
+        game.components = {{"steam-202", "Maps", {}, true, true}};
+        QVERIFY(setUcInstalledDlc(game, true));
+        const auto ini = [&] {
+            QFile file(dir.filePath("union-crax.ini"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(ini().contains("202=Maps\n[Realtime]"));
+        GameDetection detected;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, &detected));
+        QCOMPARE(detected.photon, QStringList({"Realtime"}));
+        QVERIFY(ini().endsWith(ucPhotonSections(resolveUcPhotonConfig({}, detected.photon).config)));
+        QVERIFY(!ini().contains(previous.realtimeAppId.toUtf8()));
+        UcEosConfig eos;
+        eos.noPresence = true;
+        QVERIFY(setUcEosConfig(root.path(), eos));
+        game.ucPhotonConfig = previous;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game));
+        QVERIFY(ini().contains("202=Maps\n[EOS]\nNoPresence=1\n[Realtime]"));
+        QVERIFY(ini().endsWith(ucPhotonSections(previous)));
+        QVERIFY(QFile::remove(assembly));
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game));
+        QVERIFY(!ini().contains("[Realtime]"));
+        QVERIFY(!QFileInfo::exists(dir.filePath(".sprout-uc-online2-plugins/photon_universal.dll")));
     }
 
     void ucPhotonSectionRoundTrip()
     {
         UcPhotonConfig config;
-        config.realtimeAppId = "rt-guid";
-        config.voiceAppId = "voice-guid";
-        config.fusionAppId = "fusion-guid";
+        config.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+        config.voiceAppId = "22222222-1111-4111-8111-222222222222";
+        config.fusionAppId = "33333333-1111-4111-8111-333333333333";
         config.nickname = "Nick";
         config.verboseLog = true;
         const auto sections = ucPhotonSections(config);
-        QCOMPARE(sections, QByteArray("[Realtime]\nPhotonAppIdRealtime=rt-guid\n"
-                                      "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
+        QCOMPARE(sections, QByteArray("[Realtime]\nPhotonAppIdRealtime=11111111-1111-4111-8111-111111111111\n"
+                                      "PhotonAppIdVoice=22222222-1111-4111-8111-222222222222\nNickname=Nick\n"
                                       "ForcedAuthType=0\nVerboseLog=1\n[Fusion]\n"
-                                      "PhotonAppIdFusion=fusion-guid\nForcedAuthType=0\n"
+                                      "PhotonAppIdFusion=33333333-1111-4111-8111-333333333333\nForcedAuthType=0\n"
                                       "VerboseLog=1\n"));
         QCOMPARE(parseUcPhotonSections(sections).value_or(UcPhotonConfig{}), config);
 
@@ -1104,9 +1178,9 @@ private slots:
         QCOMPARE(parseUcPhotonSections(ucPhotonSections(keep)).value_or(UcPhotonConfig{}), keep);
 
         UcPhotonConfig fusionOnly;
-        fusionOnly.fusionAppId = "fusion-guid";
+        fusionOnly.fusionAppId = "33333333-1111-4111-8111-333333333333";
         QCOMPARE(ucPhotonSections(fusionOnly),
-                 QByteArray("[Fusion]\nPhotonAppIdFusion=fusion-guid\nForcedAuthType=0\n"));
+                 QByteArray("[Fusion]\nPhotonAppIdFusion=33333333-1111-4111-8111-333333333333\nForcedAuthType=0\n"));
         QCOMPARE(parseUcPhotonSections(ucPhotonSections(fusionOnly)).value_or(UcPhotonConfig{}),
                  fusionOnly);
 
@@ -1114,6 +1188,9 @@ private slots:
         for (const auto& section : {QByteArray("[Realtime]\nForcedAuthType=1\n"),
                                     QByteArray("[Fusion]\nKeepGameApp=1\n"),
                                     QByteArray("[Realtime]\nUnknown=1\n"),
+                                    QByteArray("[Fusion]\nPhotonAppIdRealtime=rt\nForcedAuthType=0\n"),
+                                    QByteArray("[Realtime]\nNickname=A\nNickname=A\nForcedAuthType=0\n"),
+                                    QByteArray("[Realtime]\n\nKeepGameApp=1\n"),
                                     QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\n"),
                                     QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\nForcedAuthType=0")})
             QVERIFY(!parseUcPhotonSections(section).has_value());
@@ -1145,8 +1222,8 @@ private slots:
             QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonRealtime.dll"), "realtime"));
             QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonVoice.PUN.dll"), "voice"));
             UcPhotonConfig photon;
-            photon.realtimeAppId = "rt-guid";
-            photon.voiceAppId = "voice-guid";
+            photon.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+            photon.voiceAppId = "22222222-1111-4111-8111-222222222222";
             photon.nickname = "Nick";
             photon.verboseLog = true;
             const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
@@ -1154,13 +1231,14 @@ private slots:
                                         photon),
                      QString());
             QCOMPARE(read(plugin), expectedPlugin);
-            QVERIFY(read(ini).endsWith("[Realtime]\nPhotonAppIdRealtime=rt-guid\n"
-                                       "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
+            QVERIFY(read(ini).endsWith("[Realtime]\nPhotonAppIdRealtime=11111111-1111-4111-8111-111111111111\n"
+                                       "PhotonAppIdVoice=22222222-1111-4111-8111-222222222222\nNickname=Nick\n"
                                        "ForcedAuthType=0\nVerboseLog=1\n"));
             const QByteArray configured = read(ini);
             LibraryGame game;
             game.installPath = root.path();
             game.steamAppId = "123";
+            game.ucPhotonConfig = photon;
             QVERIFY(setUcInstalledDlc(game, true));
             const auto options = ucOptions(root.path());
             QVERIFY(options && options->listInstalledDlc);
@@ -1192,12 +1270,12 @@ private slots:
             QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Assembly-CSharp.dll"), "mono"));
             QVERIFY(writeFile(dir.filePath("Game_Data/Managed/Fusion.Realtime.dll"), "fusion"));
             UcPhotonConfig photon;
-            photon.fusionAppId = "fusion-guid";
+            photon.fusionAppId = "33333333-1111-4111-8111-333333333333";
             const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
             QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2, {},
                                         photon),
                      QString());
-            QVERIFY(read(ini).endsWith("[Fusion]\nPhotonAppIdFusion=fusion-guid\n"
+            QVERIFY(read(ini).endsWith("[Fusion]\nPhotonAppIdFusion=33333333-1111-4111-8111-333333333333\n"
                                        "ForcedAuthType=0\n"));
             QCOMPARE(read(plugin), expectedPlugin);
             QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());

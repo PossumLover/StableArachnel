@@ -126,7 +126,7 @@ add_executable(library_health_tests library_health_tests.cpp
     ${core}/install/game_detection.cpp
     ${core}/install/refix_install.cpp
     ${core}/install/steam_api_mode.cpp
-    ${core}/install/uc_eos_plugin.cpp
+    ${core}/install/uc_plugins.cpp
     ${core}/install/uc_overlay_proxy.cpp
     ${core}/install/uc_eos_config.cpp
     ${core}/install/uc_photon_config.cpp
@@ -162,7 +162,7 @@ add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
 add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
     ${core}/install/online_fix_overlay.cpp ${core}/install/unsteam_overlay.cpp
     ${core}/install/steam_api_mode.cpp ${core}/install/game_detection.cpp
-    ${core}/install/uc_eos_plugin.cpp ${core}/install/uc_eos_config.cpp
+    ${core}/install/uc_plugins.cpp ${core}/install/uc_eos_config.cpp
     ${core}/install/uc_photon_config.cpp
     ${core}/install/uc_overlay_proxy.cpp
     ${core}/util/file_utils.cpp)

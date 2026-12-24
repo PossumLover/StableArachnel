@@ -351,7 +351,7 @@ if(TARGET Qt6::Test)
     add_executable(online_fix_overlay_tests tests/online_fix_overlay_tests.cpp
         src/core/install/online_fix_overlay.cpp src/core/install/unsteam_overlay.cpp
         src/core/install/steam_api_mode.cpp src/core/install/game_detection.cpp
-        src/core/install/uc_eos_plugin.cpp src/core/install/uc_eos_config.cpp
+        src/core/install/uc_plugins.cpp src/core/install/uc_eos_config.cpp
         src/core/install/uc_photon_config.cpp
         src/core/install/uc_overlay_proxy.cpp src/core/util/file_utils.cpp)
     sprout_add_uc_online2(online_fix_overlay_tests)

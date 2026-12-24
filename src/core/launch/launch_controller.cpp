@@ -5,7 +5,7 @@
 #include "mods/mod_manager.h"
 #include "steam_api_mode.h"
 #include "game_detection.h"
-#include "uc_eos_plugin.h"
+#include "uc_plugins.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -1389,7 +1389,8 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
             return reject(QStringLiteral("[Steam client] "), error);
     }
     const QString appId = realSteamAppId(game);
-    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game)) {
+    GameDetection detected;
+    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game, &detected)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
         return reject(QStringLiteral("[Compatibility files] "), error);
@@ -1407,7 +1408,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                     .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
-        logUcComponents(game.installPath, executable);
+        logUcComponents(game.installPath, detected);
     } else {
         info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
         info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
@@ -1418,9 +1419,8 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     return true;
 }
 
-void LaunchController::logUcComponents(const QString& installPath, const QString& executable)
+void LaunchController::logUcComponents(const QString& installPath, const GameDetection& detected)
 {
-    const auto detected = detectGameComponents(installPath, executable);
     const auto managedExe = managedSteamExecutable(installPath);
     if (detected.eosSdk) {
         logLine(QStringLiteral("Epic Online Services SDK detected."));

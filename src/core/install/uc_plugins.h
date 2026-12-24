@@ -6,12 +6,14 @@ class QString;
 
 namespace arachnel::core {
 
+struct GameDetection;
+struct ResolvedPhotonConfig;
+
 bool ucEosPluginPresent(const QString& executable);
 bool ucUnityAuthPluginPresent(const QString& executable);
 bool ucPhotonPluginPresent(const QString& executable);
-bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& state);
-bool syncUcUnityAuthPlugin(const QString& statePath, const QDir& dir, QJsonObject& state, bool needed);
-bool syncUcPhotonPlugin(const QString& statePath, const QDir& dir, QJsonObject& state, bool needed);
+QString syncUcPlugins(const QString& statePath, const QDir& appDir, QJsonObject& state,
+                      const GameDetection& detected, const ResolvedPhotonConfig& photon);
 bool removeRecordedUcPlugin(const QDir& dir, const QJsonObject& state);
 
 } // namespace arachnel::core

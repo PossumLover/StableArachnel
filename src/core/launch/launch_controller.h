@@ -19,6 +19,7 @@ class CoreFlowTests;
 
 namespace arachnel::core {
 
+struct GameDetection;
 struct ResolvedLaunch;
 struct LaunchInfo;
 struct ReFixInstall;
@@ -85,7 +86,7 @@ private:
     void launchWithRuntime(const LibraryGame& gameCopy);
     bool prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,
                               const OnlineFixOverlayState& overlay, SteamApiMode mode);
-    void logUcComponents(const QString& installPath, const QString& executable);
+    void logUcComponents(const QString& installPath, const GameDetection& detected);
     void runSteamless(const LibraryGame& game);
     /** The plugin's launch with the user's option and installscript applied; nothing for a Steam Store launch. */
     std::optional<LaunchInfo> buildLaunchInfo(const LibraryGame& game);
