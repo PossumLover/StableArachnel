@@ -683,17 +683,17 @@ bool LibraryController::setGameUcPhotonConfig(const QString& entryId, const UcPh
     LibraryGame updated = current;
     updated.ucPhotonConfig = normalized;
     if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2) {
-        if (!setUcPhotonConfig(current.installPath, normalized)) {
-            if (m_hooks.notice)
-                m_hooks.notice(QCoreApplication::translate(
-                    "Core", "Could not update the Photon plugin settings in union-crax.ini."));
-            return false;
-        }
         QString appId = current.steamAppId;
         if (appId.isEmpty() && current.id.startsWith(QStringLiteral("steam-")))
             appId = current.id.mid(6);
-        if (!appId.isEmpty())
-            prepareUcMultiplayer(current.installPath, appId, nullptr, &updated);
+        QString error;
+        if (!prepareUcMultiplayer(current.installPath, appId, &error, &updated, true)) {
+            invalidateInstallProbe(entryId);
+            if (m_hooks.notice)
+                m_hooks.notice(error.isEmpty() ? QCoreApplication::translate(
+                    "Core", "Could not update the Photon plugin settings in union-crax.ini.") : error);
+            return false;
+        }
     }
     invalidateInstallProbe(entryId);
     if (m_store->photonConfig(current) != normalized) {

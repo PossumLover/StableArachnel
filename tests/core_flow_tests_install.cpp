@@ -1,6 +1,41 @@
 // Installed games: removal, rescans, install commits and executable choice.
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
+#include "steamless_service.h"
+
+#ifdef Q_OS_WIN
+void CoreFlowTests::bundledToolCopyFailure()
+{
+    if (!qEnvironmentVariableIsEmpty("ARACHNEL_STEAMLESS_PATH"))
+        QSKIP("An external CLI overrides the bundled tool.");
+    const QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const QDir kit(data.filePath("kits/steamfix/steamless"));
+    QVERIFY(kit.mkpath("Plugins"));
+    for (const auto name : {"Steamless.CLI.exe", "Plugins/dependency.dll"}) {
+        QFile file(kit.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("fixture"), 7);
+    }
+    SteamlessService service({});
+    QSignalSpy available(&service, &SteamlessService::toolAvailableChanged);
+    const auto dependency = QDir::toNativeSeparators(kit.filePath("Plugins/dependency.dll"));
+    HANDLE lock = CreateFileW(dependency.toStdWString().c_str(), GENERIC_READ, 0, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    QVERIFY(lock != INVALID_HANDLE_VALUE);
+    QString error;
+    const bool installed = service.ensureTool(&error);
+    CloseHandle(lock);
+    QVERIFY(!installed);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!service.isAvailable());
+    QCOMPARE(available.size(), 0);
+    QVERIFY(service.ensureTool());
+    QCOMPARE(available.size(), 1);
+    QVERIFY(QFileInfo(service.cliPath()).dir().exists("Plugins/dependency.dll"));
+    QVERIFY(QFile::remove(service.cliPath()));
+    QVERIFY(QFile::remove(kit.filePath("Steamless.CLI.exe")));
+}
+#endif
 
 void CoreFlowTests::removeGameProtectsSharedPaths_data()
 {

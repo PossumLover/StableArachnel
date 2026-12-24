@@ -17,6 +17,7 @@
 #include <QProcessEnvironment>
 #include <QSet>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QtConcurrent>
 
@@ -273,6 +274,8 @@ bool usesProtonWine(const QString& winePath)
         || winePath.contains(QStringLiteral("/dist/bin/"));
 }
 
+#endif
+
 QString kitSteamlessCli()
 {
     QSet<QString> seen;
@@ -301,21 +304,19 @@ bool copyDirectoryFiles(const QString& sourceDir, const QString& destDir)
     const QDir source(sourceDir);
     if (!source.exists())
         return false;
-    bool ok = true;
-    QDirIterator it(sourceDir, QDir::Files | QDir::NoDotAndDotDot,
+    QDirIterator it(sourceDir, QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const QString sourcePath = it.next();
         const QString fullDest = QDir(destDir).filePath(source.relativeFilePath(sourcePath));
-        if (QFileInfo::exists(fullDest))
-            continue;
-        QDir().mkpath(QFileInfo(fullDest).absolutePath());
-        if (!QFile::copy(sourcePath, fullDest))
-            ok = false;
+        if (!QDir().mkpath(QFileInfo(fullDest).absolutePath())
+            || !QFile::copy(sourcePath, fullDest))
+            return false;
     }
-    return ok;
+    return true;
 }
 
+#if !defined(Q_OS_WIN)
 QString toWinePath(const QString& path)
 {
     QString win = QFileInfo(path).absoluteFilePath();
@@ -405,10 +406,20 @@ bool SteamlessService::ensureTool(QString* errorOut)
         const QString kitCli = kitSteamlessCli();
         if (!kitCli.isEmpty()) {
             const QString root = toolRoot();
-            copyDirectoryFiles(QFileInfo(kitCli).absolutePath(), root);
-            m_cachedCliPath = findFileInTree(root, QStringLiteral("Steamless.CLI.exe"));
-            if (!m_cachedCliPath.isEmpty())
-                emit toolAvailableChanged();
+            // Keep incomplete copies outside the directory scanned by cliPath().
+            QTemporaryDir staging(root + QStringLiteral("-kit-XXXXXX"));
+            const QString destination = QDir(root).filePath(QStringLiteral("kit"));
+            const QFileInfo cli(kitCli);
+            if (!staging.isValid() || !copyDirectoryFiles(cli.absolutePath(), staging.path())
+                || !QFileInfo(staging.filePath(cli.fileName())).isFile()
+                || !QDir().rename(staging.path(), destination)) {
+                if (errorOut)
+                    *errorOut = QCoreApplication::translate("Core", "Could not install the bundled Steamless files.");
+                return false;
+            }
+            staging.setAutoRemove(false);
+            m_cachedCliPath = QDir(destination).filePath(cli.fileName());
+            emit toolAvailableChanged();
         }
     }
 

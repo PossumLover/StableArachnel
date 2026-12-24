@@ -1076,6 +1076,16 @@ void CoreFlowTests::ucPhotonSettings()
     }));
     QCOMPARE(readIni(), before);
 
+    QVERIFY(QFile::remove(plugin));
+    QVERIFY(dir.mkdir(plugin));
+    QVERIFY(!library->setGameUcSettings(game.id, {
+        {"photon", true}, {"realtimeAppId", "unsaved"},
+    }));
+    QCOMPARE(readIni(), before);
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->ucPhotonConfig.realtimeAppId,
+             QStringLiteral("rt-guid"));
+    QVERIFY(dir.rmdir(plugin));
+
     QVERIFY(library->setGameUcSettings(game.id, {
         {"photon", true}, {"keepGameApp", true}, {"verboseLog", false},
     }));

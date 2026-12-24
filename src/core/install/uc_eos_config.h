@@ -17,6 +17,8 @@ struct UcEosConfig {
     bool keepGameApp = false;
     bool noPresence = false;
     bool verboseLog = false;
+    // Library-only preference for games where NoPresence defaults to true.
+    bool allowPresence = false;
 
     bool operator==(const UcEosConfig&) const = default;
 };

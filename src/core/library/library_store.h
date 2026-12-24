@@ -49,9 +49,10 @@ private:
     void applyLibrary(const QJsonArray& array);
     bool writeLibrary(const QJsonArray& array, QString& error);
     void storeEosSecret(LibraryGame& game);
-    bool saveEosSecrets(QString& error);
+    bool saveEosSecrets(const QJsonObject& secrets, QString& error);
     // Keep credentials out of game records shared with models and source plugins.
     QHash<QString, QString> m_eosSecrets;
+    QHash<QString, QString> m_eosVersions;
     bool m_secretsReadable = true;
     bool m_secretsDirty = false;
     bool m_blocked = false;

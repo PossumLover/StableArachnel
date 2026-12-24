@@ -8,6 +8,9 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 using namespace arachnel::core;
 
@@ -112,6 +115,100 @@ private slots:
         reopened.flush();
         const auto empty = QJsonDocument::fromJson(readBytes(files.backup));
         QVERIFY(empty.isArray() && empty.array().isEmpty());
+    }
+
+    void failedRotationKeepsPreviousSecret()
+    {
+        Files files;
+        LibraryStore store(files.path);
+        auto entry = game("one");
+        entry.ucEosConfig.clientSecret = "first-secret";
+        store.upsertGame(entry);
+        store.flush();
+        QVERIFY(QDir().mkdir(files.backup));
+        QSignalSpy errors(&store, &LibraryStore::saveFailed);
+        entry.ucEosConfig.clientSecret = "second-secret";
+        store.upsertGame(entry);
+        store.flush();
+        QCOMPARE(errors.size(), 1);
+        LibraryStore old(files.path);
+        old.load();
+        QVERIFY(old.gameById("one"));
+        QCOMPARE(old.eosConfig(*old.gameById("one")).clientSecret, QStringLiteral("first-secret"));
+        QVERIFY(QDir().rmdir(files.backup));
+#ifdef Q_OS_WIN
+        // Allow backup rotation but deny replacement of the primary file.
+        const auto path = QDir::toNativeSeparators(files.path);
+        HANDLE lock = CreateFileW(path.toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        store.flush();
+        CloseHandle(lock);
+        QVERIFY(QFile::exists(files.backup));
+        old.load();
+        QVERIFY(old.gameById("one"));
+        QCOMPARE(old.eosConfig(*old.gameById("one")).clientSecret, QStringLiteral("first-secret"));
+#endif
+        store.flush();
+        LibraryStore reopened(files.path);
+        reopened.load();
+        QVERIFY(reopened.gameById("one"));
+        QCOMPARE(reopened.eosConfig(*reopened.gameById("one")).clientSecret, QStringLiteral("second-secret"));
+        QVERIFY(!readBytes(files.path).contains("second-secret"));
+        QVERIFY(!readBytes(files.backup).contains("first-secret"));
+        QVERIFY(put(files.path, "broken"));
+        reopened.load();
+        LibraryRecovery::instance().restore();
+        QVERIFY(reopened.gameById("one"));
+        QCOMPARE(reopened.eosConfig(*reopened.gameById("one")).clientSecret, QStringLiteral("first-secret"));
+    }
+
+    void removedGameSecretFollowsBackup()
+    {
+        Files files;
+        LibraryStore store(files.path);
+        auto entry = game("one");
+        entry.ucEosConfig.clientSecret = "saved-secret";
+        store.upsertGame(entry);
+        store.flush();
+        store.removeGame(entry.id);
+        store.flush();
+        QVERIFY(put(files.path, "broken"));
+        store.load();
+        LibraryRecovery::instance().restore();
+        QVERIFY(store.gameById(entry.id));
+        QCOMPARE(store.eosConfig(*store.gameById(entry.id)).clientSecret, QStringLiteral("saved-secret"));
+        store.removeGame(entry.id);
+        store.flush();
+        store.upsertGame(game("two"));
+        store.flush();
+        QVERIFY(!QFile::exists(files.path + ".eos"));
+    }
+
+    void missingSecretWarnsOnLoad()
+    {
+        Files files;
+        QVERIFY(put(files.path, R"([{"id":"one","ucEosConfig":{"hasClientSecret":true}}])"));
+        LibraryStore store(files.path);
+        QSignalSpy errors(&store, &LibraryStore::saveFailed);
+        store.load();
+        QCOMPARE(errors.size(), 1);
+        QVERIFY(store.gameById("one"));
+        QVERIFY(store.eosConfig(*store.gameById("one")).clientSecret.isEmpty());
+    }
+
+    void presenceOverrideSurvivesReload()
+    {
+        Files files;
+        LibraryStore store(files.path);
+        auto entry = game("one");
+        entry.steamAppId = "3124540";
+        QVERIFY(store.eosConfig(entry).noPresence);
+        store.setEosConfig(entry, {});
+        store.flush();
+        store.load();
+        QVERIFY(store.gameById(entry.id));
+        QVERIFY(!store.eosConfig(*store.gameById(entry.id)).noPresence);
     }
 
     void damagedPrimary_data()

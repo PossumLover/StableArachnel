@@ -19,6 +19,7 @@
 #include <QLockFile>
 #include <QMap>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <functional>
 
 namespace arachnel::core {
@@ -33,31 +34,26 @@ QString message(const char* text)
     return QCoreApplication::translate("OfflineMode", text);
 }
 
-bool ucNeedsUnityAuthPlugin(const QString& installPath, const QString& executable)
+bool ucNeedsUnityAuthPlugin(const GameDetection& detected)
 {
-    const auto detected = detectGameComponents(installPath, executable);
     return detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
         && detected.runtime == QStringLiteral("IL2CPP") && detected.unityGamingServices;
 }
 
-bool ucNeedsPhotonPlugin(const QString& installPath, const QString& executable,
-                         const UcPhotonConfig& config)
+bool ucNeedsPhotonPlugin(const GameDetection& detected, const UcPhotonConfig& config)
 {
-    const auto detected = detectGameComponents(installPath, executable);
     if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity")
         || detected.photon.isEmpty())
         return false;
     return ucPhotonConfigReadyForComponents(config, detected.photon);
 }
 
-bool ucNeedsEarlyOverlayProxy(const QString& installPath, const QString& executable,
-                              const QString& appId)
+bool ucNeedsEarlyOverlayProxy(const GameDetection& detected, const QString& appId)
 {
     // Phasmophobia inventories files beside its executable and aborts on an
     // unrecognised version.dll (upstream's patcher skips it too).
     if (appId == QStringLiteral("739630"))
         return false;
-    const auto detected = detectGameComponents(installPath, executable);
     if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity"))
         return false;
     for (const auto& library : detected.steamLibraries) {
@@ -180,10 +176,14 @@ QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
     auto bytes = ucSettings(appId.toLatin1(), kUcMultiplayerId, UcTemplate{});
     bytes.append(config.overlay ? overlayOn : overlayOff);
     bytes.append(config.dlc.isEmpty() ? dlcUnlockAll.toByteArray() : config.dlc);
-    auto eos = config.eos;
-    if (ucEosDefaultsNoPresence(appId))
-        eos.noPresence = true;
-    return bytes + ucEosSection(eos) + ucPhotonSections(config.photon);
+    return bytes + ucEosSection(config.eos) + ucPhotonSections(config.photon);
+}
+
+// The checksum covers only the generated DLC block, even when EOS is absent.
+static qsizetype sectionSize(QByteArrayView bytes)
+{
+    const auto next = bytes.indexOf("\n[");
+    return next < 0 ? bytes.size() : next + 1;
 }
 
 std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& gameId)
@@ -213,8 +213,8 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
             if (options.unlockDlc) {
                 if (tail.startsWith(dlcMarker)) {
                     const auto lineEnd = tail.indexOf('\n');
-                    const auto eosStart = tail.indexOf("\n[EOS]\n");
-                    const auto size = eosStart < 0 ? tail.size() : eosStart + 1;
+                    const auto body = tail.sliced(lineEnd + 1);
+                    const auto size = lineEnd + 1 + sectionSize(body);
                     if (lineEnd != dlcMarker.size() + 64 || size <= lineEnd)
                         return std::nullopt;
                     const auto section = tail.first(size).sliced(lineEnd + 1);
@@ -234,13 +234,7 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
             if (!tail.isEmpty()) {
                 QByteArray rest = tail.toByteArray();
                 if (rest.startsWith("[EOS]\n")) {
-                    qsizetype next = -1;
-                    for (const char* tag : {"\n[Realtime]\n", "\n[Fusion]\n"}) {
-                        const qsizetype pos = rest.indexOf(tag);
-                        if (pos >= 0 && (next < 0 || pos < next))
-                            next = pos;
-                    }
-                    const qsizetype eosSize = next < 0 ? rest.size() : next + 1;
+                    const qsizetype eosSize = sectionSize(rest);
                     const auto eos = parseUcEosSection(rest.left(eosSize));
                     if (!eos)
                         return std::nullopt;
@@ -622,6 +616,8 @@ bool writeUcConfigForMode(const QString& configPath, SteamApiMode mode, const QS
 {
     UcIniConfig config;
     config.eos = eos;
+    if (ucEosDefaultsNoPresence(appId) && !eos.allowPresence)
+        config.eos.noPresence = true;
     config.photon = photon;
     return mode != SteamApiMode::UcOnline2 || save(configPath, ucConfig(appId, config));
 }
@@ -657,7 +653,7 @@ QString saveRestorePoint(const QString& backup, const QByteArray& original,
     return {};
 }
 
-QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& appDir,
+QString syncUcPlugins(const GameDetection& detected, const QString& statePath, const QDir& appDir,
                       const QString& executable, QJsonObject& state,
                       const UcPhotonConfig& photon)
 {
@@ -666,13 +662,13 @@ QString syncUcPlugins(const QDir& root, const QString& statePath, const QDir& ap
     if (!ensureUcEosPlugin(statePath, appDir, state))
         return message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
     if (!syncUcUnityAuthPlugin(statePath, appDir, state,
-                               ucNeedsUnityAuthPlugin(root.path(), executable)))
+                               ucNeedsUnityAuthPlugin(detected)))
         return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
     if (!syncUcPhotonPlugin(statePath, appDir, state,
-                            ucNeedsPhotonPlugin(root.path(), executable, photon)))
+                            ucNeedsPhotonPlugin(detected, photon)))
         return message("Could not install photon_universal.dll. Check the plugin folder and game permissions.");
     if (!syncUcOverlayProxy(statePath, appDir, state,
-                            ucNeedsEarlyOverlayProxy(root.path(), executable,
+                            ucNeedsEarlyOverlayProxy(detected,
                                                      state.value(QStringLiteral("appId")).toString())))
         return message("Could not install the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
     return {};
@@ -716,10 +712,10 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!backupError.isEmpty())
         return backupError;
 
-    const auto effectivePhoton = ucPhotonEffectiveConfig(
-        photon, detectGameComponents(root.path(), executable).photon);
-    QString error = syncUcPlugins(root, statePath, appDir, executable, state, effectivePhoton);
     const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
+    const auto detected = useEos ? detectGameComponents(root.path(), executable) : GameDetection{};
+    const auto effectivePhoton = ucPhotonEffectiveConfig(photon, detected.photon);
+    QString error = syncUcPlugins(detected, statePath, appDir, executable, state, effectivePhoton);
     if (error.isEmpty()
         && (!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
         && save(dll, incoming)
@@ -803,16 +799,6 @@ bool setUcSteamOverlay(const QString& installPath, bool enabled)
 {
     return managedUcConfig(installPath, [enabled](UcIniConfig& config) {
         config.overlay = enabled;
-    }).has_value();
-}
-
-bool setUcPhotonConfig(const QString& installPath, const UcPhotonConfig& config)
-{
-    const auto executable = managedSteamExecutable(installPath);
-    const auto components = executable.isEmpty()
-        ? QStringList{} : detectGameComponents(installPath, executable).photon;
-    return managedUcConfig(installPath, [&config, &components](UcIniConfig& ini) {
-        ini.photon = ucPhotonEffectiveConfig(config, components);
     }).has_value();
 }
 
@@ -922,7 +908,33 @@ static bool migrateUcConfigDirectory(const QString& oldDir, const QString& newDi
     return true;
 }
 
-static bool migrateDllTarget(const QDir& root, const QFileInfo& exeInfo, int bits,
+// Keep the original backup reachable by the current state file until the
+// replacement state has committed. Undo only writes made by this attempt.
+struct DllMigration {
+    QString oldPath;
+    QString newPath;
+    QByteArray original;
+    QByteArray replacement;
+    bool installed = false;
+    bool restored = false;
+
+    ~DllMigration()
+    {
+        if (restored)
+            save(oldPath, replacement);
+        if (installed && save(newPath, original))
+            QFile::remove(newPath + QLatin1String(kBackup));
+    }
+
+    void commit()
+    {
+        if (restored)
+            QFile::remove(oldPath + QLatin1String(kBackup));
+        installed = restored = false;
+    }
+};
+
+static bool migrateDllTarget(DllMigration& migration, const QDir& root, const QFileInfo& exeInfo, int bits,
                              const QJsonObject& state, QJsonObject& next, bool& changed)
 {
     const QString oldDll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
@@ -941,11 +953,12 @@ static bool migrateDllTarget(const QDir& root, const QFileInfo& exeInfo, int bit
         || digest(original) != expectedOriginal || digest(current) != expectedReplacement)
         return false;
     const QString backup = desiredDll + QLatin1String(kBackup);
-    if (digest(engineCurrent) == expectedReplacement
-        && digest(fileData(backup)) == expectedOriginal) {
-        if (!save(oldDll, original) || !QFile::remove(oldDll + QLatin1String(kBackup)))
-            return false;
-    } else {
+    migration.oldPath = oldDll;
+    migration.newPath = desiredDll;
+    migration.original = original;
+    migration.replacement = current;
+    if (digest(engineCurrent) != expectedReplacement
+        || digest(fileData(backup)) != expectedOriginal) {
         if (digest(engineCurrent) != expectedOriginal || QFileInfo::exists(backup))
             return false;
         if (!save(backup, engineCurrent))
@@ -954,15 +967,62 @@ static bool migrateDllTarget(const QDir& root, const QFileInfo& exeInfo, int bit
             QFile::remove(backup);
             return false;
         }
-        if (!save(oldDll, original) || !QFile::remove(oldDll + QLatin1String(kBackup)))
-            return false;
+        migration.installed = true;
     }
+    if (!save(oldDll, original))
+        return false;
+    migration.restored = true;
     next.insert(QStringLiteral("dll"), root.relativeFilePath(desiredDll));
     changed = true;
     return true;
 }
 
-// Earlier UC installs kept the config beside a Unreal bootstrapper and/or
+// Keep both directories recoverable until the new state file commits.
+// A null byte array records absence, distinct from an existing empty file.
+static bool snapshotUcLayout(const QDir& from, const QDir& to, const QJsonObject& state,
+                             QMap<QString, QByteArray>& files)
+{
+    if (from == to)
+        return true;
+    const auto capture = [&](const QString& path) {
+        const QFileInfo info(path);
+        if (info.isSymLink())
+            return false;
+        if (!info.exists()) {
+            files.insert(path, QByteArray());
+            return true;
+        }
+        if (!info.isFile() || info.canonicalFilePath() != info.absoluteFilePath())
+            return false;
+        const auto bytes = fileData(path);
+        if (bytes.isNull())
+            return false;
+        files.insert(path, bytes);
+        return true;
+    };
+    for (const auto& dir : {from, to}) {
+        if (!capture(dir.filePath(QLatin1String(kAppId)))
+            || !capture(dir.filePath(QLatin1String(kUcConfig))))
+            return false;
+    }
+    // Only the old directory's recorded plugins can be removed by migration.
+    const struct { const char* key; const char* path; } plugins[] = {
+        {"plugin", ".sprout-uc-online2-plugins/EOS_custom.dll"},
+        {"unityPlugin", ".sprout-uc-online2-plugins/unity_auth_bypass.dll"},
+        {"photonPlugin", ".sprout-uc-online2-plugins/photon_universal.dll"},
+        {"overlayProxy", "version.dll"},
+    };
+    for (const auto& plugin : plugins) {
+        if (state.value(QLatin1String(plugin.key)).toString() != QLatin1String(plugin.path))
+            continue;
+        const auto path = from.filePath(QLatin1String(plugin.path));
+        if (QFileInfo::exists(path) && !capture(path))
+            return false;
+    }
+    return true;
+}
+
+// Earlier UC installs kept the config beside an Unreal bootstrapper and/or
 // replaced a duplicate Steam DLL beside the selected executable. Move those
 // Sprout-owned files to the shipping process's real locations in place.
 static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObject& state)
@@ -979,13 +1039,29 @@ static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObj
     const QString newDir = runtimeConfigDirectory(root, exeInfo);
     if (oldDir.isEmpty() || newDir.isEmpty())
         return false;
-    QJsonObject next = state;
-    bool changed = false;
-    if (!migrateUcConfigDirectory(oldDir, newDir, state, next, changed)
-        || !migrateDllTarget(root, exeInfo, 64, state, next, changed))
-        return false;
     const auto relative = relativeConfigDirectory(root, newDir);
     if (relative.isEmpty())
+        return false;
+    DllMigration migration;
+    QJsonObject next = state;
+    bool changed = false;
+    QMap<QString, QByteArray> files;
+    if (!snapshotUcLayout(QDir(oldDir), QDir(newDir), state, files)
+        || !migrateDllTarget(migration, root, exeInfo, 64, state, next, changed))
+        return false;
+    auto rollback = qScopeGuard([&] {
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            const QFileInfo info(it.key());
+            if (it.value().isNull()) {
+                if (info.exists())
+                    QFile::remove(it.key());
+            } else if (!info.exists() || fileData(it.key()) != it.value()) {
+                QDir().mkpath(info.absolutePath());
+                save(it.key(), it.value());
+            }
+        }
+    });
+    if (!migrateUcConfigDirectory(oldDir, newDir, state, next, changed))
         return false;
     if (state.value(QStringLiteral("configDir")).toString() != relative) {
         next.insert(QStringLiteral("configDir"), relative);
@@ -995,6 +1071,8 @@ static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObj
         return true;
     if (!save(statePath, QJsonDocument(next).toJson()))
         return false;
+    rollback.dismiss();
+    migration.commit();
     state = next;
     return true;
 }
@@ -1027,16 +1105,33 @@ static bool migrateOfflineLayout(const QDir& root, const QString& statePath, QJs
     const QString newDir = QFileInfo(desiredDll).absolutePath();
     const QString oldApp = QDir(oldDir).filePath(QLatin1String(kAppId));
     const QString newApp = QDir(newDir).filePath(QLatin1String(kAppId));
+    QByteArray oldId, newId;
     if (oldDir != newDir) {
         if (QFileInfo(oldApp).isSymLink() || QFileInfo(newApp).isSymLink())
             return false;
-        if (QFileInfo::exists(oldApp) && !managedId(state, fileData(oldApp).trimmed()))
-            return false;
+        if (QFileInfo::exists(oldApp)) {
+            oldId = fileData(oldApp);
+            if (oldId.isNull() || !managedId(state, oldId.trimmed()))
+                return false;
+        }
+        if (QFileInfo::exists(newApp)) {
+            newId = fileData(newApp);
+            if (newId.isNull())
+                return false;
+        }
     }
 
+    bool oldWritten = false, newWritten = false;
+    auto rollbackIds = qScopeGuard([&] {
+        if (newWritten)
+            newId.isNull() ? QFile::remove(newApp) : save(newApp, newId);
+        if (oldWritten)
+            oldId.isNull() ? QFile::remove(oldApp) : save(oldApp, oldId);
+    });
+    DllMigration migration;
     QJsonObject next = state;
     bool changed = false;
-    if (!migrateDllTarget(root, exeInfo, bits, state, next, changed))
+    if (!migrateDllTarget(migration, root, exeInfo, bits, state, next, changed))
         return false;
     if (oldDir != newDir) {
         const QByteArray managed = state.value(QStringLiteral("appId")).toString().toLatin1();
@@ -1048,22 +1143,22 @@ static bool migrateOfflineLayout(const QDir& root, const QString& statePath, QJs
         } else if (QFileInfo::exists(oldApp) && !QFile::remove(oldApp)) {
             return false;
         }
-        if (QFileInfo::exists(newApp)) {
-            const auto previous = fileData(newApp);
-            if (previous.isNull())
-                return false;
-            next.insert(QStringLiteral("originalAppId"), QString::fromLatin1(previous.toBase64()));
+        oldWritten = true;
+        if (!newId.isNull()) {
+            next.insert(QStringLiteral("originalAppId"), QString::fromLatin1(newId.toBase64()));
         } else {
             next.remove(QStringLiteral("originalAppId"));
         }
         if (!save(newApp, managed))
             return false;
-        changed = true;
+        newWritten = true;
     }
     if (!changed)
         return true;
     if (!save(statePath, QJsonDocument(next).toJson()))
         return false;
+    rollbackIds.dismiss();
+    migration.commit();
     state = next;
     return true;
 }
@@ -1093,7 +1188,7 @@ bool prepareOfflineMode(const QString& installPath, QString* error)
 }
 
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error,
-                          const LibraryGame* game)
+                          const LibraryGame* game, bool savingPhoton)
 {
     const auto canonical = QFileInfo(installPath).canonicalFilePath();
     if (canonical.isEmpty() || gameId.isEmpty())
@@ -1120,10 +1215,10 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     const auto dll = state.value(QStringLiteral("dll")).toString();
     const QDir pluginDir = QFileInfo(appFile).dir();
     const auto executable = managedSteamExecutable(installPath);
-    const auto detectedPhoton = detectGameComponents(canonical, executable).photon;
-    const auto sourcePhoton = game && !ucPhotonConfigEmpty(game->ucPhotonConfig)
+    const auto detected = detectGameComponents(canonical, executable);
+    const auto sourcePhoton = game && (savingPhoton || !ucPhotonConfigEmpty(game->ucPhotonConfig))
         ? game->ucPhotonConfig : parsed->photon;
-    const auto effectivePhoton = ucPhotonEffectiveConfig(sourcePhoton, detectedPhoton);
+    const auto effectivePhoton = ucPhotonEffectiveConfig(sourcePhoton, detected.photon);
     if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
         if (!ensureUcEosPlugin(statePath, pluginDir, state)) {
             if (error)
@@ -1131,19 +1226,19 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
             return false;
         }
         if (!syncUcUnityAuthPlugin(statePath, pluginDir, state,
-                                   ucNeedsUnityAuthPlugin(canonical, executable))) {
+                                   ucNeedsUnityAuthPlugin(detected))) {
             if (error)
                 *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
             return false;
         }
         if (!syncUcPhotonPlugin(statePath, pluginDir, state,
-                                ucNeedsPhotonPlugin(canonical, executable, effectivePhoton))) {
+                                ucNeedsPhotonPlugin(detected, effectivePhoton))) {
             if (error)
                 *error = message("Could not repair photon_universal.dll. Check the plugin folder and game permissions.");
             return false;
         }
         if (!syncUcOverlayProxy(statePath, pluginDir, state,
-                                ucNeedsEarlyOverlayProxy(canonical, executable, gameId))) {
+                                ucNeedsEarlyOverlayProxy(detected, gameId))) {
             if (error)
                 *error = message("Could not repair the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
             return false;
@@ -1157,9 +1252,9 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     const auto desired = ucConfig(gameId, *parsed);
     if (desired.size() > maxUcConfigBytes)
         return false;
-    if (fileData(ini) != desired && !save(ini, desired))
+    if (id != kUcMultiplayerId && !save(appFile, QByteArray(kUcMultiplayerId)))
         return false;
-    return id == kUcMultiplayerId || save(appFile, QByteArray(kUcMultiplayerId));
+    return fileData(ini) == desired || save(ini, desired);
 }
 
 QString managedSteamAppIdFile(const QString& installPath)

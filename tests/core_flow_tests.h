@@ -59,6 +59,9 @@ class CoreFlowTests : public QObject
     struct RuntimeFixture; // core_flow_tests_runtime.cpp
 
 private slots:
+#ifdef Q_OS_WIN
+    void bundledToolCopyFailure();
+#endif
     void detectVrGameMetadata();
     void detectVrGameFiles_data();
     void detectVrGameFiles();

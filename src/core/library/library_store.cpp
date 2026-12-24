@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QUuid>
 
 #include <algorithm>
 #include <utility>
@@ -131,9 +132,11 @@ void LibraryStore::setGames(QVector<LibraryGame> games)
     QHash<QString, QString> retained;
     for (auto& game : games) {
         auto& secret = game.ucEosConfig.clientSecret;
-        if (!secret.isEmpty())
+        if (!secret.isEmpty()) {
+            if (m_eosSecrets.value(game.id) != secret)
+                m_eosVersions.insert(game.id, QUuid::createUuid().toString(QUuid::WithoutBraces));
             retained.insert(game.id, std::exchange(secret, QString{}));
-        else if (m_eosSecrets.contains(game.id))
+        } else if (m_eosSecrets.contains(game.id))
             retained.insert(game.id, m_eosSecrets.value(game.id));
     }
     m_secretsDirty |= retained != m_eosSecrets;
@@ -222,6 +225,7 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
     const auto path = m_filePath + QStringLiteral(".eos");
     QJsonObject secrets;
     m_eosSecrets.clear();
+    m_eosVersions.clear();
     m_secretsDirty = false;
     m_secretsReadable = true;
     if (QFile::exists(path)) {
@@ -263,13 +267,21 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         game.lastSessionMs = qMax<qint64>(0, obj.value(QStringLiteral("lastSessionMs")).toInteger());
         const QJsonObject eos = obj.value(QStringLiteral("ucEosConfig")).toObject();
         game.ucEosConfig = normalizeUcEosConfig(ucEosConfigFromMap(eos.toVariantMap()));
+        game.ucEosConfig.allowPresence = eos.value(QStringLiteral("allowPresence")).toBool();
         game.ucPhotonConfig = normalizeUcPhotonConfig(
             ucPhotonConfigFromMap(obj.value(QStringLiteral("ucPhotonConfig")).toObject().toVariantMap()));
         if (eos.contains(QStringLiteral("clientSecret"))) {
             migrateSecrets = true;
             storeEosSecret(game);
         } else if (eos.value(QStringLiteral("hasClientSecret")).toBool()) {
-            const auto secret = secrets.value(game.id).toString();
+            const auto version = eos.value(QStringLiteral("secretVersion")).toString();
+            m_eosVersions.insert(game.id, version);
+            const auto entry = secrets.value(game.id);
+            const auto secret = entry.isString() && version.isEmpty()
+                ? entry.toString() : entry.toObject().value(version).toString();
+            if (secret.isEmpty() && m_secretsReadable)
+                emit saveFailed(tr("The saved EOS secret for %1 is missing. Re-enter it in game settings.")
+                                    .arg(game.title.isEmpty() ? game.id : game.title));
             if (!secret.isEmpty() || !m_secretsReadable)
                 m_eosSecrets.insert(game.id, secret);
         }
@@ -302,7 +314,7 @@ void LibraryStore::save()
 UcEosConfig LibraryStore::eosConfig(const LibraryGame& game) const
 {
     auto config = game.ucEosConfig;
-    if (ucEosDefaultsNoPresence(game.steamAppId))
+    if (ucEosDefaultsNoPresence(game.steamAppId) && !config.allowPresence)
         config.noPresence = true;
     config.clientSecret = m_eosSecrets.value(game.id);
     return config;
@@ -313,6 +325,7 @@ void LibraryStore::setEosConfig(LibraryGame game, const UcEosConfig& config)
     if (m_blocked || m_cleared)
         return;
     game.ucEosConfig = normalizeUcEosConfig(config);
+    game.ucEosConfig.allowPresence = ucEosDefaultsNoPresence(game.steamAppId) && !config.noPresence;
     storeEosSecret(game);
     upsertGame(std::move(game));
 }
@@ -336,28 +349,23 @@ void LibraryStore::storeEosSecret(LibraryGame& game)
     if (m_eosSecrets.value(game.id) != secret) {
         if (secret.isEmpty())
             m_eosSecrets.remove(game.id);
-        else
+        else {
+            m_eosVersions.insert(game.id, QUuid::createUuid().toString(QUuid::WithoutBraces));
             m_eosSecrets.insert(game.id, secret);
+        }
         m_secretsDirty = true;
     }
 }
 
-bool LibraryStore::saveEosSecrets(QString& error)
+bool LibraryStore::saveEosSecrets(const QJsonObject& secrets, QString& error)
 {
-    if (!m_secretsDirty)
-        return true;
     const auto path = m_filePath + QStringLiteral(".eos");
-    QJsonObject secrets;
-    for (auto it = m_eosSecrets.cbegin(); it != m_eosSecrets.cend(); ++it)
-        secrets.insert(it.key(), it.value());
     if (m_secretsReadable) {
         const bool saved = secrets.isEmpty()
             ? (!QFile::exists(path) || QFile::remove(path))
             : writePrivateFile(path, QJsonDocument(secrets).toJson(QJsonDocument::Compact));
-        if (saved) {
-            m_secretsDirty = false;
+        if (saved)
             return true;
-        }
     }
     error = tr("Could not save EOS secrets. Check file access and restart Sprout.");
     return false;
@@ -396,6 +404,10 @@ void LibraryStore::flush()
         if (!ucEosConfigEmpty(game.ucEosConfig) || m_eosSecrets.contains(game.id)) {
             auto eos = ucEosConfigMap(game.ucEosConfig);
             eos.insert(QStringLiteral("hasClientSecret"), m_eosSecrets.contains(game.id));
+            if (game.ucEosConfig.allowPresence)
+                eos.insert(QStringLiteral("allowPresence"), true);
+            if (m_eosSecrets.contains(game.id) && !m_eosVersions.value(game.id).isEmpty())
+                eos.insert(QStringLiteral("secretVersion"), m_eosVersions.value(game.id));
             obj.insert(QStringLiteral("ucEosConfig"), QJsonObject::fromVariantMap(eos));
         }
         if (!ucPhotonConfigEmpty(game.ucPhotonConfig))

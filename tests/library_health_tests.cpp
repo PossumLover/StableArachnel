@@ -17,6 +17,7 @@
 
 #if defined(Q_OS_WIN)
 #include "steam_shortcut_service.h"
+#include <windows.h>
 
 // The overlay's Windows Steam discovery is unrelated to the on-disk health probe.
 QString arachnel::core::findSteamInstallPath()
@@ -804,8 +805,13 @@ private slots:
             const QByteArray configured = file.readAll();
             file.close();
             QCOMPARE(configured.endsWith("[EOS]\nNoPresence=1\n"), expected);
-            if (expected)
+            if (expected) {
+                QVERIFY(setUcEosConfig(root.path(), {}));
                 QVERIFY(prepareUcMultiplayer(root.path(), appId));
+                QVERIFY(file.open(QIODevice::ReadOnly));
+                QVERIFY(!file.readAll().contains("NoPresence=1"));
+                file.close();
+            }
             QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
         }
     }
@@ -1152,6 +1158,15 @@ private slots:
                                        "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
                                        "ForcedAuthType=0\nVerboseLog=1\n"));
             const QByteArray configured = read(ini);
+            LibraryGame game;
+            game.installPath = root.path();
+            game.steamAppId = "123";
+            QVERIFY(setUcInstalledDlc(game, true));
+            const auto options = ucOptions(root.path());
+            QVERIFY(options && options->listInstalledDlc);
+            QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game));
+            QVERIFY(setUcInstalledDlc(game, false));
+            QCOMPARE(read(ini), configured);
             QVERIFY(QFile::remove(plugin));
             QVERIFY(prepareUcMultiplayer(root.path(), "123"));
             QCOMPARE(read(plugin), expectedPlugin);
@@ -1289,11 +1304,53 @@ private slots:
         QCOMPARE(activeSteamApiDll(temp.path(), exe), adjacent);
         QVERIFY(setUcSteamOverlay(temp.path(), false));
         QVERIFY(writeFile(shipping, peHeader()));
+        const auto shippingId = QFileInfo(shipping).dir().filePath("steam_appid.txt");
+        const auto shippingIni = QFileInfo(shipping).dir().filePath("union-crax.ini");
+        const auto statePath = root.filePath(kSteamApiModeState);
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto originalState = read(statePath);
+        const auto bootstrapDll = read(adjacent);
+        const auto originalIni = read(root.filePath("union-crax.ini"));
+        const auto plugin = root.filePath(".sprout-uc-online2-plugins/EOS_custom.dll");
+        const auto originalPlugin = read(plugin);
+        QVERIFY(!originalPlugin.isEmpty());
+        QVERIFY(writeFile(shippingId, "previous-id\r\n"));
+        const auto verifyRollback = [&] {
+            QCOMPARE(read(shippingId), QByteArray("previous-id\r\n"));
+            QVERIFY(!QFileInfo::exists(shippingIni));
+            QCOMPARE(read(root.filePath("steam_appid.txt")), QByteArray("480"));
+            QCOMPARE(read(root.filePath("union-crax.ini")), originalIni);
+            QCOMPARE(read(plugin), originalPlugin);
+            QCOMPARE(read(statePath), originalState);
+            QCOMPARE(read(adjacent), bootstrapDll);
+            QCOMPARE(read(adjacent + ".sprout-offline-original"), peHeader());
+            QVERIFY(!QFileInfo::exists(engine + ".sprout-offline-original"));
+        };
+        QVERIFY(writeFile(engine, peHeader() + "different"));
+        QVERIFY(!prepareUcMultiplayer(temp.path(), "123"));
+        verifyRollback();
+        QVERIFY(writeFile(engine, peHeader()));
+#ifdef Q_OS_WIN
+        // Reject the final state commit after both directories have changed.
+        const auto path = QDir::toNativeSeparators(statePath);
+        HANDLE lock = CreateFileW(path.toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        const bool migrated = prepareUcMultiplayer(temp.path(), "123");
+        CloseHandle(lock);
+        QVERIFY(!migrated);
+        verifyRollback();
+        QCOMPARE(read(engine), peHeader());
+#endif
         QVERIFY(prepareUcMultiplayer(temp.path(), "123"));
         QCOMPARE(activeSteamApiDll(temp.path(), exe), engine);
         QVERIFY(ucSteamOverlay(temp.path()) == false);
         QVERIFY(prepareUcMultiplayer(temp.path(), "123"));
         QCOMPARE(changeSteamApiMode(temp.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(read(shippingId), QByteArray("previous-id\r\n"));
 
         QCOMPARE(changeSteamApiMode(temp.path(), exe, "123", kit, uc), QString());
         QCOMPARE(activeSteamApiDll(temp.path(), exe), engine);
@@ -1814,6 +1871,28 @@ private slots:
         QVERIFY(writeFile(dir.filePath(QStringLiteral(".sprout-offline.json")),
                           QJsonDocument(legacy).toJson()));
 
+        // An unreadable destination must leave the legacy restore point usable.
+        const auto blocked = QFileInfo(dataDll).dir().filePath("steam_appid.txt");
+        QVERIFY(dir.mkdir(blocked));
+        QVERIFY(!prepareOfflineMode(root.path()));
+        QVERIFY(QFileInfo::exists(rootDll + QStringLiteral(".sprout-offline-original")));
+        QVERIFY(!QFileInfo::exists(dataDll + QStringLiteral(".sprout-offline-original")));
+        QVERIFY(QFileInfo::exists(dir.filePath("steam_appid.txt")));
+        QVERIFY(dir.rmdir(blocked));
+#ifdef Q_OS_WIN
+        // Permit reads but deny replacement of the state file at commit time.
+        const auto path = QDir::toNativeSeparators(dir.filePath(".sprout-offline.json"));
+        HANDLE lock = CreateFileW(path.toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(lock != INVALID_HANDLE_VALUE);
+        const bool migrated = prepareOfflineMode(root.path());
+        CloseHandle(lock);
+        QVERIFY(!migrated);
+        QVERIFY(QFileInfo::exists(rootDll + QStringLiteral(".sprout-offline-original")));
+        QVERIFY(!QFileInfo::exists(dataDll + QStringLiteral(".sprout-offline-original")));
+        QVERIFY(QFileInfo::exists(dir.filePath("steam_appid.txt")));
+        QVERIFY(!QFileInfo::exists(blocked));
+#endif
         QVERIFY(prepareOfflineMode(root.path()));
         QCOMPARE(activeSteamApiDll(root.path(), exe), dataDll);
         QFile replaced(dataDll);

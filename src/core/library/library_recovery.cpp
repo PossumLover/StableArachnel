@@ -1,6 +1,7 @@
 #include "library_recovery.h"
 
 #include "library_store.h"
+#include "private_file.h"
 #include "../util/atomic_json.h"
 
 #include <QCryptographicHash>
@@ -83,8 +84,8 @@ bool validGame(const QJsonObject& game)
         const auto config = eos.toObject();
         if (!fieldsMatch(config, QJsonValue::String,
                          {"productId", "sandboxId", "deploymentId", "clientId", "clientSecret",
-                          "displayName"})
-            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "verboseLog", "hasClientSecret"}))
+                          "displayName", "secretVersion"})
+            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "allowPresence", "verboseLog", "hasClientSecret"}))
             return false;
     }
     const auto photon = game.value(QStringLiteral("ucPhotonConfig"));
@@ -180,16 +181,44 @@ bool preserve(const QString& path, const QByteArray& bytes, QString& error)
     return false;
 }
 
-QByteArray sanitizedBackup(const QJsonArray& games, const QByteArray& original)
+// Old sidecars stored a single value per game. The empty version denotes
+// that legacy value until its last library reference rotates out.
+QJsonObject versions(const QJsonValue& entry)
+{
+    if (entry.isString())
+        return QJsonObject{{QString(), entry}};
+    return entry.toObject();
+}
+
+QByteArray sanitizedBackup(const QJsonArray& games, const QByteArray& original,
+                           const QSet<QString>& cleared, QJsonObject& retained,
+                           const QJsonObject& disk)
 {
     QJsonArray sanitized = games;
     bool changed = false;
     for (qsizetype i = 0; i < games.size(); ++i) {
         auto game = games.at(i).toObject();
+        const auto id = game.value(QStringLiteral("id")).toString();
         auto eos = game.value(QStringLiteral("ucEosConfig")).toObject();
-        if (!eos.contains(QStringLiteral("clientSecret")))
+        const auto inlineSecret = eos.take(QStringLiteral("clientSecret"));
+        if (inlineSecret.isUndefined() && !eos.value(QStringLiteral("hasClientSecret")).toBool())
             continue;
-        eos.insert(QStringLiteral("hasClientSecret"), !eos.take(QStringLiteral("clientSecret")).toString().isEmpty());
+        const auto version = eos.value(QStringLiteral("secretVersion")).toString();
+        const auto secret = inlineSecret.isUndefined()
+            ? versions(disk.value(id)).value(version).toString() : inlineSecret.toString();
+        if (cleared.contains(id)) {
+            eos.remove(QStringLiteral("secretVersion"));
+            eos.insert(QStringLiteral("hasClientSecret"), false);
+        } else {
+            if (!secret.isEmpty()) {
+                auto values = retained.value(id).toObject();
+                values.insert(version, secret);
+                retained.insert(id, values);
+            }
+            if (inlineSecret.isUndefined())
+                continue;
+            eos.insert(QStringLiteral("hasClientSecret"), !secret.isEmpty());
+        }
         game.insert(QStringLiteral("ucEosConfig"), eos);
         sanitized.replace(i, game);
         changed = true;
@@ -248,15 +277,58 @@ bool LibraryStore::writeLibrary(const QJsonArray& array, QString& error)
                     .arg(m_filePath);
         return false;
     }
-    if (!saveEosSecrets(error))
-        return false;
-    if (previous.state == State::Valid) {
-        if (previous.games == array)
-            return true; // Redundant saves must not evict the last distinct generation.
-        if (!writeBytes(backupPath(m_filePath), sanitizedBackup(previous.games, previous.bytes), error))
-            return false;
+    const bool rotate = previous.state == State::Valid && previous.games != array;
+    if (!rotate && previous.state == State::Valid && !m_secretsDirty)
+        return true;
+
+    // Publish new credentials without discarding either committed generation.
+    // A failed backup or primary write leaves every old reference resolvable.
+    const auto path = m_filePath + QStringLiteral(".eos");
+    QJsonObject disk;
+    if (QFile::exists(path)) {
+        const auto doc = QJsonDocument::fromJson(readPrivateFile(path));
+        if (!doc.isObject())
+            m_secretsReadable = false;
+        disk = doc.object();
     }
-    return saveJsonAtomically(m_filePath, QJsonDocument(array), &error);
+    if (!m_secretsReadable && m_secretsDirty) {
+        error = tr("Could not read saved EOS secrets. Check file access and restart Sprout.");
+        return false;
+    }
+    QJsonObject retained;
+    QSet<QString> cleared;
+    for (const auto& game : m_games) {
+        if (!m_eosSecrets.contains(game.id)) {
+            // Explicit removal takes precedence over restoring an old secret.
+            cleared.insert(game.id);
+            continue;
+        }
+        const auto version = m_eosVersions.value(game.id);
+        const auto secret = m_eosSecrets.value(game.id);
+        retained.insert(game.id, QJsonObject{{version, secret}});
+    }
+    const auto backup = rotate ? previous : inspect(backupPath(m_filePath));
+    const auto bytes = sanitizedBackup(backup.games, backup.bytes, cleared, retained, disk);
+    QJsonObject staged = disk;
+    for (auto it = retained.constBegin(); it != retained.constEnd(); ++it) {
+        auto values = versions(staged.value(it.key()));
+        const auto keep = it.value().toObject();
+        for (auto v = keep.constBegin(); v != keep.constEnd(); ++v)
+            values.insert(v.key(), v.value());
+        staged.insert(it.key(), values);
+    }
+    if (m_secretsReadable && staged != disk && !saveEosSecrets(staged, error))
+        return false;
+    if (rotate && !writeBytes(backupPath(m_filePath), bytes, error))
+        return false;
+    if (!saveJsonAtomically(m_filePath, QJsonDocument(array), &error))
+        return false;
+    if (m_secretsReadable && retained != staged && !saveEosSecrets(retained, error)) {
+        m_secretsDirty = true;
+        return false;
+    }
+    m_secretsDirty = false;
+    return true;
 }
 
 void LibraryStore::stopForDataClear()
