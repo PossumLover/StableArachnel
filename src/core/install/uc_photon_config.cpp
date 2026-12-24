@@ -210,60 +210,70 @@ QByteArray ucPhotonSections(const UcPhotonConfig& raw)
     return out;
 }
 
+namespace {
+
+enum class PhotonSection { None, Realtime, Fusion };
+
+bool parsePhotonSetting(UcPhotonConfig& config, PhotonSection section, const QByteArray& line)
+{
+    if (line == "ForcedAuthType=0")
+        return true;
+    if (line == "VerboseLog=1") {
+        config.verboseLog = true;
+        return true;
+    }
+    const auto split = line.indexOf('=');
+    if (split <= 0)
+        return false;
+    const auto name = line.left(split);
+    const auto value = QString::fromUtf8(line.mid(split + 1));
+    if (section == PhotonSection::Fusion) {
+        if (name != "PhotonAppIdFusion")
+            return false;
+        config.fusionAppId = value;
+    } else if (name == "PhotonAppIdRealtime") {
+        config.realtimeAppId = value;
+    } else if (name == "PhotonAppIdVoice") {
+        config.voiceAppId = value;
+    } else if (name == "Nickname") {
+        config.nickname = value;
+    } else if (line == "KeepGameApp=1") {
+        config.keepGameApp = true;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 std::optional<UcPhotonConfig> parseUcPhotonSections(const QByteArray& section)
 {
     if (section.isEmpty())
         return UcPhotonConfig{};
     if (!section.endsWith('\n'))
         return std::nullopt;
-    enum class Current { None, Realtime, Fusion };
-    Current current = Current::None;
+    PhotonSection current = PhotonSection::None;
     UcPhotonConfig config;
     const auto lines = section.split('\n');
     for (qsizetype i = 0; i + 1 < lines.size(); ++i) {
         const auto& line = lines.at(i);
         if (line == "[Realtime]") {
-            if (current != Current::None)
+            if (current != PhotonSection::None)
                 return std::nullopt;
-            current = Current::Realtime;
+            current = PhotonSection::Realtime;
             continue;
         }
         if (line == "[Fusion]") {
-            if (current == Current::Fusion)
+            if (current == PhotonSection::Fusion)
                 return std::nullopt;
-            current = Current::Fusion;
+            current = PhotonSection::Fusion;
             continue;
         }
-        if (current == Current::None)
+        if (current == PhotonSection::None)
             return std::nullopt;
-        const auto split = line.indexOf('=');
-        if (split <= 0)
+        if (!parsePhotonSetting(config, current, line))
             return std::nullopt;
-        const auto name = line.left(split);
-        const auto value = line.mid(split + 1);
-        if (current == Current::Realtime) {
-            if (name == "PhotonAppIdRealtime")
-                config.realtimeAppId = QString::fromUtf8(value);
-            else if (name == "PhotonAppIdVoice")
-                config.voiceAppId = QString::fromUtf8(value);
-            else if (name == "Nickname")
-                config.nickname = QString::fromUtf8(value);
-            else if (name == "ForcedAuthType" && value == "0") {
-            } else if (name == "VerboseLog" && value == "1")
-                config.verboseLog = true;
-            else if (name == "KeepGameApp" && value == "1")
-                config.keepGameApp = true;
-            else
-                return std::nullopt;
-        } else if (current == Current::Fusion) {
-            if (name == "PhotonAppIdFusion")
-                config.fusionAppId = QString::fromUtf8(value);
-            else if (name == "ForcedAuthType" && value == "0") {
-            } else if (name == "VerboseLog" && value == "1")
-                config.verboseLog = true;
-            else
-                return std::nullopt;
-        }
     }
     // Only rewrite our exact format. This rejects duplicates, extra keys,
     // non-canonical ordering and externally modified values.

@@ -653,24 +653,28 @@ QString saveRestorePoint(const QString& backup, const QByteArray& original,
     return {};
 }
 
+enum class PluginAction { Install, Repair };
+
 QString syncUcPlugins(const GameDetection& detected, const QString& statePath, const QDir& appDir,
-                      const QString& executable, QJsonObject& state,
-                      const UcPhotonConfig& photon)
+                      QJsonObject& state, const UcPhotonConfig& photon, PluginAction action)
 {
-    if (!isUcMode(state) || peImageBits(executable) != 64)
-        return {};
+    const bool repair = action == PluginAction::Repair;
     if (!ensureUcEosPlugin(statePath, appDir, state))
-        return message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
+        return repair ? message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.")
+                      : message("Could not install EOS_custom.dll. Check the plugin folder and game permissions.");
     if (!syncUcUnityAuthPlugin(statePath, appDir, state,
                                ucNeedsUnityAuthPlugin(detected)))
-        return message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+        return repair ? message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.")
+                      : message("Could not install unity_auth_bypass.dll. Check the plugin folder and game permissions.");
     if (!syncUcPhotonPlugin(statePath, appDir, state,
                             ucNeedsPhotonPlugin(detected, photon)))
-        return message("Could not install photon_universal.dll. Check the plugin folder and game permissions.");
+        return repair ? message("Could not repair photon_universal.dll. Check the plugin folder and game permissions.")
+                      : message("Could not install photon_universal.dll. Check the plugin folder and game permissions.");
     if (!syncUcOverlayProxy(statePath, appDir, state,
                             ucNeedsEarlyOverlayProxy(detected,
                                                      state.value(QStringLiteral("appId")).toString())))
-        return message("Could not install the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
+        return repair ? message("Could not repair the UC-ONLINE2 overlay proxy. Check the game folder permissions.")
+                      : message("Could not install the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
     return {};
 }
 
@@ -712,16 +716,20 @@ QString enableSteamApiMode(const QDir& root, const QString& statePath, const QSt
     if (!backupError.isEmpty())
         return backupError;
 
-    const bool useEos = isUcMode(state) && peImageBits(executable) == 64;
-    const auto detected = useEos ? detectGameComponents(root.path(), executable) : GameDetection{};
-    const auto effectivePhoton = ucPhotonEffectiveConfig(photon, detected.photon);
-    QString error = syncUcPlugins(detected, statePath, appDir, executable, state, effectivePhoton);
+    QString error;
+    UcEosConfig effectiveEos{};
+    UcPhotonConfig effectivePhoton{};
+    if (isUcMode(state) && peImageBits(executable) == 64) {
+        const auto detected = detectGameComponents(root.path(), executable);
+        effectiveEos = eos;
+        effectivePhoton = ucPhotonEffectiveConfig(photon, detected.photon);
+        error = syncUcPlugins(detected, statePath, appDir, state, effectivePhoton, PluginAction::Install);
+    }
     if (error.isEmpty()
         && (!online || setOnlineFixOverlayEnabled(root.path(), false, &error))
         && save(dll, incoming)
         && save(appIdPath, isUcMode(state) ? QByteArray(kUcMultiplayerId) : appId.toLatin1())
-        && writeUcConfigForMode(configPath, mode, appId, useEos ? eos : UcEosConfig{},
-                                useEos ? effectivePhoton : UcPhotonConfig{}))
+        && writeUcConfigForMode(configPath, mode, appId, effectiveEos, effectivePhoton))
         return {};
     const QString restoreError = restore(root, statePath, state);
     if (!restoreError.isEmpty())
@@ -1077,6 +1085,70 @@ static bool migrateUcLayout(const QDir& root, const QString& statePath, QJsonObj
     return true;
 }
 
+// A null buffer denotes an absent file, distinct from a saved empty file.
+struct OfflineAppIdMigration {
+    QString oldPath;
+    QString newPath;
+    QByteArray oldId;
+    QByteArray newId;
+    bool oldWritten = false;
+    bool newWritten = false;
+
+    static bool read(const QString& path, QByteArray& data)
+    {
+        const QFileInfo file(path);
+        if (file.isSymLink())
+            return false;
+        if (!file.exists())
+            return true;
+        data = fileData(path);
+        return !data.isNull();
+    }
+
+    bool capture(const QJsonObject& state)
+    {
+        return oldPath == newPath
+            || (read(oldPath, oldId) && read(newPath, newId)
+                && (oldId.isNull() || managedId(state, oldId.trimmed())));
+    }
+
+    static bool restore(const QString& path, const QByteArray& data)
+    {
+        if (data.isNull())
+            return !QFileInfo::exists(path) || QFile::remove(path);
+        return save(path, data);
+    }
+
+    bool apply(QJsonObject& next)
+    {
+        if (oldPath == newPath)
+            return true;
+        const auto key = QStringLiteral("originalAppId");
+        const auto previous = next.value(key);
+        if (previous.isUndefined()) {
+            if (!restore(oldPath, {}))
+                return false;
+        } else if (!save(oldPath, QByteArray::fromBase64(previous.toString().toLatin1()))) {
+            return false;
+        }
+        oldWritten = true;
+        if (newId.isNull())
+            next.remove(key);
+        else
+            next.insert(key, QString::fromLatin1(newId.toBase64()));
+        newWritten = save(newPath, next.value(QStringLiteral("appId")).toString().toLatin1());
+        return newWritten;
+    }
+
+    void rollback() const
+    {
+        if (newWritten)
+            restore(newPath, newId);
+        if (oldWritten)
+            restore(oldPath, oldId);
+    }
+};
+
 // An earlier Offline Mode selection could pick a duplicate Steam API DLL beside
 // the executable instead of the copy the engine actually loads. Move the active
 // replacement (and its app ID file) to the engine copy in place.
@@ -1101,61 +1173,19 @@ static bool migrateOfflineLayout(const QDir& root, const QString& statePath, QJs
         || QFileInfo(oldDll).canonicalFilePath() == QFileInfo(desiredDll).canonicalFilePath())
         return true;
 
-    const QString oldDir = QFileInfo(oldDll).absolutePath();
-    const QString newDir = QFileInfo(desiredDll).absolutePath();
-    const QString oldApp = QDir(oldDir).filePath(QLatin1String(kAppId));
-    const QString newApp = QDir(newDir).filePath(QLatin1String(kAppId));
-    QByteArray oldId, newId;
-    if (oldDir != newDir) {
-        if (QFileInfo(oldApp).isSymLink() || QFileInfo(newApp).isSymLink())
-            return false;
-        if (QFileInfo::exists(oldApp)) {
-            oldId = fileData(oldApp);
-            if (oldId.isNull() || !managedId(state, oldId.trimmed()))
-                return false;
-        }
-        if (QFileInfo::exists(newApp)) {
-            newId = fileData(newApp);
-            if (newId.isNull())
-                return false;
-        }
-    }
-
-    bool oldWritten = false, newWritten = false;
-    auto rollbackIds = qScopeGuard([&] {
-        if (newWritten)
-            newId.isNull() ? QFile::remove(newApp) : save(newApp, newId);
-        if (oldWritten)
-            oldId.isNull() ? QFile::remove(oldApp) : save(oldApp, oldId);
-    });
+    OfflineAppIdMigration ids{QFileInfo(oldDll).dir().filePath(QLatin1String(kAppId)),
+                              QFileInfo(desiredDll).dir().filePath(QLatin1String(kAppId))};
+    if (!ids.capture(state))
+        return false;
+    auto rollbackIds = qScopeGuard([&] { ids.rollback(); });
     DllMigration migration;
     QJsonObject next = state;
     bool changed = false;
     if (!migrateDllTarget(migration, root, exeInfo, bits, state, next, changed))
         return false;
-    if (oldDir != newDir) {
-        const QByteArray managed = state.value(QStringLiteral("appId")).toString().toLatin1();
-        if (state.contains(QStringLiteral("originalAppId"))) {
-            const auto previous = QByteArray::fromBase64(
-                state.value(QStringLiteral("originalAppId")).toString().toLatin1());
-            if (!save(oldApp, previous))
-                return false;
-        } else if (QFileInfo::exists(oldApp) && !QFile::remove(oldApp)) {
-            return false;
-        }
-        oldWritten = true;
-        if (!newId.isNull()) {
-            next.insert(QStringLiteral("originalAppId"), QString::fromLatin1(newId.toBase64()));
-        } else {
-            next.remove(QStringLiteral("originalAppId"));
-        }
-        if (!save(newApp, managed))
-            return false;
-        newWritten = true;
-    }
     if (!changed)
         return true;
-    if (!save(statePath, QJsonDocument(next).toJson()))
+    if (!ids.apply(next) || !save(statePath, QJsonDocument(next).toJson()))
         return false;
     rollbackIds.dismiss();
     migration.commit();
@@ -1220,27 +1250,11 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
         ? game->ucPhotonConfig : parsed->photon;
     const auto effectivePhoton = ucPhotonEffectiveConfig(sourcePhoton, detected.photon);
     if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
-        if (!ensureUcEosPlugin(statePath, pluginDir, state)) {
+        const auto failure = syncUcPlugins(detected, statePath, pluginDir, state,
+                                           effectivePhoton, PluginAction::Repair);
+        if (!failure.isEmpty()) {
             if (error)
-                *error = message("Could not repair EOS_custom.dll. Check the plugin folder and game permissions.");
-            return false;
-        }
-        if (!syncUcUnityAuthPlugin(statePath, pluginDir, state,
-                                   ucNeedsUnityAuthPlugin(detected))) {
-            if (error)
-                *error = message("Could not repair unity_auth_bypass.dll. Check the plugin folder and game permissions.");
-            return false;
-        }
-        if (!syncUcPhotonPlugin(statePath, pluginDir, state,
-                                ucNeedsPhotonPlugin(detected, effectivePhoton))) {
-            if (error)
-                *error = message("Could not repair photon_universal.dll. Check the plugin folder and game permissions.");
-            return false;
-        }
-        if (!syncUcOverlayProxy(statePath, pluginDir, state,
-                                ucNeedsEarlyOverlayProxy(detected, gameId))) {
-            if (error)
-                *error = message("Could not repair the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
+                *error = failure;
             return false;
         }
     }

@@ -389,6 +389,78 @@ QStringList SteamlessService::collectExeCandidates(const QString& installPath)
     return candidates;
 }
 
+namespace {
+
+QString installBundledCli(const QString& root, const QString& kitCli)
+{
+    // Keep incomplete copies outside the directory scanned by cliPath().
+    QTemporaryDir staging(root + QStringLiteral("-kit-XXXXXX"));
+    const QString destination = QDir(root).filePath(QStringLiteral("kit"));
+    const QFileInfo cli(kitCli);
+    if (!staging.isValid() || !copyDirectoryFiles(cli.absolutePath(), staging.path())
+        || !QFileInfo(staging.filePath(cli.fileName())).isFile()
+        || !QDir().rename(staging.path(), destination))
+        return {};
+    staging.setAutoRemove(false);
+    return QDir(destination).filePath(cli.fileName());
+}
+
+QJsonObject steamlessArchive(const QJsonArray& assets)
+{
+    QJsonObject fallback;
+    for (const auto& value : assets) {
+        const auto asset = value.toObject();
+        const auto name = asset.value(QStringLiteral("name")).toString();
+        if (!name.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)
+            || asset.value(QStringLiteral("browser_download_url")).toString().isEmpty())
+            continue;
+        if (name.contains(QStringLiteral("win-x64"), Qt::CaseInsensitive))
+            return asset;
+        if (fallback.isEmpty())
+            fallback = asset;
+    }
+    return fallback;
+}
+
+bool downloadSteamless(const QString& root, QString* errorOut)
+{
+    QNetworkAccessManager nam;
+    QNetworkRequest request(QUrl(
+        QStringLiteral("https://api.github.com/repos/atom0s/Steamless/releases/latest")));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Arachnel"));
+    request.setTransferTimeout(20000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply = nam.get(request);
+    QEventLoop loop;
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    if (reply->error() != QNetworkReply::NoError) {
+        if (errorOut)
+            *errorOut = reply->errorString();
+        return false;
+    }
+
+    const auto release = QJsonDocument::fromJson(reply->readAll()).object();
+    const auto archive = steamlessArchive(release.value(QStringLiteral("assets")).toArray());
+    if (archive.isEmpty()) {
+        if (errorOut)
+            *errorOut = QCoreApplication::translate("Core", "No Steamless release asset found");
+        return false;
+    }
+
+    const auto url = archive.value(QStringLiteral("browser_download_url")).toString();
+    const auto zipPath = root + QStringLiteral("/.download/steamless.zip");
+    if (!downloadToFile(url, zipPath, errorOut))
+        return false;
+    const bool extracted = extractZipArchive(zipPath, root, errorOut);
+    QFile::remove(zipPath);
+    return extracted;
+}
+
+} // namespace
+
 bool SteamlessService::ensureTool(QString* errorOut)
 {
 #if !defined(Q_OS_WIN)
@@ -401,109 +473,24 @@ bool SteamlessService::ensureTool(QString* errorOut)
 #endif
 
     if (!isAvailable()) {
-        // The steamidra plugin ships Steamless with its Online Fix kit; reuse it
-        // instead of requiring a network download.
-        const QString kitCli = kitSteamlessCli();
-        if (!kitCli.isEmpty()) {
-            const QString root = toolRoot();
-            // Keep incomplete copies outside the directory scanned by cliPath().
-            QTemporaryDir staging(root + QStringLiteral("-kit-XXXXXX"));
-            const QString destination = QDir(root).filePath(QStringLiteral("kit"));
-            const QFileInfo cli(kitCli);
-            if (!staging.isValid() || !copyDirectoryFiles(cli.absolutePath(), staging.path())
-                || !QFileInfo(staging.filePath(cli.fileName())).isFile()
-                || !QDir().rename(staging.path(), destination)) {
+        const auto root = toolRoot();
+        const auto bundled = kitSteamlessCli();
+        if (!bundled.isEmpty()) {
+            m_cachedCliPath = installBundledCli(root, bundled);
+            if (m_cachedCliPath.isEmpty()) {
                 if (errorOut)
                     *errorOut = QCoreApplication::translate("Core", "Could not install the bundled Steamless files.");
                 return false;
             }
-            staging.setAutoRemove(false);
-            m_cachedCliPath = QDir(destination).filePath(cli.fileName());
-            emit toolAvailableChanged();
-        }
-    }
-
-    if (!isAvailable()) {
-        QString assetUrl;
-        QString assetName;
-        {
-            QNetworkAccessManager nam;
-            QNetworkRequest request(QUrl(
-                QStringLiteral("https://api.github.com/repos/atom0s/Steamless/releases/latest")));
-            request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Arachnel"));
-            request.setTransferTimeout(20000);
-            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                                 QNetworkRequest::NoLessSafeRedirectPolicy);
-            QNetworkReply* reply = nam.get(request);
-            QEventLoop loop;
-            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-            loop.exec();
-
-            if (reply->error() != QNetworkReply::NoError) {
+        } else {
+            if (!downloadSteamless(root, errorOut))
+                return false;
+            m_cachedCliPath = findFileInTree(root, QStringLiteral("Steamless.CLI.exe"));
+            if (m_cachedCliPath.isEmpty()) {
                 if (errorOut)
-                    *errorOut = reply->errorString();
-                reply->deleteLater();
+                    *errorOut = QCoreApplication::translate("Core", "Steamless.CLI.exe not found in release");
                 return false;
             }
-
-            const QJsonObject release = QJsonDocument::fromJson(reply->readAll()).object();
-            const QJsonArray assets = release.value(QStringLiteral("assets")).toArray();
-            for (const QJsonValue& value : assets) {
-                const QString name = value.toObject().value(QStringLiteral("name")).toString();
-                if (name.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)
-                    && name.contains(QStringLiteral("win-x64"), Qt::CaseInsensitive)) {
-                    assetUrl =
-                        value.toObject().value(QStringLiteral("browser_download_url")).toString();
-                    assetName = name;
-                    break;
-                }
-            }
-            if (assetUrl.isEmpty()) {
-                for (const QJsonValue& value : assets) {
-                    const QString name = value.toObject().value(QStringLiteral("name")).toString();
-                    if (name.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)) {
-                        assetUrl = value.toObject()
-                                       .value(QStringLiteral("browser_download_url"))
-                                       .toString();
-                        assetName = name;
-                        break;
-                    }
-                }
-            }
-            reply->deleteLater();
-        }
-
-        if (assetUrl.isEmpty()) {
-            if (errorOut)
-                *errorOut =
-                    QCoreApplication::translate("Core", "No Steamless release asset found");
-            return false;
-        }
-
-        const QString root = toolRoot();
-        const QString zipPath = root + QStringLiteral("/.download/") + assetName;
-        QString downloadError;
-        if (!downloadToFile(assetUrl, zipPath, &downloadError)) {
-            if (errorOut)
-                *errorOut = downloadError;
-            return false;
-        }
-
-        QString extractError;
-        if (!extractZipArchive(zipPath, root, &extractError)) {
-            QFile::remove(zipPath);
-            if (errorOut)
-                *errorOut = extractError;
-            return false;
-        }
-        QFile::remove(zipPath);
-
-        m_cachedCliPath = findFileInTree(root, QStringLiteral("Steamless.CLI.exe"));
-        if (m_cachedCliPath.isEmpty()) {
-            if (errorOut)
-                *errorOut = QCoreApplication::translate(
-                    "Core", "Steamless.CLI.exe not found in release");
-            return false;
         }
         emit toolAvailableChanged();
     }

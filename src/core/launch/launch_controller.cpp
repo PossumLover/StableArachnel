@@ -1362,44 +1362,37 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
 bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,
                                             const OnlineFixOverlayState& overlay, SteamApiMode mode)
 {
+    const auto reject = [this](const QString& context, const QString& error) {
+        logLine(context + error);
+        if (m_hooks.notice)
+            m_hooks.notice(error);
+        return false;
+    };
     const bool ucOnline = mode == SteamApiMode::UcOnline2;
     QString repairError;
     if (!ucOnline && !prepareOfflineMode(game.installPath, &repairError)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update Offline Mode. Check the compatibility files.") : repairError;
-        logLine(QStringLiteral("[Compatibility files] ") + error);
-        if (m_hooks.notice)
-            m_hooks.notice(error);
-        return false;
+        return reject(QStringLiteral("[Compatibility files] "), error);
     }
     const QString executable = chooseLaunchExecutable(info, game);
     if (overlay.enabled || detectUnsteamOverlay(game.installPath).enabled
         || activeSteamApiDll(game.installPath, executable).isEmpty()) {
         const QString error = QCoreApplication::translate("OfflineMode",
             "The compatibility files have changed. Select Original files before changing the executable or compatibility files.");
-        logLine(QStringLiteral("[Compatibility files] ") + error);
-        if (m_hooks.notice)
-            m_hooks.notice(error);
-        return false;
+        return reject(QStringLiteral("[Compatibility files] "), error);
     }
 
     if (ucOnline) {
         const auto error = ucSteamClientError(steamStatus());
-        if (!error.isEmpty()) {
-            logLine(QStringLiteral("[Steam client] ") + error);
-            if (m_hooks.notice)
-                m_hooks.notice(error);
-            return false;
-        }
+        if (!error.isEmpty())
+            return reject(QStringLiteral("[Steam client] "), error);
     }
     const QString appId = realSteamAppId(game);
     if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
-        logLine(QStringLiteral("[Compatibility files] ") + error);
-        if (m_hooks.notice)
-            m_hooks.notice(error);
-        return false;
+        return reject(QStringLiteral("[Compatibility files] "), error);
     }
     if (ucOnline)
         info.environmentExtras.insert(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"), QStringLiteral("1"));
@@ -1414,29 +1407,7 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
                     .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
-        const auto detected = detectGameComponents(game.installPath, executable);
-        if (detected.eosSdk) {
-            logLine(QStringLiteral("Epic Online Services SDK detected."));
-            if (detected.windowsBits == 64)
-                logLine(ucEosPluginPresent(managedSteamExecutable(game.installPath))
-                            ? QStringLiteral("EOS_custom plugin installed.")
-                            : QStringLiteral("EOS_custom plugin missing or unreadable."));
-        }
-        if (detected.unityGamingServices && detected.windowsBits == 64
-            && detected.runtime == QStringLiteral("IL2CPP")) {
-            logLine(QStringLiteral("Unity Gaming Services detected."));
-            logLine(ucUnityAuthPluginPresent(managedSteamExecutable(game.installPath))
-                        ? QStringLiteral("unity_auth_bypass plugin installed.")
-                        : QStringLiteral("unity_auth_bypass plugin missing or unreadable."));
-        }
-        if (detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
-            && !detected.photon.isEmpty()) {
-            logLine(QStringLiteral("Photon components detected: %1")
-                        .arg(detected.photon.join(QStringLiteral(", "))));
-            logLine(ucPhotonPluginPresent(managedSteamExecutable(game.installPath))
-                        ? QStringLiteral("photon_universal plugin installed.")
-                        : QStringLiteral("photon_universal plugin not installed."));
-        }
+        logUcComponents(game.installPath, executable);
     } else {
         info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
         info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
@@ -1445,6 +1416,34 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     logLine(ucOnline ? QCoreApplication::translate("OfflineMode", "Launching with UC-ONLINE2.")
                      : QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
     return true;
+}
+
+void LaunchController::logUcComponents(const QString& installPath, const QString& executable)
+{
+    const auto detected = detectGameComponents(installPath, executable);
+    const auto managedExe = managedSteamExecutable(installPath);
+    if (detected.eosSdk) {
+        logLine(QStringLiteral("Epic Online Services SDK detected."));
+        if (detected.windowsBits == 64)
+            logLine(ucEosPluginPresent(managedExe)
+                        ? QStringLiteral("EOS_custom plugin installed.")
+                        : QStringLiteral("EOS_custom plugin missing or unreadable."));
+    }
+    if (detected.unityGamingServices && detected.windowsBits == 64
+        && detected.runtime == QStringLiteral("IL2CPP")) {
+        logLine(QStringLiteral("Unity Gaming Services detected."));
+        logLine(ucUnityAuthPluginPresent(managedExe)
+                    ? QStringLiteral("unity_auth_bypass plugin installed.")
+                    : QStringLiteral("unity_auth_bypass plugin missing or unreadable."));
+    }
+    if (detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity")
+        && !detected.photon.isEmpty()) {
+        logLine(QStringLiteral("Photon components detected: %1")
+                    .arg(detected.photon.join(QStringLiteral(", "))));
+        logLine(ucPhotonPluginPresent(managedExe)
+                    ? QStringLiteral("photon_universal plugin installed.")
+                    : QStringLiteral("photon_universal plugin not installed."));
+    }
 }
 
 void LaunchController::runSteamless(const LibraryGame& game)

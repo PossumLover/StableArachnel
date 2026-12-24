@@ -190,6 +190,19 @@ QJsonObject versions(const QJsonValue& entry)
     return entry.toObject();
 }
 
+// Keep the last committed versions available until both library files are safe.
+QJsonObject stageSecrets(QJsonObject staged, const QJsonObject& retained)
+{
+    for (auto it = retained.constBegin(); it != retained.constEnd(); ++it) {
+        auto values = versions(staged.value(it.key()));
+        const auto keep = it.value().toObject();
+        for (auto v = keep.constBegin(); v != keep.constEnd(); ++v)
+            values.insert(v.key(), v.value());
+        staged.insert(it.key(), values);
+    }
+    return staged;
+}
+
 QByteArray sanitizedBackup(const QJsonArray& games, const QByteArray& original,
                            const QSet<QString>& cleared, QJsonObject& retained,
                            const QJsonObject& disk)
@@ -309,14 +322,7 @@ bool LibraryStore::writeLibrary(const QJsonArray& array, QString& error)
     }
     const auto backup = rotate ? previous : inspect(backupPath(m_filePath));
     const auto bytes = sanitizedBackup(backup.games, backup.bytes, cleared, retained, disk);
-    QJsonObject staged = disk;
-    for (auto it = retained.constBegin(); it != retained.constEnd(); ++it) {
-        auto values = versions(staged.value(it.key()));
-        const auto keep = it.value().toObject();
-        for (auto v = keep.constBegin(); v != keep.constEnd(); ++v)
-            values.insert(v.key(), v.value());
-        staged.insert(it.key(), values);
-    }
+    const auto staged = stageSecrets(disk, retained);
     if (m_secretsReadable && staged != disk && !saveEosSecrets(staged, error))
         return false;
     if (rotate && !writeBytes(backupPath(m_filePath), bytes, error))
