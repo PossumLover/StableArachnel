@@ -23,14 +23,15 @@ struct UcPhotonConfig {
 };
 
 UcPhotonConfig normalizeUcPhotonConfig(const UcPhotonConfig& config);
-/** Fill empty app IDs for the detected flavors from Sprout's shared Photon applications. */
-UcPhotonConfig ucPhotonEffectiveConfig(const UcPhotonConfig& config,
-                                       const QStringList& components);
-/** True when the effective config can redirect every detected Photon flavor. */
-bool ucPhotonConfigReady(const UcPhotonConfig& config, bool realtime, bool fusion, bool voice);
-bool ucPhotonConfigReadyForComponents(const UcPhotonConfig& config, const QStringList& components);
+struct ResolvedPhotonConfig {
+    UcPhotonConfig config;
+    bool ready = false;
+};
+
+ResolvedPhotonConfig resolveUcPhotonConfig(const UcPhotonConfig& overrides,
+                                           const QStringList& components);
 bool ucPhotonConfigEmpty(const UcPhotonConfig& config);
-QString ucPhotonLengthError(const UcPhotonConfig& config);
+QString ucPhotonValidationError(const UcPhotonConfig& config);
 QVariantMap ucPhotonConfigMap(const UcPhotonConfig& config);
 UcPhotonConfig ucPhotonConfigFromMap(const QVariantMap& config);
 

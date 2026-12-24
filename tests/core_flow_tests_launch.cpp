@@ -1059,7 +1059,7 @@ void CoreFlowTests::ucPhotonSettings()
         "PhotonAppIdVoice=25fb1a8d-52ba-4fc8-997f-db6efdebff14\nForcedAuthType=0\n"));
 
     QVERIFY(library->setGameUcSettings(game.id, {
-        {"photon", true}, {"realtimeAppId", "rt-guid"}, {"voiceAppId", "voice-guid"},
+        {"photon", true}, {"realtimeAppId", "11111111-1111-4111-8111-111111111111"}, {"voiceAppId", "22222222-1111-4111-8111-222222222222"},
         {"fusionAppId", ""}, {"nickname", "Nick"}, {"keepGameApp", false}, {"verboseLog", true},
     }));
     const auto configured = details();
@@ -1067,33 +1067,39 @@ void CoreFlowTests::ucPhotonSettings()
     QVERIFY(configured.value("ucPhotonPluginPresent").toBool());
     QVERIFY(QFileInfo::exists(plugin));
     const QVariantMap stored = configured.value("ucPhotonConfig").toMap();
-    QCOMPARE(stored.value("realtimeAppId").toString(), QStringLiteral("rt-guid"));
-    QCOMPARE(stored.value("voiceAppId").toString(), QStringLiteral("voice-guid"));
+    QCOMPARE(stored.value("realtimeAppId").toString(), QStringLiteral("11111111-1111-4111-8111-111111111111"));
+    QCOMPARE(stored.value("voiceAppId").toString(), QStringLiteral("22222222-1111-4111-8111-222222222222"));
     QCOMPARE(stored.value("nickname").toString(), QStringLiteral("Nick"));
     QVERIFY(stored.value("verboseLog").toBool());
     QVERIFY(!core.m_library.gameInfo(game.id).contains("ucPhotonConfig"));
     QCOMPARE(core.m_libraryStore.gameById(game.id)->ucPhotonConfig.realtimeAppId,
-             QStringLiteral("rt-guid"));
-    QVERIFY(readIni().endsWith("[Realtime]\nPhotonAppIdRealtime=rt-guid\n"
-                               "PhotonAppIdVoice=voice-guid\nNickname=Nick\n"
+             QStringLiteral("11111111-1111-4111-8111-111111111111"));
+    QVERIFY(readIni().endsWith("[Realtime]\nPhotonAppIdRealtime=11111111-1111-4111-8111-111111111111\n"
+                               "PhotonAppIdVoice=22222222-1111-4111-8111-222222222222\nNickname=Nick\n"
                                "ForcedAuthType=0\nVerboseLog=1\n"));
     QVERIFY(!readIni().contains("[EOS]"));
 
     const auto before = readIni();
     QVERIFY(!library->setGameUcSettings(game.id, {
-        {"photon", true}, {"realtimeAppId", QString(64, QLatin1Char('x'))},
+        {"photon", true}, {"voiceAppId", "bad-guid"},
     }));
     QCOMPARE(readIni(), before);
 
+    // A directory in place of the plugin blocks repair. Neither the generated
+    // INI nor the library should accept new settings on failure.
     QVERIFY(QFile::remove(plugin));
-    QVERIFY(dir.mkdir(plugin));
+    QVERIFY(QDir().mkdir(plugin));
     QVERIFY(!library->setGameUcSettings(game.id, {
-        {"photon", true}, {"realtimeAppId", "unsaved"},
+        {"photon", true}, {"nickname", "Unapplied"},
     }));
     QCOMPARE(readIni(), before);
-    QCOMPARE(core.m_libraryStore.gameById(game.id)->ucPhotonConfig.realtimeAppId,
-             QStringLiteral("rt-guid"));
-    QVERIFY(dir.rmdir(plugin));
+    QCOMPARE(core.m_libraryStore.gameById(game.id)->ucPhotonConfig.nickname, QStringLiteral("Nick"));
+    QVERIFY(QDir().rmdir(plugin));
+
+    QVERIFY(!library->setGameUcSettings(game.id, {
+        {"photon", true}, {"realtimeAppId", QString(64, QLatin1Char('x'))},
+    }));
+    QCOMPARE(readIni(), before);
 
     QVERIFY(library->setGameUcSettings(game.id, {
         {"photon", true}, {"keepGameApp", true}, {"verboseLog", false},
@@ -1115,8 +1121,8 @@ void CoreFlowTests::ucPhotonSettings()
         persisted.id = "persist";
         persisted.title = "Persist";
         persisted.installPath = install.path();
-        persisted.ucPhotonConfig.realtimeAppId = " rt-guid ";
-        persisted.ucPhotonConfig.fusionAppId = "fusion-guid";
+        persisted.ucPhotonConfig.realtimeAppId = " 11111111-1111-4111-8111-111111111111 ";
+        persisted.ucPhotonConfig.fusionAppId = "33333333-1111-4111-8111-333333333333";
         persisted.ucPhotonConfig.keepGameApp = true;
         store.upsertGame(persisted);
         store.flush();
@@ -1125,8 +1131,8 @@ void CoreFlowTests::ucPhotonSettings()
     loaded.load();
     const auto* persisted = loaded.gameById("persist");
     QVERIFY(persisted);
-    QCOMPARE(persisted->ucPhotonConfig.realtimeAppId, QStringLiteral("rt-guid"));
-    QCOMPARE(persisted->ucPhotonConfig.fusionAppId, QStringLiteral("fusion-guid"));
+    QCOMPARE(persisted->ucPhotonConfig.realtimeAppId, QStringLiteral("11111111-1111-4111-8111-111111111111"));
+    QCOMPARE(persisted->ucPhotonConfig.fusionAppId, QStringLiteral("33333333-1111-4111-8111-333333333333"));
     QVERIFY(persisted->ucPhotonConfig.keepGameApp);
 }
 

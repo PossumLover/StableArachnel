@@ -19,6 +19,13 @@ ColumnLayout {
     readonly property bool hasCustomConfig: !!(config.realtimeAppId || config.voiceAppId
                                                  || config.fusionAppId || config.nickname)
 
+    component AppIdField: AppTextField {
+        Layout.fillWidth: true
+        readonly property string value: text.trim()
+        readonly property bool valid: !value || (value !== "00000000-0000-0000-0000-000000000000"
+            && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value))
+    }
+
     component FieldLabel: MD.Label {
         Layout.fillWidth: true
         typescale: MD.Token.typescale.label_large
@@ -114,28 +121,36 @@ ColumnLayout {
         }
 
         FieldLabel { text: qsTr("Photon Realtime App ID") }
-        AppTextField {
+        AppIdField {
             id: photonRealtimeAppId
             objectName: "photonRealtimeAppId"
-            Layout.fillWidth: true
             Accessible.name: qsTr("Photon Realtime App ID")
             placeholderText: qsTr("Realtime or PUN application GUID")
         }
         FieldLabel { text: qsTr("Photon Voice App ID (optional)") }
-        AppTextField {
+        AppIdField {
             id: photonVoiceAppId
             objectName: "photonVoiceAppId"
-            Layout.fillWidth: true
             Accessible.name: qsTr("Photon Voice App ID")
             placeholderText: qsTr("Voice application GUID for voice-chat games")
         }
         FieldLabel { text: qsTr("Photon Fusion App ID") }
-        AppTextField {
+        AppIdField {
             id: photonFusionAppId
             objectName: "photonFusionAppId"
-            Layout.fillWidth: true
             Accessible.name: qsTr("Photon Fusion App ID")
             placeholderText: qsTr("Fusion application GUID")
+        }
+        MD.Label {
+            id: guidError
+            objectName: "photonGuidError"
+            Layout.fillWidth: true
+            readonly property bool invalid: !photonRealtimeAppId.valid || !photonVoiceAppId.valid
+                                            || !photonFusionAppId.valid
+            visible: invalid
+            text: qsTr("Enter a valid GUID for each App ID or leave it blank.")
+            color: MD.Token.color.error
+            wrapMode: Text.WordWrap
         }
         FieldLabel { text: qsTr("Nickname (optional)") }
         AppTextField {
@@ -159,14 +174,14 @@ ColumnLayout {
             Layout.fillWidth: true
             mdState.type: MD.Enum.BtFilledTonal
             objectName: "savePhotonSettings"
-            enabled: panel.canSave
+            enabled: panel.canSave && !guidError.invalid
             text: qsTr("Save Photon settings")
             onClicked: {
                 const values = {
                     photon: true,
-                    realtimeAppId: photonRealtimeAppId.text,
-                    voiceAppId: photonVoiceAppId.text,
-                    fusionAppId: photonFusionAppId.text,
+                    realtimeAppId: photonRealtimeAppId.value,
+                    voiceAppId: photonVoiceAppId.value,
+                    fusionAppId: photonFusionAppId.value,
                     nickname: photonNickname.text,
                     keepGameApp: photonKeepGameApp.checked,
                     verboseLog: photonVerboseLog.checked

@@ -1,5 +1,10 @@
-#include "uc_eos_plugin.h"
+#include "uc_plugins.h"
 
+#include "game_detection.h"
+#include "uc_overlay_proxy.h"
+#include "uc_photon_config.h"
+
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -186,6 +191,21 @@ QDir runtimePluginDirectory(const QString& executable)
     return dir;
 }
 
+bool ucNeedsEarlyOverlayProxy(const GameDetection& detected, const QString& appId)
+{
+    // Phasmophobia inventories files beside its executable and aborts on an
+    // unrecognised version.dll (upstream's patcher skips it too).
+    if (appId == QStringLiteral("739630"))
+        return false;
+    if (detected.windowsBits != 64 || detected.engine != QStringLiteral("Unity"))
+        return false;
+    for (const auto& library : detected.steamLibraries) {
+        if (library.contains(QStringLiteral("_Data/Plugins/"), Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+}
+
 bool pluginPresent(const QDir& dir, const UcPluginSpec& spec)
 {
     return usablePlugin(validatedUcPluginPath(dir, spec.file));
@@ -211,21 +231,26 @@ bool ucPhotonPluginPresent(const QString& executable)
         && pluginPresent(runtimePluginDirectory(executable), kPhotonPlugin);
 }
 
-bool ensureUcEosPlugin(const QString& statePath, const QDir& dir, QJsonObject& state)
+QString syncUcPlugins(const QString& statePath, const QDir& appDir, QJsonObject& state,
+                      const GameDetection& detected, const ResolvedPhotonConfig& photon)
 {
-    return syncUcPlugin(kEosPlugin, statePath, dir, state, true);
-}
-
-bool syncUcUnityAuthPlugin(const QString& statePath, const QDir& dir, QJsonObject& state,
-                           bool needed)
-{
-    return syncUcPlugin(kUnityPlugin, statePath, dir, state, needed);
-}
-
-bool syncUcPhotonPlugin(const QString& statePath, const QDir& dir, QJsonObject& state,
-                        bool needed)
-{
-    return syncUcPlugin(kPhotonPlugin, statePath, dir, state, needed);
+    const bool unity = detected.windowsBits == 64 && detected.engine == QStringLiteral("Unity");
+    const bool needsUnityAuth = unity && detected.runtime == QStringLiteral("IL2CPP")
+        && detected.unityGamingServices;
+    if (!syncUcPlugin(kEosPlugin, statePath, appDir, state, true))
+        return QCoreApplication::translate("OfflineMode",
+            "Could not update EOS_custom.dll. Check the plugin folder and game permissions.");
+    if (!syncUcPlugin(kUnityPlugin, statePath, appDir, state, needsUnityAuth))
+        return QCoreApplication::translate("OfflineMode",
+            "Could not update unity_auth_bypass.dll. Check the plugin folder and game permissions.");
+    if (!syncUcPlugin(kPhotonPlugin, statePath, appDir, state, unity && photon.ready))
+        return QCoreApplication::translate("OfflineMode",
+            "Could not update photon_universal.dll. Check the plugin folder and game permissions.");
+    const auto appId = state.value(QStringLiteral("appId")).toString();
+    if (!syncUcOverlayProxy(statePath, appDir, state, ucNeedsEarlyOverlayProxy(detected, appId)))
+        return QCoreApplication::translate("OfflineMode",
+            "Could not update the UC-ONLINE2 overlay proxy. Check the game folder permissions.");
+    return {};
 }
 
 bool removeRecordedUcPlugin(const QDir& dir, const QJsonObject& state)
