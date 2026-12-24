@@ -106,7 +106,7 @@ void GameMetadataService::loadCache()
                 metadata.coverUrl.clear();
                 metadata.sizeLabel.clear();
             }
-            m_cache.insert(it.key(), metadata);
+            cacheMetadataLocked(it.key(), metadata);
         }
     }
     if (scrubWrongAppIds)
@@ -154,6 +154,31 @@ GameMetadata GameMetadataService::metadataForTitle(const QString& title) const
 {
     QReadLocker locker(&m_cacheLock);
     return m_cache.value(title);
+}
+
+// Caller holds the cache write lock. Different sources can use different titles for one app.
+void GameMetadataService::cacheMetadataLocked(const QString& title, const GameMetadata& metadata)
+{
+    const auto old = m_cache.constFind(title);
+    if (old == m_cache.cend() || old->steamAppId != metadata.steamAppId) {
+        if (old != m_cache.cend())
+            m_titlesByAppId.remove(old->steamAppId, title);
+        if (!metadata.steamAppId.isEmpty())
+            m_titlesByAppId.insert(metadata.steamAppId, title);
+    }
+    m_cache.insert(title, metadata);
+}
+
+quint8 GameMetadataService::cachedPlayModes(const QString& steamAppId) const
+{
+    QReadLocker locker(&m_cacheLock);
+    quint8 modes = 0;
+    const auto [first, last] = m_titlesByAppId.equal_range(steamAppId);
+    for (auto it = first; it != last; ++it) {
+        const auto& genres = m_cache.constFind(it.value())->genres;
+        modes |= playModeMaskFromEntry(genres.split(u',', Qt::SkipEmptyParts), InstallKind::PortableArchive);
+    }
+    return modes;
 }
 
 void GameMetadataService::clearCachedCover(const QString& title)
@@ -300,8 +325,9 @@ void GameMetadataService::queueFetch(const QString& entryId, const QString& titl
         QWriteLocker locker(&m_cacheLock);
         cached = m_cache.value(title);
         if (!catalogAppId.isEmpty() && cached.steamAppId != catalogAppId) {
+            cached.genres.clear();
             cached.steamAppId = catalogAppId;
-            m_cache.insert(title, cached);
+            cacheMetadataLocked(title, cached);
         }
     }
     // Only catalog-provided ids skip store search. Cached search hits can be wrong
@@ -368,8 +394,10 @@ void GameMetadataService::queuePlayersRefresh(const QString& entryId, const QStr
     {
         QWriteLocker locker(&m_cacheLock);
         GameMetadata cached = m_cache.value(title);
+        if (cached.steamAppId != steamAppId.trimmed())
+            cached.genres.clear();
         cached.steamAppId = steamAppId.trimmed();
-        m_cache.insert(title, cached);
+        cacheMetadataLocked(title, cached);
     }
 
     if (m_inFlight.contains(entryId))
@@ -445,7 +473,7 @@ void GameMetadataService::finishCover(const QString& entryId, const QString& tit
 {
     {
         QWriteLocker locker(&m_cacheLock);
-        m_cache.insert(title, metadata);
+        cacheMetadataLocked(title, metadata);
     }
     m_saveTimer->start();
     m_inFlight.remove(entryId);

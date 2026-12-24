@@ -97,6 +97,23 @@ MD.Pane {
             compare(modeSpy.count, 1)
         }
 
+        function test_pendingAndPlayedModes() {
+            const status = findChild(advice, "modeStatus")
+            advice.details = {compatibilityMode: "online-fix", automaticTarget: "offline",
+                              automaticReason: "single", automaticMode: true}
+            verify(status.visible)
+            verify(status.text.includes("Next launch"))
+            verify(status.text.includes(advice.label("offline")))
+            advice.details = {compatibilityMode: "online-fix", automaticTarget: "offline",
+                              automaticReason: "single", preservingPlayedMode: true}
+            verify(status.visible)
+            verify(status.text.includes("played before"))
+            verify(!status.text.includes("Next launch"))
+            advice.details = {compatibilityMode: "online-fix", automaticTarget: "offline"}
+            verify(!status.visible)
+            advice.details = {}
+        }
+
         function test_automaticControls() {
             selector.automaticAvailable = true
             selector.automatic = true

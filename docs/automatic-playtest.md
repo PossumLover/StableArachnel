@@ -11,6 +11,8 @@ Use an installed game with two available modes. Back up saves and close the game
 
 - [ ] Try a single-player-only game with a matching Steam API library. Check that Automatic selects Offline Mode. Check a mixed single-player and co-op game and confirm it stays eligible for multiplayer.
 - [ ] Check a game without play-mode metadata and confirm Sprout does not label it single-player.
+- [ ] With both multiplayer modes available and no saved results, check that Automatic prefers UC-ONLINE2. Mark it Failed and confirm Online Fix is next. Reset the result after testing.
+- [ ] For a previously played game with no explicit mode choice, check that Sprout explains why it keeps the active mode when the recommendation differs.
 
 ## Saves and results
 

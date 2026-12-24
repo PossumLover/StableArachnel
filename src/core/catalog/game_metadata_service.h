@@ -62,6 +62,7 @@ public:
     bool cancelPendingCoverOnly(const QString& entryId);
     void clearCachedCover(const QString& title);
     GameMetadata metadataForTitle(const QString& title) const;
+    quint8 cachedPlayModes(const QString& steamAppId) const;
 
     /** Queue a lightweight CCU refresh for an already-known Steam app (discovery shelves). */
     void queuePlayersRefresh(const QString& entryId, const QString& title, const QString& steamAppId);
@@ -114,6 +115,8 @@ private:
     };
 
     QNetworkAccessManager* m_network = nullptr;
+    void cacheMetadataLocked(const QString& title, const GameMetadata& metadata);
+    QMultiHash<QString, QString> m_titlesByAppId;
     QHash<QString, GameMetadata> m_cache;
     mutable QReadWriteLock m_cacheLock;
     QList<PendingRequest> m_pending;

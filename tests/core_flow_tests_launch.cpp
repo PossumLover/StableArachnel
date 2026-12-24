@@ -675,6 +675,13 @@ void CoreFlowTests::automaticCompatibility()
     QVERIFY(details().value("automaticMode").toBool());
     QCOMPARE(details().value("automaticTarget").toString(), "offline");
     QCOMPARE(details().value("compatibilityMode").toString(), "original");
+    game.lastPlayedAt = "2026-10-10T11:14:18";
+    core.m_library.setGames({game});
+    QVERIFY(!details().value("automaticMode").toBool());
+    QVERIFY(details().value("preservingPlayedMode").toBool());
+    QCOMPARE(details().value("automaticTarget").toString(), "offline");
+    game.lastPlayedAt.clear();
+    core.m_library.setGames({game});
     QString summary;
     QVERIFY(library->prepareAutomaticCompatibility(game.id, summary));
     QVERIFY(summary.contains("offline"));
@@ -792,6 +799,8 @@ void CoreFlowTests::switchCompatibilityModes()
     const auto mode = [&] { return details().value("compatibilityMode").toString(); };
     auto* library = core.libraryFacade();
     QCOMPARE(mode(), "online-fix");
+    QVERIFY(details().value("automaticMode").toBool());
+    QCOMPARE(details().value("automaticTarget").toString(), "uc-online2");
     QVERIFY(details().value("windowsExecutable").toBool());
     QVERIFY(!details().value("separateMultiplayerSaves").toBool());
     createFiles(QDir(install.path()), {"uco_cloud/character0.ksd", "FreeTP/UserSaves/global.ksd"});
@@ -1474,6 +1483,21 @@ void CoreFlowTests::detailsEnrichMedia()
     QCOMPARE(metadata.value("trailerThumbnailUrl").toString(), QString("https://cache.example/trailer.jpg"));
     QVERIFY(!metadata.contains("steamStoreUrl"));
     QVERIFY(!metadata.contains("addonCount"));
+
+    game.id = "steam-12345";
+    game.title = "Renamed game";
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    QCOMPARE(core.catalogFacade()->entryDetails(game.id).value("playModeMask").toInt(), int(kPlayModeSingle));
+    game.genres = "Adventure, Online Co-op";
+    core.m_library.setGames({game});
+    QVERIFY(core.catalogFacade()->entryDetails(game.id).value("playModeMask").toInt() & kPlayModeCoop);
+    game.id = "steam-99999";
+    game.title = "Details fixture";
+    game.genres.clear();
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    QCOMPARE(core.catalogFacade()->entryDetails(game.id).value("playModeMask").toInt(), 0);
 
     const QVariantMap unknown = core.catalogFacade()->entryDetails("details-unknown-game");
     QVERIFY(!unknown.contains("title"));

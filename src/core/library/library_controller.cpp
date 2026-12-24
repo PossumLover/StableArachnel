@@ -302,7 +302,7 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         info.insert(QStringLiteral("eosSdkDetected"), detected.eosSdk);
         info.insert(QStringLiteral("multiplayerComponents"), detected.services);
         info.insert(QStringLiteral("steamApiPaths"), detected.steamLibraries);
-        // Offline Mode prefers a matching library beside the selected executable.
+        // Both automatic modes can resolve a matching library beside the selected executable.
         const QDir root(installPath);
         for (const auto& path : detected.steamLibraries) {
             if (QFileInfo(root, path).canonicalPath() == folder.canonicalPath()) {
@@ -321,7 +321,17 @@ QVariantMap LibraryController::entryDetails(const QString& entryId) const
     if (info.isEmpty())
         info = catalogInfo;
 
+    if (const auto* game = m_store ? m_store->gameById(entryId) : nullptr) {
+        const auto appId = realSteamAppId(*game);
+        if (!appId.isEmpty())
+            info.insert("steamAppId", appId);
+    }
     mergeCatalogDetails(info, catalogInfo);
+    const auto genres = info.value("genres").toString().split(u',', Qt::SkipEmptyParts);
+    int modes = playModeMaskFromEntry(genres, InstallKind::PortableArchive);
+    if (m_metadata)
+        modes |= m_metadata->cachedPlayModes(info.value("steamAppId").toString());
+    info.insert("playModeMask", modes);
     fillCachedMetadata(info);
     addStoreLinks(info);
     addCatalogFeatures(info, entryId);
@@ -377,10 +387,6 @@ void LibraryController::fillCachedMetadata(QVariantMap& info) const
         return;
 
     const GameMetadata metadata = m_metadata->metadataForTitle(title);
-    if (!metadata.steamAppId.isEmpty() && metadata.steamAppId == info.value("steamAppId").toString()) {
-        const auto categories = metadata.genres.split(u',', Qt::SkipEmptyParts);
-        info.insert("playModeMask", playModeMaskFromEntry(categories, InstallKind::PortableArchive));
-    }
     if (info.value(QStringLiteral("description")).toString().isEmpty()
         && !metadata.description.isEmpty())
         info.insert(QStringLiteral("description"), metadata.description);

@@ -7531,8 +7531,12 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
 <context>
     <name>CompatibilityAdvice</name>
     <message>
-        <source>The catalog lists single-player only.</source>
-        <translation>The catalog lists single-player only.</translation>
+        <source>Keeping %1 because you played before. Switching modes can change which saves you see.</source>
+        <translation>Keeping %1 because you played before. Switching modes can change which saves you see.</translation>
+    </message>
+    <message>
+        <source>This game is listed as single-player only.</source>
+        <translation>This game is listed as single-player only.</translation>
     </message>
     <message>
         <source>Keeping your offline profile until catalog data is available.</source>

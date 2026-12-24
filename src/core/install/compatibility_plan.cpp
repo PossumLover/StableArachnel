@@ -52,13 +52,13 @@ CompatibilityPlan chooseCompatibility(const QVariantMap& info, const QString& ap
         return {};
     const QString key = platform + "/" + appId + "/";
     const auto report = windowsReport(appId, platform, info.value("windowsBits").toInt());
-    const bool api = info.value("steamApiPaths").toStringList().size() == 1;
+    const bool api = info.value("adjacentSteamApi").toBool()
+        || info.value("steamApiPaths").toStringList().size() == 1;
     const bool fix = info.value("onlineFixCanToggle").toBool() || current == "online-fix";
     const auto usable = [&](const QString& mode) {
         if (results.value(key + mode).toString() == "failed")
             return false;
         if (mode == "online-fix") return fix;
-        if (mode == "offline" && info.value("adjacentSteamApi").toBool()) return true;
         if (mode == "uc-online2" || mode == "offline") return api || current == mode;
         return mode == "original";
     };
@@ -70,13 +70,13 @@ CompatibilityPlan chooseCompatibility(const QVariantMap& info, const QString& ap
         return {"uc-online2", "report", report};
     if (report.isEmpty() && singlePlayerOnly(info) && usable("offline"))
         return {"offline", "single", {}};
-    if (usable("online-fix"))
-        return {"online-fix", "package", report};
     // Losing catalog metadata temporarily must not move an offline save to a different profile.
     if (current == "offline" && !info.value("playModeMask").toInt() && usable(current))
         return {current, "keep", report};
     if (usable("uc-online2"))
         return {"uc-online2", "api", report};
+    if (usable("online-fix"))
+        return {"online-fix", "package", report};
     if (usable("original"))
         return {"original", "fallback", report};
     return {current, "exhausted", report};
@@ -99,9 +99,12 @@ void addCompatibilityPlan(QVariantMap& info, const QString& entryId, const QStri
     if (plan.target.isEmpty())
         return;
     const QString current = info.value("compatibilityMode").toString();
-    const bool fresh = (current == "online-fix" || (current == "original" && !info.value("onlineFixPresent").toBool()))
-        && info.value("lastPlayedAt").toString().isEmpty() && !info.value("playtimeMs").toLongLong();
-    info.insert("automaticMode", settings.value(preference(entryId), fresh).toBool());
+    const bool played = !info.value("lastPlayedAt").toString().isEmpty() || info.value("playtimeMs").toLongLong();
+    const bool fresh = !played && (current == "online-fix"
+        || (current == "original" && !info.value("onlineFixPresent").toBool()));
+    const auto key = preference(entryId);
+    info.insert("automaticMode", settings.value(key, fresh).toBool());
+    info.insert("preservingPlayedMode", played && !settings.contains(key));
     info.insert("automaticTarget", plan.target);
     info.insert("automaticReason", plan.reason);
     info.insert("compatibilityReport", plan.report);

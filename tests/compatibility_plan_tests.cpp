@@ -57,7 +57,16 @@ private slots:
 
         auto package = fresh;
         package["onlineFixCanToggle"] = true;
-        row("fresh-package-before-api", package, "online-fix", "package");
+        row("fresh-api-before-package", package, "uc-online2", "api");
+        auto bundled = package;
+        bundled["compatibilityMode"] = "online-fix";
+        row("active-package-before-first-launch", bundled, "uc-online2", "api");
+        row("worked-package-before-api", bundled, "online-fix", "personal",
+            {{"windows/42/online-fix", "worked"}});
+        row("failed-api-falls-back-to-package", bundled, "online-fix", "package",
+            {{"windows/42/uc-online2", "failed"}});
+        bundled["compatibilityMode"] = "offline";
+        row("keep-offline-with-package", bundled, "offline", "keep");
         auto singlePackage = single;
         singlePackage["onlineFixCanToggle"] = true;
         singlePackage["onlineFixRelevant"] = true;
@@ -68,7 +77,9 @@ private slots:
         singlePackage["adjacentSteamApi"] = true;
         row("single-with-unity-copy", singlePackage, "offline", "single");
         singlePackage["playModeMask"] = kPlayModeSingle | kPlayModeCoop;
-        row("mixed-with-package", singlePackage, "online-fix", "package");
+        row("mixed-with-adjacent-copy", singlePackage, "uc-online2", "api");
+        singlePackage.remove("adjacentSteamApi");
+        row("mixed-ambiguous-with-package", singlePackage, "online-fix", "package");
         auto noApi = fresh;
         noApi.remove("steamApiPaths");
         row("missing-api", noApi, "original", "fallback");
@@ -103,11 +114,11 @@ private slots:
 
         row("windows-joined", package, "uc-online2", "report", {}, "3883570", "windows", "joined");
         row("windows-servers", single, "uc-online2", "report", {}, "1203620", "windows", "servers");
-        row("linux-no-report", package, "online-fix", "package", {}, "3883570", "linux");
+        row("linux-no-report", package, "uc-online2", "api", {}, "3883570", "linux");
         auto x86 = package;
         x86["windowsBits"] = 32;
         x86["steamApiPaths"] = QStringList{"bin/steam_api.dll"};
-        row("windows-x86-no-report", x86, "online-fix", "package", {}, "3883570");
+        row("windows-x86-no-report", x86, "uc-online2", "api", {}, "3883570");
         row("personal-before-report", package, "original", "personal",
             {{"windows/3883570/original", "worked"}}, "3883570", "windows", "joined");
         row("failed-report-mode", package, "online-fix", "package",

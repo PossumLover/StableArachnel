@@ -172,6 +172,8 @@ void GameMetadataService::handleAssetsFinished(QNetworkReply* reply)
     {
         QWriteLocker locker(&m_cacheLock);
         metadata = m_cache.value(entryTitle);
+        if (metadata.steamAppId != appId)
+            metadata.genres.clear();
         metadata.steamAppId = appId;
 
         if (reply->error() == QNetworkReply::NoError) {
@@ -198,7 +200,7 @@ void GameMetadataService::handleAssetsFinished(QNetworkReply* reply)
         reply->deleteLater();
 
         if (!metadata.trailerUrl.isEmpty() || !metadata.coverUrl.isEmpty())
-            m_cache.insert(entryTitle, metadata);
+            cacheMetadataLocked(entryTitle, metadata);
     }
     if (!metadata.trailerUrl.isEmpty() || !metadata.coverUrl.isEmpty())
         m_saveTimer->start();
@@ -251,6 +253,8 @@ void GameMetadataService::handleDetailsFinished(QNetworkReply* reply)
     {
         QWriteLocker locker(&m_cacheLock);
         metadata = m_cache.value(entryTitle);
+        if (metadata.steamAppId != appId)
+            metadata.genres.clear();
         metadata.steamAppId = appId;
         metadata.coverUrl = coverUrl.isEmpty() ? metadata.coverUrl : coverUrl;
         metadata.descriptionLanguage = languageCode.trimmed().isEmpty() ? QStringLiteral("en")
@@ -313,7 +317,7 @@ void GameMetadataService::handleDetailsFinished(QNetworkReply* reply)
         }
 
         reply->deleteLater();
-        m_cache.insert(entryTitle, metadata);
+        cacheMetadataLocked(entryTitle, metadata);
     }
     m_saveTimer->start();
     emit metadataReady(entryId, metadata);
@@ -450,7 +454,7 @@ void GameMetadataService::handleDepotSizeFinished(QNetworkReply* reply)
         }
 
         reply->deleteLater();
-        m_cache.insert(entryTitle, metadata);
+        cacheMetadataLocked(entryTitle, metadata);
     }
     m_saveTimer->start();
     emit metadataReady(entryId, metadata);
@@ -517,7 +521,7 @@ void GameMetadataService::handlePlayersFinished(QNetworkReply* reply)
         }
 
         reply->deleteLater();
-        m_cache.insert(entryTitle, metadata);
+        cacheMetadataLocked(entryTitle, metadata);
     }
     m_saveTimer->start();
     m_inFlight.remove(entryId);

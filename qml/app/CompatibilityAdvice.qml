@@ -31,7 +31,7 @@ ColumnLayout {
     readonly property string reason: {
         switch (details.automaticReason) {
         case "personal": return qsTr("Worked in your multiplayer test")
-        case "single": return qsTr("The catalog lists single-player only.")
+        case "single": return qsTr("This game is listed as single-player only.")
         case "keep": return qsTr("Keeping your offline profile until catalog data is available.")
         case "package": return qsTr("Installed package detected. Multiplayer unverified.")
         case "api": return qsTr("Steam API detected. Multiplayer unverified.")
@@ -43,8 +43,11 @@ ColumnLayout {
     spacing: MD.Token.spacing.small
     MD.Label {
         Layout.fillWidth: true
-        visible: advice.automatic
-        text: advice.current === advice.suggestion ? qsTr("Active mode · %1").arg(advice.label(advice.current))
+        objectName: "modeStatus"
+        visible: advice.automatic || (!!advice.details.preservingPlayedMode && advice.current !== advice.suggestion)
+        text: !advice.automatic
+            ? qsTr("Keeping %1 because you played before. Switching modes can change which saves you see.").arg(advice.label(advice.current))
+            : advice.current === advice.suggestion ? qsTr("Active mode · %1").arg(advice.label(advice.current))
             : qsTr("Active · %1   /   Next launch · %2").arg(advice.label(advice.current)).arg(advice.label(advice.suggestion))
         typescale: MD.Token.typescale.title_small
         color: MD.Token.color.primary
