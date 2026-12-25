@@ -678,8 +678,9 @@ MD.BottomSheet {
 
                 MD.Label {
                     Layout.fillWidth: true
-                    visible: (root.info.artituxMode ?? "") !== "off"
-                            && Core.artitux.checked && !Core.artitux.ready
+                    visible: !!root.info.usesProton && Core.artitux.checked && !Core.artitux.ready
+                            && Core.artitux.requested(root.info.artituxMode ?? "",
+                                                      !!root.info.drmFlagged, Core.settings.artituxEnabled)
                     text: qsTr("Artitux requirements are not met yet. Check them in Settings → Launch.")
                     color: MD.Token.color.error
                     typescale: MD.Token.typescale.body_small

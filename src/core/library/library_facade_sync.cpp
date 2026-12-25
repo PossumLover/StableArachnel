@@ -325,50 +325,35 @@ int CoreController::recalculateLibraryUpdates(bool notify)
     return m_gameUpdates ? m_gameUpdates->recalculateLibraryUpdates(notify) : 0;
 }
 
-void CoreController::repairLibraryTitles()
+void CoreController::syncLibraryCatalogMetadata()
 {
-    // Games found by "Scan for installed games" are named after their folder (the Steam app id).
-    // Once the catalog knows them, show the real name everywhere.
     static const QRegularExpression digitsOnly(QStringLiteral("^[0-9]+$"));
+    auto games = m_libraryStore.games();
     bool changed = false;
-    for (const LibraryGame& game : m_libraryStore.games()) {
-        if (!digitsOnly.match(game.title.trimmed()).hasMatch())
-            continue;
+    for (qsizetype i = 0; i < games.size(); ++i) {
+        // Keep the snapshot shared until the first actual change.
+        const auto& game = games.at(i);
         const CatalogEntry* entry = m_catalogFacade->findCatalogEntry(game.id);
-        if (!entry || entry->title.trimmed().isEmpty() || entry->title == game.title)
+        if (!entry)
             continue;
-        LibraryGame fixed = game;
-        fixed.title = entry->title;
-        m_libraryStore.upsertGame(fixed);
+        const bool repairTitle = digitsOnly.match(game.title.trimmed()).hasMatch()
+            && !entry->title.trimmed().isEmpty() && entry->title != game.title;
+        if (!repairTitle && game.drmFlagged == entry->hasDrm)
+            continue;
+        games[i].drmFlagged = entry->hasDrm;
+        if (repairTitle)
+            games[i].title = entry->title;
         changed = true;
     }
-    if (changed)
+    if (changed) {
+        m_libraryStore.setGames(std::move(games));
         m_libraryFacade->syncLibraryFromStore();
-}
-
-void CoreController::syncLibraryDrmFlags()
-{
-    bool changed = false;
-    for (const LibraryGame& game : m_libraryStore.games()) {
-        const LibraryGame* current = m_libraryStore.gameById(game.id);
-        if (!current || !m_catalogFacade)
-            continue;
-        const CatalogEntry* entry = m_catalogFacade->findCatalogEntry(game.id);
-        if (!entry || current->drmFlagged == entry->hasDrm)
-            continue;
-        LibraryGame fixed = *current;
-        fixed.drmFlagged = entry->hasDrm;
-        m_libraryStore.upsertGame(fixed);
-        changed = true;
     }
-    if (changed)
-        m_libraryFacade->syncLibraryFromStore();
 }
 
 void CoreController::onCatalogReady()
 {
-    repairLibraryTitles();
-    syncLibraryDrmFlags();
+    syncLibraryCatalogMetadata();
     const int updates = recalculateLibraryUpdates(false);
     m_catalogFacade->refreshDiscovery();
 

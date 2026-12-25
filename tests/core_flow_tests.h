@@ -96,6 +96,8 @@ private slots:
     void resolveProtonLaunch();
     void resolveProtonArtituxLaunch();
     void artituxCheckParsing();
+    void artituxCheckLifecycle();
+    void artituxReleaseVerification();
     void artituxGameModePersistence();
     void artituxLiveInstallCheck();
     void artituxLiveKernelModule();

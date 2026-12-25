@@ -130,6 +130,9 @@ set(ARACHNEL_CORE_SOURCES
     src/core/runtime/proton_manager.cpp
     src/core/runtime/proton_manager_download.cpp
     src/core/runtime/artitux_service.cpp
+    src/core/runtime/artitux_checks.cpp
+    src/core/runtime/artitux_installer.cpp
+    src/core/runtime/artitux_kernel_module.cpp
     src/core/runtime/windows_runner.cpp
     src/core/launch/process_tracker.cpp
     src/core/launch/wine_error_probe.cpp

@@ -481,6 +481,9 @@ void LibraryController::addInstallDetails(QVariantMap& info, const QString& entr
 
     if (libraryGame)
         addCompatibilityPlan(info, entryId, realSteamAppId(*libraryGame));
+    const auto executable = libraryGame && !libraryGame->executableOverride.isEmpty()
+        ? libraryGame->executableOverride : probe.defaultExe;
+    info.insert(QStringLiteral("usesProton"), shouldUseProton(executable));
     if (!probe.defaultExe.isEmpty()) {
         info.insert(QStringLiteral("defaultExecutable"), probe.defaultExe);
         info.insert(QStringLiteral("defaultExecutableName"), QFileInfo(probe.defaultExe).fileName());

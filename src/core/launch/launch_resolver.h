@@ -12,6 +12,8 @@ namespace arachnel::core {
 
 class ProtonManager;
 
+bool shouldUseProton(const QString& executable);
+
 struct ResolvedLaunch {
     QString program;
     /** Proton itself, before Steam runtime or user wrappers are applied. */
@@ -71,8 +73,5 @@ ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& ga
 
 /** Wrap an already resolved Proton command with the Artitux command prefix. */
 void applyArtituxWrapper(ResolvedLaunch& resolved, const QString& artituxWrapper);
-
-/** Whether the global toggle or the per-game override enables Artitux. */
-bool artituxRequestedForGame(const SettingsStore& settings, const LibraryGame& game);
 
 } // namespace arachnel::core

@@ -18,8 +18,7 @@
     void persistSourcesToSettings();
     void onCatalogReady();
     void runAutoInstallUpdates();
-    void repairLibraryTitles();
-    void syncLibraryDrmFlags();
+    void syncLibraryCatalogMetadata();
     void syncProtonCatalog();
 
     void migratePollutedEntryIds();

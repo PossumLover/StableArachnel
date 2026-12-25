@@ -39,6 +39,7 @@ class ArtituxService : public QObject
     Q_PROPERTY(QString wrapperPath READ wrapperPath NOTIFY changed)
     Q_PROPERTY(QString version READ version NOTIFY changed)
     Q_PROPERTY(QString targetVersion READ targetVersion CONSTANT)
+    Q_PROPERTY(bool cancellable READ cancellable NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString action READ action NOTIFY changed)
     Q_PROPERTY(QString statusText READ statusText NOTIFY changed)
@@ -57,8 +58,10 @@ public:
     QString wrapperPath() const { return m_wrapperPath; }
     QString version() const { return m_version; }
     QString targetVersion() const;
-    bool busy() const { return m_busy; }
-    QString action() const { return m_action; }
+    bool busy() const { return m_action != Action::Idle; }
+    QString action() const;
+    bool cancellable() const;
+    Q_INVOKABLE bool requested(const QString& mode, bool flagged, bool enabled) const;
     QString statusText() const { return m_statusText; }
     QString errorText() const { return m_errorText; }
     QVariantList checks() const { return m_checksVariant; }
@@ -77,54 +80,46 @@ public:
 
 signals:
     void changed();
+    void operationSucceeded(const QString& action);
 
 private:
-    bool beginAction(const QString& action, const QString& status);
+    enum class Action { Idle, Check, Install, Sysroot, ModuleInstall, ModuleRemove };
+    bool beginAction(Action action, const QString& status);
+    bool moduleAction() const;
+    void stopUserProcess();
     void endAction();
-    void startProcess(const QString& program, const QStringList& arguments,
-                      const QProcessEnvironment& environment, const QString& action,
-                      const QString& status, int timeoutMs);
+    void failAction(const QString& status, const QString& detail = {});
+    void startProcess(const QString& program, const QStringList& arguments, int timeoutMs,
+                      const QProcessEnvironment& environment = QProcessEnvironment::systemEnvironment());
     void onProcessReadyRead();
     void onProcessFinished(int exitCode, bool normalExit);
-    void onProcessError(int error);
-    void onTimeout();
-    void finishCheck(int exitCode, bool ok);
-    void finishInstall(int exitCode, bool ok);
-    void finishSysroot(int exitCode, bool ok);
-    void finishKmod(int exitCode, bool ok);
-    void onInstallerDownloaded(QNetworkReply* reply);
+    void clearChecks();
+    void finishCheck(int exitCode, bool normalExit);
     void updateKernelModuleState();
-    void startKmodDownload(const QString& action, const QString& status);
-    void downloadNextKmodFile();
-    void onKmodFileDownloaded(QNetworkReply* reply, const QString& relativePath,
-                              const QString& expectedSha256);
-    void startKmodProcess();
-    void failAction(const QString& status);
-    void updateChecks(const QString& output);
+    void startKmodProcess(const QString& staging);
+    void downloadNextFile();
+    void onDownloaded(QNetworkReply* reply);
+    void startInstaller(const QByteArray& script);
 
+    Action m_action = Action::Idle;
     QString m_wrapperPath;
     QString m_version;
-    QString m_action;
     QString m_statusText;
     QString m_errorText;
     QString m_report;
     QString m_processOutput;
-    QString m_installerPath;
     QVariantList m_checksVariant;
     QString m_kernelModuleState = QStringLiteral("missing");
     bool m_checked = false;
     bool m_ready = false;
     bool m_sysrootRecommended = false;
-    bool m_busy = false;
     bool m_cancelRequested = false;
     bool m_timedOut = false;
-    bool m_kmodPrivileged = false;
-    int m_kmodIndex = -1;
+    QList<QByteArray> m_sources;
 
     QProcess* m_process = nullptr;
     QNetworkAccessManager* m_network = nullptr;
     QNetworkReply* m_reply = nullptr;
-    QNetworkReply* m_kmodReply = nullptr;
     QTimer* m_timeout = nullptr;
 };
 

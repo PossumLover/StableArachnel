@@ -27,6 +27,13 @@ QtObject {
         property string wrapperPath: ""
         property string version: ""
         property string targetVersion: "1.1.10"
+        property bool cancellable: true
+        property string kernelModuleState: "missing"
+        function requested(mode, flagged, enabled) {
+            return mode === "on" || (mode !== "off" && enabled && flagged)
+        }
+        function installKernelModule() {}
+        function removeKernelModule() {}
         property bool busy: false
         property string action: ""
         property string statusText: ""

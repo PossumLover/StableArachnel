@@ -137,7 +137,7 @@ MD.ElevationRectangle {
             }
 
             MD.Button {
-                visible: !(runtime.action ?? "").startsWith("kmod-")
+                visible: runtime.cancellable
                 mdState.type: MD.Enum.BtText
                 text: qsTr("Cancel")
                 onClicked: runtime.cancel()

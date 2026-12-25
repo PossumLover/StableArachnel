@@ -2,6 +2,9 @@
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
 #include "artitux_service.h"
+#include "artitux_release.h"
+#include <QProcess>
+#include <QScopeGuard>
 #include "steam_api_mode.h"
 #include "steam_registration.h"
 #include "process_launcher.h"
@@ -346,6 +349,99 @@ void CoreFlowTests::artituxCheckParsing()
              QStringLiteral("FAIL"));
 }
 
+void CoreFlowTests::artituxCheckLifecycle()
+{
+    ArtituxService service;
+    QVERIFY(!service.requested({}, true, false));
+    QVERIFY(!service.requested({}, false, true));
+    QVERIFY(service.requested({}, true, true));
+    QVERIFY(service.requested(QStringLiteral("ON"), false, false));
+    QVERIFY(!service.requested(QStringLiteral("off"), true, true));
+#ifdef Q_OS_LINUX
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("check"));
+    const auto old = qgetenv("SPROUT_ARTITUX_WRAPPER");
+    const auto restore = qScopeGuard([old] {
+        if (old.isNull())
+            qunsetenv("SPROUT_ARTITUX_WRAPPER");
+        else
+            qputenv("SPROUT_ARTITUX_WRAPPER", old);
+    });
+    qputenv("SPROUT_ARTITUX_WRAPPER", path.toUtf8());
+    const auto check = [&](const QByteArray& output) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("#!/bin/sh\n" + output) > 0);
+        QVERIFY(file.setPermissions(QFileDevice::ReadOwner | QFileDevice::ExeOwner
+                                    | QFileDevice::WriteOwner));
+        file.close();
+        const auto previous = service.report();
+        service.refresh();
+        QCOMPARE(service.report(), previous);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 5000);
+        QVERIFY(service.checked());
+    };
+    check("echo 'artitux 1.0'\necho '  library ok present'\n");
+    QVERIFY(service.ready());
+    QVERIFY(!service.version().isEmpty());
+    QVERIFY(shouldUseProton(QStringLiteral("game.EXE")));
+    QVERIFY(!shouldUseProton(QStringLiteral("native-game")));
+    const QString previousReport = service.report();
+    // A child that outlives cancellation would create the second marker.
+    QFile slow(path);
+    QVERIFY(slow.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QVERIFY(slow.write("#!/bin/sh\ncd \"$(dirname \"$0\")\"\n"
+                       "(touch started; sleep 0.5; touch leaked) &\nwait\n") > 0);
+    slow.close();
+    service.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(dir.filePath("started")), 3000);
+    service.cancel();
+    QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 3000);
+    QTest::qWait(600);
+    QVERIFY(!QFileInfo::exists(dir.filePath("leaked")));
+    QCOMPARE(service.report(), previousReport);
+    QVERIFY(service.ready());
+    check("echo 'artitux 1.0'\necho '  library ok present'\n");
+    const QString success = service.statusText();
+    check("echo '  library ok present'\nexit 2\n");
+    QVERIFY(!service.ready());
+    QVERIFY(service.version().isEmpty());
+    QVERIFY(service.statusText() != success);
+    QVERIFY(!service.errorText().isEmpty());
+    check("echo '  library FAIL missing'\nexit 1\n");
+    QVERIFY(!service.ready());
+    QVERIFY(service.errorText().isEmpty());
+    check("echo 'unrecognized output'\n");
+    QVERIFY(!service.ready());
+    QVERIFY(!service.errorText().isEmpty());
+#endif
+}
+
+void CoreFlowTests::artituxReleaseVerification()
+{
+    QVERIFY(artitux::pinnedInstaller("manifest=$(curl -fsSL \"$asset_url.manifest\")").isEmpty());
+    const auto& removal = artitux::removalMakefiles[0];
+    QVERIFY(!removal.matches(QByteArray(removal.size, 'x')));
+    QVERIFY(!removal.matches(QByteArray(removal.size + 1, 'x')));
+#ifdef Q_OS_LINUX
+    // Exercise just the verifier as an ordinary process. No pkexec or make.
+    for (bool install : {false, true}) {
+        const auto files = install ? artitux::moduleFiles : QVector<artitux::Source>{removal};
+        const QString script = artitux::moduleStagingScript(files);
+        QProcess process;
+        process.start(QStringLiteral("/bin/bash"), {QStringLiteral("-c"), script});
+        QVERIFY(process.waitForStarted());
+        process.write(QByteArray("untrusted").toBase64() + '\n');
+        process.closeWriteChannel();
+        QVERIFY(process.waitForFinished(5000));
+        QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+        QVERIFY(process.exitCode() != 0);
+        QVERIFY(process.readAllStandardOutput().contains(install ? "artitux_kmod.h" : "Makefile"));
+    }
+#endif
+}
+
 void CoreFlowTests::artituxGameModePersistence()
 {
     QTemporaryDir dir;
@@ -387,17 +483,29 @@ void CoreFlowTests::artituxGameModePersistence()
     QVERIFY(!settings.artituxEnabled());
 }
 
+static bool liveArtituxEnabled(const char* name)
+{
+    return qgetenv(name) == "1";
+}
+
 void CoreFlowTests::artituxLiveInstallCheck()
 {
-    if (!qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_TEST"))
+#ifndef Q_OS_LINUX
+    QSKIP("Artitux installation is Linux-only");
+#endif
+    if (!liveArtituxEnabled("SPROUT_ARTITUX_LIVE_TEST"))
         QSKIP("Set SPROUT_ARTITUX_LIVE_TEST=1 on Linux to run the live Artitux install/check");
+    QVERIFY2(qgetenv("SPROUT_ARTITUX_WRAPPER").isEmpty(), "Unset the wrapper override before live testing");
     ArtituxService service;
+    QSignalSpy completed(&service, &ArtituxService::operationSucceeded);
     service.installOrUpdate();
     QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
     qInfo().noquote() << "Artitux install:" << service.statusText() << service.errorText();
     QVERIFY2(service.available(), qPrintable(service.errorText().isEmpty() ? service.statusText()
                                                                         : service.errorText()));
-    QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 120000);
+    QCOMPARE(completed.size(), 1);
+    QCOMPARE(completed.takeFirst().first().toString(), QStringLiteral("install"));
+    QCOMPARE(service.wrapperPath(), QDir::home().filePath(QStringLiteral(".local/bin/artitux")));
     qInfo().noquote() << "Artitux wrapper:" << service.wrapperPath();
     qInfo().noquote() << "Artitux version:" << service.version();
     qInfo().noquote() << "Artitux kernel module:" << service.kernelModuleState();
@@ -406,16 +514,18 @@ void CoreFlowTests::artituxLiveInstallCheck()
     qInfo().noquote() << "Artitux report:\n" << service.report();
     QVERIFY(service.checked());
     QVERIFY(!service.checks().isEmpty());
-    QVERIFY(!service.version().isEmpty());
-    if (qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_SYSROOT")
+    QCOMPARE(service.version(), QStringLiteral("v") + service.targetVersion());
+    QVERIFY2(service.errorText().isEmpty(), qPrintable(service.errorText()));
+    if (liveArtituxEnabled("SPROUT_ARTITUX_LIVE_SYSROOT")
         && service.sysrootRecommended()) {
         service.generateSysroot();
-        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 1800000);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 1900000);
         qInfo().noquote() << "Sysroot result:" << service.statusText() << service.errorText();
         QVERIFY2(service.errorText().isEmpty(),
                  qPrintable(service.errorText().isEmpty() ? service.statusText()
                                                          : service.errorText()));
-        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 120000);
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(completed.takeFirst().first().toString(), QStringLiteral("sysroot"));
         qInfo().noquote() << "Artitux status after sysroot:" << service.statusText();
         qInfo().noquote() << "Artitux report after sysroot:\n" << service.report();
         QVERIFY(service.checked());
@@ -428,24 +538,31 @@ void CoreFlowTests::artituxLiveKernelModule()
 #ifndef Q_OS_LINUX
     QSKIP("The Artitux kernel module is Linux-only");
 #else
-    if (!qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_KMOD"))
+    if (!liveArtituxEnabled("SPROUT_ARTITUX_LIVE_KMOD"))
         QSKIP("Set SPROUT_ARTITUX_LIVE_KMOD=1 to run the live kernel module install/remove");
     ArtituxService service;
     service.refresh();
     QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 60000);
+    QSignalSpy completed(&service, &ArtituxService::operationSucceeded);
     qInfo().noquote() << "Initial kernel module state:" << service.kernelModuleState();
     if (service.kernelModuleState() == QStringLiteral("missing")) {
         service.installKernelModule();
-        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 1100000);
         qInfo().noquote() << "Install result:" << service.statusText() << service.errorText();
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(completed.takeFirst().first().toString(), QStringLiteral("kmod-install"));
         QVERIFY2(service.kernelModuleState() != QStringLiteral("missing"),
                  qPrintable(service.errorText().isEmpty() ? service.statusText()
                                                          : service.errorText()));
+    } else if (!liveArtituxEnabled("SPROUT_ARTITUX_LIVE_KMOD_REMOVE")) {
+        QSKIP("Module already installed, no install or removal requested");
     }
-    if (qEnvironmentVariableIsSet("SPROUT_ARTITUX_LIVE_KMOD_REMOVE")) {
+    if (liveArtituxEnabled("SPROUT_ARTITUX_LIVE_KMOD_REMOVE")) {
         service.removeKernelModule();
-        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 1100000);
         qInfo().noquote() << "Remove result:" << service.statusText() << service.errorText();
+        QCOMPARE(completed.size(), 1);
+        QCOMPARE(completed.takeFirst().first().toString(), QStringLiteral("kmod-remove"));
         QCOMPARE(service.kernelModuleState(), QStringLiteral("missing"));
     }
 #endif

@@ -1,5 +1,7 @@
 #include "launch_resolver.h"
 
+#include "artitux_policy.h"
+
 #include "file_utils.h"
 #include "install_heuristics.h"
 #include "proton_manager.h"
@@ -87,8 +89,6 @@ LaunchOptions parseLaunchOptions(const QString& text)
     return options;
 }
 
-namespace {
-
 bool shouldUseProton(const QString& executable)
 {
 #if !defined(Q_OS_LINUX)
@@ -98,6 +98,8 @@ bool shouldUseProton(const QString& executable)
     return executable.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive);
 #endif
 }
+
+namespace {
 
 QProcessEnvironment buildProtonEnvironment(const QString& gameId, const QString& protonInstallDir,
                                            ProtonManager& manager)
@@ -216,16 +218,6 @@ void applyUserLaunchOptions(ResolvedLaunch* resolved, const LaunchOptions& globa
 }
 
 } // namespace
-
-bool artituxRequestedForGame(const SettingsStore& settings, const LibraryGame& game)
-{
-    const QString mode = game.artituxMode.trimmed().toLower();
-    if (mode == QStringLiteral("on"))
-        return true;
-    if (mode == QStringLiteral("off"))
-        return false;
-    return settings.artituxEnabled() && game.drmFlagged;
-}
 
 void applyArtituxWrapper(ResolvedLaunch& resolved, const QString& artituxWrapper)
 {
@@ -456,7 +448,8 @@ ResolvedLaunch resolveLaunch(const LaunchInfo& pluginInfo, const LibraryGame& ga
             resolved.environment.remove(steamAppId);
         // Artitux stays outermost so it sees the full Proton/Steam-runtime command and
         // composes with wrappers from launch options (mangohud, gamemoderun, ...).
-        if (artituxRequestedForGame(settings, game) && !resolved.program.isEmpty())
+        if (!resolved.program.isEmpty()
+            && artituxRequested(game.artituxMode, game.drmFlagged, settings.artituxEnabled()))
             applyArtituxWrapper(resolved, artituxWrapper);
         return resolved;
     }
