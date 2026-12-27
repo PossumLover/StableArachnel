@@ -224,15 +224,18 @@ void PluginHost::launchOwnedDownload(ISourcePlugin* plugin, const InstallContext
     const auto stopping = m_stopping;
     if (stopping->load()) return;
     m_runningDownloads.insert(ctx.jobId);
-    const auto finish = [host = QPointer<PluginHost>(this), id = ctx.jobId, onFinished](const InstallResult& result) {
+    // Worker completion does not drain queued progress. Both callbacks can
+    // outlive the host when a controller is torn down between event loop turns.
+    const QPointer<PluginHost> host(this);
+    const auto finish = [host, id = ctx.jobId, onFinished](const InstallResult& result) {
         if (!host) return;
         host->m_runningDownloads.remove(id);
         if (onFinished) onFinished(result);
         if (host) host->pumpOwnedDownloads();
     };
-    QFuture<void> future = QtConcurrent::run(pluginWorkerPool(), [plugin, ctx, onProgress, finish, stopping]() {
+    QFuture<void> future = QtConcurrent::run(pluginWorkerPool(), [plugin, ctx, onProgress, finish, stopping, host]() {
         if (stopping->load()) return;
-        auto progressBridge = [onProgress, stopping](const OwnedDownloadProgress& p) {
+        auto progressBridge = [onProgress, stopping, host](const OwnedDownloadProgress& p) {
             if (!onProgress || stopping->load())
                 return;
             QObject* app = QCoreApplication::instance();
@@ -240,7 +243,10 @@ void PluginHost::launchOwnedDownload(ISourcePlugin* plugin, const InstallContext
                 onProgress(p);
                 return;
             }
-            QTimer::singleShot(0, app, [onProgress, p, stopping]() { if (!stopping->load()) onProgress(p); });
+            QTimer::singleShot(0, app, [onProgress, p, stopping, host]() {
+                if (host && !stopping->load())
+                    onProgress(p);
+            });
         };
         const InstallResult result = plugin->startOwnedDownload(ctx, progressBridge);
         if (stopping->load()) return;

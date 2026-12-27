@@ -2,6 +2,9 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    signal catalogAddonsReady(string id)
+    property bool delayDlc: false
+    function ensureCatalogAddons(id) { return !delayDlc }
     signal entryMetadataChanged(string entryId)
     function requestCatalogCover(id) {}
     property int detailCalls: 0

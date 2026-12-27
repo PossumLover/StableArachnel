@@ -76,9 +76,9 @@ public:
     Q_INVOKABLE void installCatalogEntryFromSource(const QString& entryId, const QString& sourceId,
                                                    const QString& libraryId = {}, const QVariantList& addonIdsVariant = {},
                                                    const QString& installMode = {});
-    Q_INVOKABLE void installCatalogAddon(const QString& entryId, const QString& addonId);
-    Q_INVOKABLE void installDownloadedCatalogAddon(const QString& entryId, const QString& addonId);
     Q_INVOKABLE bool isCatalogAddonInstalled(const QString& entryId, const QString& addonId) const;
+    Q_INVOKABLE QVariantList gameDlc(const QString& entryId) const;
+    Q_INVOKABLE QString installGameDlc(const QString& entryId, const QStringList& ids);
     Q_INVOKABLE void updateCatalogEntry(const QString& entryId);
     /** Check an installed game's files against its source and re-download what's missing or changed. */
     Q_INVOKABLE void verifyGameFiles(const QString& entryId);
@@ -151,6 +151,9 @@ private:
                                                     const JobEntry* = nullptr) const;
     bool gameNeedsInstall(const QString&) const;
     void ensureLibraryPlaceholder(const CatalogEntry&, const QString&, const QStringList& = {});
+    // Single-file add-ons are driven by the retry and completion paths in C++.
+    void installCatalogAddon(const QString& entryId, const QString& addonId);
+    void installDownloadedCatalogAddon(const QString& entryId, const QString& addonId);
     void pruneUnselectedAddonJobs(const QString&, const QStringList&);
     void pruneCancelledAddonJobs();
     std::optional<CatalogEntry> resolveCatalogEntry(const QString&) const;

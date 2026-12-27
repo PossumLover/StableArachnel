@@ -133,12 +133,15 @@ MD.BottomSheet {
     }
 
     function openForGame(id) {
+        dlcPanel.expanded = false
         installationDetails.checked = false
         eosSettings.expanded = false
         photonSettings.expanded = false
         runtimePanel.expanded = false
         gameId = id
-        if (InstallFacade.healInstalledAddons)
+        // Steamidra's marker can contain packs missing from the library.
+        // Opening the picker must not overwrite it with that partial list.
+        if (root.info.sourceId !== "steamidra" && !root.gameBusy && InstallFacade.healInstalledAddons)
             InstallFacade.healInstalledAddons(id)
         detailsRevision++
         open()
@@ -162,10 +165,25 @@ MD.BottomSheet {
         function onLibraryChanged() { root.detailsRevision++ }
     }
 
+    // File probes in entryDetails are expensive. Refresh only for transitions
+    // of this game, after the job store has caught up with the model.
+    property string jobKey: ""
+    function refreshJobState() {
+        if (!visible || !gameId.length)
+            return
+        const job = Core.jobs.jobForEntry(gameId)
+        const key = gameId + "|" + (job.jobId || "") + "|" + (job.status || "")
+        if (jobKey !== key) {
+            jobKey = key
+            detailsRevision++
+        }
+    }
     Connections {
         target: Core.jobs
-        function onJobsChanged() { root.detailsRevision++ }
+        enabled: root.visible
+        function onJobsChanged() { Qt.callLater(root.refreshJobState) }
     }
+    onClosed: dlcPanel.expanded = false
 
     onOpened: {
         if (root.onLinux)
@@ -699,6 +717,16 @@ MD.BottomSheet {
             Layout.fillWidth: true
             spacing: MD.Token.spacing.small
             SectionTitle { text: qsTr("Files and updates") }
+            GameDlcPanel {
+                id: dlcPanel
+                Layout.fillWidth: true
+                visible: root.installed && root.info.sourceId === "steamidra"
+                gameId: root.gameId
+                gameTitle: root.info.title || ""
+                busy: root.gameBusy
+                blocked: root.externalReFix || !!root.info.installUnavailable
+                revision: root.detailsRevision
+            }
             RowLayout {
                 Layout.fillWidth: true
                 visible: root.installed

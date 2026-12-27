@@ -286,6 +286,20 @@ void CoreFlowTests::catalogSourceDiskLoad()
     QCOMPARE(snapshot.first().title, row.title);
 }
 
+static void loadSteamDlcFixture(PluginHost* host, const QTemporaryDir& pluginDir)
+{
+    const QString pluginLibrary = QStringLiteral(CORE_FLOW_STEAMIDRA_TEST_PLUGIN);
+    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
+    QFile manifest(pluginDir.filePath("plugin.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    QVERIFY(manifest.write(R"({"id":"steamidra","name":"Steamidra Test","library":"core_flow_steamidra_test_plugin","apiVersion":4})") > 0);
+    manifest.close();
+    host->scan();
+    QVERIFY2(host->hasPlugin("steamidra"),
+             qPrintable(host->lastLoadRejectReason()));
+    QVERIFY(host->pluginCatalogEntryLayoutTrusted("steamidra"));
+}
+
 void CoreFlowTests::steamidraDlcLookupSettles_data()
 {
     QTest::addColumn<QString>("entryId");
@@ -303,16 +317,7 @@ void CoreFlowTests::steamidraDlcLookupSettles()
     QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("steamidra-test-XXXXXX"));
     QVERIFY(pluginDir.isValid());
     CoreController core;
-    const QString pluginLibrary = QStringLiteral(CORE_FLOW_STEAMIDRA_TEST_PLUGIN);
-    QVERIFY(QFile::copy(pluginLibrary, pluginDir.filePath(QFileInfo(pluginLibrary).fileName())));
-    QFile manifest(pluginDir.filePath("plugin.json"));
-    QVERIFY(manifest.open(QIODevice::WriteOnly));
-    QVERIFY(manifest.write(R"({"id":"steamidra","name":"Steamidra Test","library":"core_flow_steamidra_test_plugin","apiVersion":4})") > 0);
-    manifest.close();
-    core.m_pluginHost->scan();
-    QVERIFY2(core.m_pluginHost->hasPlugin("steamidra"),
-             qPrintable(core.m_pluginHost->lastLoadRejectReason()));
-    QVERIFY(core.m_pluginHost->pluginCatalogEntryLayoutTrusted("steamidra"));
+    loadSteamDlcFixture(core.m_pluginHost, pluginDir);
 
     CatalogEntry entry;
     entry.id = entryId;
@@ -339,6 +344,60 @@ void CoreFlowTests::steamidraDlcLookupSettles()
     core.catalogFacade()->rebuildCatalogIdIndex();
     QVERIFY(!core.catalogFacade()->ensureCatalogAddons(entry.id));
     QTRY_VERIFY(!core.catalogFacade()->hasInFlightCatalogAddonEnrich());
+}
+
+void CoreFlowTests::installedGameDlc()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    const QString pluginsRoot = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(pluginsRoot));
+    QTemporaryDir pluginDir(QDir(pluginsRoot).filePath("dlc-test-XXXXXX"));
+    QVERIFY(pluginDir.isValid());
+    CoreController core;
+    loadSteamDlcFixture(core.m_pluginHost, pluginDir);
+    CatalogEntry entry;
+    entry.id = "steam-480";
+    entry.title = "Fixture";
+    entry.sourceId = "steamidra";
+    entry.steamAppId = "480";
+    entry.addons = {{.id = "steam-481", .title = "First"},
+                    {.id = "steam-482", .title = "Second"},
+                    {.id = "steam-483", .title = "Third", .contentAvailable = false}};
+    core.m_catalogCache = {entry};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+    LibraryGame game;
+    game.id = entry.id;
+    game.title = entry.title;
+    game.sourceId = entry.sourceId;
+    game.installPath = files.path();
+    game.components = {{.id = "steam-481", .title = "DLC 481", .installed = true}};
+    core.m_libraryStore.setGames({game});
+    QFile marker(files.filePath(".arachnel-steamidra"));
+    QVERIFY(marker.open(QIODevice::WriteOnly));
+    marker.write(R"({"selectedDlc":["484"]})");
+    marker.close();
+    auto* install = core.installFacade();
+    const auto rows = install->gameDlc(game.id);
+    QCOMPARE(rows.size(), 4);
+    QCOMPARE(rows.at(0).toMap().value("title").toString(), QString("First"));
+    QVERIFY(rows.at(0).toMap().value("installed").toBool());
+    QVERIFY(rows.at(3).toMap().value("installed").toBool());
+    QVERIFY(!rows.at(2).toMap().value("available").toBool());
+    QVERIFY(install->installGameDlc(game.id, {}).isEmpty());
+    QVERIFY(install->installGameDlc(game.id, {"steam-481"}).isEmpty());
+    QVERIFY(install->installGameDlc(game.id, {"steam-482", "steam-483"}).isEmpty());
+    QVERIFY(install->installGameDlc(game.id, {"steam-999"}).isEmpty());
+    if (!core.protonReady())
+        QSKIP("Starting the test plugin requires Proton on Linux");
+    const QString jobId = install->installGameDlc(game.id, {"steam-482"});
+    QVERIFY2(!jobId.isEmpty(), qPrintable(core.userNotice()));
+    const auto* job = core.m_jobStore.jobById(jobId);
+    QVERIFY(job && job->addonIdsRecorded);
+    QCOMPARE(job->addonIds, QStringList({"steam-481", "steam-484", "steam-482"}));
+    QVERIFY(install->gameDlc(game.id).at(1).toMap().value("requested").toBool());
+    QVERIFY(install->installGameDlc(game.id, {"steam-482"}).isEmpty());
+    core.m_pluginHost->waitForInFlightPluginWorkers();
 }
 
 void CoreFlowTests::cachedAddonSelection()

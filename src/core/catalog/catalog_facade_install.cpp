@@ -460,6 +460,89 @@ QStringList InstallFacade::ownedDownloadAddonIds(const CatalogEntry& entry,
     return ids;
 }
 
+// Snapshot the selection when the panel opens or a job changes phase. Reading the
+// marker on every transfer tick would put the game drive back on the UI hot path.
+QVariantList InstallFacade::gameDlc(const QString& entryId) const
+{
+    const LibraryGame* game = m_services.libraryStore.gameById(entryId);
+    if (!game || game->sourceId != QStringLiteral("steamidra") || game->installPath.isEmpty())
+        return {};
+
+    const QStringList installed = installedAddonIds(*game);
+    QStringList requested;
+    for (const auto& job : m_services.jobStore.jobs()) {
+        if (job.entryId == entryId && job.pluginDownload && isJobInProgress(job.status)
+            && job.addonIdsRecorded) {
+            requested = job.addonIds;
+            break;
+        }
+    }
+
+    QMap<QString, QString> titles;
+    QSet<QString> available;
+    for (const auto& component : game->components) {
+        if (component.installed)
+            titles.insert(component.id, component.title);
+    }
+    if (const auto* entry = m_services.catalogFacade.findCatalogEntry(entryId);
+        entry && entry->sourceId == game->sourceId) {
+        for (const auto& addon : selectableCatalogAddons(*entry)) {
+            if (!titles.contains(addon.id) || (!addon.title.isEmpty()
+                && addon.title != QStringLiteral("DLC %1").arg(addon.id.mid(6))))
+                titles.insert(addon.id, addon.title);
+            if (addon.contentAvailable)
+                available.insert(addon.id);
+        }
+    }
+    for (const QString& id : installed + requested) {
+        if (!titles.contains(id))
+            titles.insert(id, QString());
+    }
+
+    QVariantList rows;
+    for (auto it = titles.cbegin(); it != titles.cend(); ++it) {
+        const auto& id = it.key();
+        if (!isSteamStoreDlcId(id))
+            continue;
+        rows.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), it.value()},
+                                {QStringLiteral("installed"), installed.contains(id)},
+                                {QStringLiteral("requested"), requested.contains(id)},
+                                {QStringLiteral("available"), available.contains(id)}});
+    }
+    return rows;
+}
+
+QString InstallFacade::installGameDlc(const QString& entryId, const QStringList& ids)
+{
+    const auto* game = m_services.libraryStore.gameById(entryId);
+    if (!game || game->sourceId != QStringLiteral("steamidra") || game->installPath.isEmpty()
+        || !QDir(game->installPath).exists() || !m_services.pluginHost
+        || !m_services.pluginHost->pluginOwnsDownload(game->sourceId)) {
+        emit noticeRequested(tr("The game folder or download plugin is unavailable."));
+        return {};
+    }
+    if (catalogUpdateHasDlcRisk(entryId)) {
+        emit noticeRequested(tr("Some installed DLC is unavailable. Review the game update first."));
+        return {};
+    }
+    // Recheck the selected IDs against the current offer, even if the catalog
+    // changed while the picker was open. Never pass an empty update selection.
+    QStringList additions;
+    for (const auto& row : gameDlc(entryId)) {
+        const auto item = row.toMap();
+        const auto id = item.value(QStringLiteral("id")).toString();
+        if (ids.contains(id) && item.value(QStringLiteral("available")).toBool()
+            && !item.value(QStringLiteral("installed")).toBool())
+            additions.append(id);
+    }
+    if (additions.isEmpty() || additions.size() != ids.size()) {
+        emit noticeRequested(tr("The DLC selection has changed. Reopen the list and try again."));
+        return {};
+    }
+    // The existing install path checks for running games and competing jobs.
+    return addDlcToInstalledGame(entryId, additions);
+}
+
 void InstallFacade::startOwnedUpdate(const QString& entryId, const QString& libraryId)
 {
     QVariantList addonIds;

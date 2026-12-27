@@ -11,7 +11,7 @@ foreach(component IN ITEMS DownloadJobCard DownloadJobGroupCard DownloadJobProgr
 endforeach()
 file(GLOB mod_views "${repo}/qml/app/Mod*.qml")
 file(COPY ${mod_views} DESTINATION "${test_dir}")
-foreach(component IN ITEMS ExternalGamesDialog AppNavigation GameDetectionSummary PlaytestHistory CompatibilityAdvice ReFixPanel UcEosSettings UcPhotonSettings CompatibilitySelector CatalogInstallFlow FriendSuggestionOverlay MainPages)
+foreach(component IN ITEMS GameDlcPanel ExternalGamesDialog AppNavigation GameDetectionSummary PlaytestHistory CompatibilityAdvice ReFixPanel UcEosSettings UcPhotonSettings CompatibilitySelector CatalogInstallFlow FriendSuggestionOverlay MainPages)
     configure_file("${repo}/qml/app/${component}.qml" "${test_dir}/${component}.qml" COPYONLY)
 endforeach()
 foreach(component IN ITEMS SettingsDebridPage SettingsUpdatesPage SettingsGroup SettingsRow SettingsSwitchRow SettingsColumn)

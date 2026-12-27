@@ -178,6 +178,7 @@ private slots:
     void catalogSourceDiskLoad();
     void steamidraDlcLookupSettles_data();
     void steamidraDlcLookupSettles();
+    void installedGameDlc();
     void cachedAddonSelection();
     void missingInstallLink();
     void reusedInstallJob_data();
