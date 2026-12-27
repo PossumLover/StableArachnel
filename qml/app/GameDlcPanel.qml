@@ -120,9 +120,9 @@ ColumnLayout {
                 if (root.timedOut) return qsTr("The DLC catalog took too long to respond.")
                 if (!root.rows.length) return qsTr("No DLC information available.")
                 if (root.requestedCount)
-                    return qsTr("%1 recorded as installed · %2 in current download")
+                    return qsTr("%1 previously selected · %2 in current download")
                         .arg(root.installedCount).arg(root.requestedCount)
-                return qsTr("%1 recorded as installed · %2 listed").arg(root.installedCount).arg(root.rows.length)
+                return qsTr("%1 previously selected · %2 listed").arg(root.installedCount).arg(root.rows.length)
             }
         }
         MD.Button {
@@ -139,7 +139,15 @@ ColumnLayout {
             color: MD.Token.color.on_surface_variant
             text: root.busy ? qsTr("Wait for the game or current task to finish before adding DLC.")
                   : root.blocked ? qsTr("DLC changes are unavailable for this installation.")
-                  : qsTr("Choose DLC you own. Adding DLC also updates the game and keeps existing packs. The source may bundle several packs together.")
+                  : qsTr("Choose DLC you own. Adding DLC also updates the game and keeps existing packs. Packs may be bundled together.")
+        }
+        MD.Label {
+            visible: root.installedCount > 0 && !root.busy && !root.blocked
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            typescale: MD.Token.typescale.body_small
+            color: MD.Token.color.on_surface_variant
+            text: qsTr("Selections can survive a failed download. Use Verify files to retry missing content.")
         }
         LauncherSearchField {
             id: search
@@ -203,7 +211,7 @@ ColumnLayout {
                         text: {
                             const a = row.modelData
                             const status = a.requested ? qsTr("In current download")
-                                         : a.installed ? qsTr("Installed")
+                                         : a.installed ? qsTr("Previously selected")
                                          : a.available ? qsTr("Available") : qsTr("Unavailable")
                             return status + " · " + row.appId
                         }
