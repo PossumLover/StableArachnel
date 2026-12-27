@@ -2,17 +2,30 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    property QtObject library: QtObject {
+        signal libraryChanged()
+        function gameInfo(id) { return id === "installed" ? {sizeLabel: "2 GB"} : {} }
+    }
     property QtObject libraryView: QtObject {
         property string search: ""
         property string playStatus: ""
         property int sortMode: 0
     }
     property QtObject catalog: QtObject {
+        function entryInfo(id) { return {sizeLabel: "512 MB", coverUrl: ""} }
         property int sortMode: 0
         property int count: 100
     }
     property var sources: []
+    property var appUpdater: ({currentVersion: "test", statusText: "", downloading: false,
+                               downloadProgress: 0, checking: false, updateAvailable: false})
     property QtObject settings: QtObject {
+        property int maxConcurrentDownloads: 2
+        property bool autoCheckUpdates: false
+        property bool autoInstallUpdates: false
+        property bool autoCheckAppUpdates: false
+        property bool includeAppPreReleases: false
+
         property bool hideAdultGames: true
         property bool artituxEnabled: false
         signal debridChanged()

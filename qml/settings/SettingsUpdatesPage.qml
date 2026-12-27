@@ -38,6 +38,19 @@ Flickable {
             }
 
             SettingsRow {
+                title: qsTr("Simultaneous downloads")
+                subtitle: qsTr("Applies separately to plugin downloads and TorBox. Try 1 on a busy hard drive.")
+                MD.ComboBox {
+                    objectName: "downloadLimit"
+                    Layout.preferredWidth: 92
+                    model: ["1", "2", "3", "4", "5", "6", "7", "8"]
+                    currentIndex: Core.settings.maxConcurrentDownloads - 1
+                    onActivated: Core.settings.maxConcurrentDownloads = currentIndex + 1
+                    Accessible.name: qsTr("Simultaneous downloads")
+                }
+            }
+
+            SettingsRow {
                 title: qsTr("Check for game updates")
                 iconName: MD.Token.icon.update
                 clickable: true

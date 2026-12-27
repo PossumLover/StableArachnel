@@ -70,12 +70,16 @@ MD.ElevationRectangle {
         return v
     }
 
-    readonly property var entryInfo: {
-        const id = root.group.entryId ?? ""
-        return id.length ? CatalogFacade.entryDetails(id) : ({})
+    // A new group object arrives on every progress tick. Only look up metadata
+    // when the game changes, and never probe its install directory for a size hint.
+    readonly property string entryId: root.group.entryId ?? ""
+    readonly property real catalogTotalBytes: {
+        const id = root.entryId
+        if (!id.length)
+            return 0
+        const label = Core.library.gameInfo(id).sizeLabel || Core.catalog.entryInfo(id).sizeLabel
+        return root.parseSizeLabelBytes(label)
     }
-
-    readonly property real catalogTotalBytes: root.parseSizeLabelBytes(root.entryInfo.sizeLabel ?? "")
 
     function groupAllTerminal() {
         if (!["completed", "failed", "cancelled"].includes(group.status ?? ""))

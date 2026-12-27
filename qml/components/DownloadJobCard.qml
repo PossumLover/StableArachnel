@@ -33,8 +33,7 @@ Item {
                                             ? root.parentEntryId
                                             : root.entryId
 
-    // Bumped when library/catalog cover may have changed - entryDetails() alone
-    // is not a reactive dependency.
+    // The model lookups below are invokables, so refresh on metadata changes.
     property int coverRevision: 0
 
     readonly property string displayCoverUrl: {
@@ -49,7 +48,7 @@ Item {
         const libCover = String(lib.coverUrl || "")
         if (libCover.startsWith("file:"))
             return libCover
-        const info = CatalogFacade.entryDetails(id)
+        const info = Core.catalog.entryInfo(id)
         const live = String(info.coverUrl || "")
         if (live.startsWith("file:"))
             return live
@@ -266,7 +265,9 @@ Item {
     readonly property string transferMeta: {
         if (root.isPaused || root.isInstalling || root.isCompleted || root.isFailed)
             return ""
-        if (root.status === "metadata" || root.status === "starting" || root.status === "queued")
+        if (root.status === "queued")
+            return ""
+        if (root.status === "metadata" || root.status === "starting")
             return qsTr("Fetching metadata…")
 
         const d = (root.detail || "").trim()

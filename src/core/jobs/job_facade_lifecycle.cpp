@@ -348,7 +348,9 @@ void InstallFacade::removeJobsForEntry(const QString& entryId)
         jobIds.append(job.id);
         // removeJob() only drops the row: a plugin worker (download, update or verify)
         // would keep writing into the folder that is about to be deleted.
-        if (job.pluginDownload && m_services.pluginHost && m_services.pluginHost->ownedDownloadRunning(job.id)) {
+        if (job.pluginDownload && m_services.pluginHost && m_services.pluginHost->ownedDownloadPending(job.id)) {
+            m_services.pluginHost->cancelOwnedDownload(job.sourceId, job.id);
+        } else if (job.pluginDownload && m_services.pluginHost && m_services.pluginHost->ownedDownloadRunning(job.id)) {
             m_services.pluginHost->cancelOwnedDownload(job.sourceId, job.id);
             m_stoppingOwnedJobs.insert(job.id);
         }
@@ -433,6 +435,12 @@ void InstallFacade::toggleJobPause(const QString& jobId)
         if (isJobTerminal(job->status))
             return;
         const bool pause = job->status != QStringLiteral("paused");
+        if (m_services.pluginHost && m_services.pluginHost->ownedDownloadPending(jobId)) {
+            const QString sourceId = job->sourceId;
+            m_services.jobOrchestrator->setPluginDownloadPaused(jobId, pause);
+            m_services.pluginHost->setOwnedDownloadPaused(sourceId, jobId, pause);
+            return;
+        }
         // A job paused before a restart has no worker: resuming must start one, or the
         // row shows "downloading" while nothing downloads.
         if (!pause && m_services.pluginHost && !m_services.pluginHost->ownedDownloadRunning(jobId)) {
@@ -459,6 +467,10 @@ void InstallFacade::removeJob(const QString& jobId)
 {
     if (jobId.isEmpty())
         return;
+    if (m_services.pluginHost && m_services.pluginHost->ownedDownloadPending(jobId)) {
+        cancelJob(jobId);
+        return;
+    }
     m_services.jobOrchestrator->removeJob(jobId);
 }
 

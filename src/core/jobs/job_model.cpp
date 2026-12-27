@@ -166,7 +166,7 @@ int JobModel::activeCount() const
 {
     int count = 0;
     for (const auto& job : m_jobs) {
-        if (isJobRunning(job.status))
+        if (isJobInProgress(job.status))
             ++count;
     }
     return count;
@@ -252,7 +252,10 @@ void JobModel::setJobs(QVector<JobEntry> jobs)
             }
         }
         if (sameIds) {
+            const int previousActive = activeCount();
             m_jobs = std::move(jobs);
+            if (activeCount() != previousActive)
+                emit countChanged();
             if (!m_jobs.isEmpty())
                 emit dataChanged(index(0), index(m_jobs.size() - 1));
             emit jobsChanged();
@@ -286,11 +289,12 @@ void JobModel::updateJob(const JobEntry& job)
     if (sameJobState(m_jobs[row], job))
         return;
 
-    const int prevActive = activeCount();
+    // Progress is frequent. Only the changed row can affect the count.
+    const bool countHasChanged = isJobInProgress(m_jobs[row].status) != isJobInProgress(job.status);
     m_jobs[row] = job;
     const QModelIndex idx = index(row);
     emit dataChanged(idx, idx);
-    if (activeCount() != prevActive)
+    if (countHasChanged)
         emit countChanged();
     emit jobsChanged();
 }
@@ -300,10 +304,13 @@ void JobModel::updateJob(const QString& jobId, const QString& status, int progre
     const int row = indexOfJob(jobId);
     if (row < 0)
         return;
+    const bool countHasChanged = isJobInProgress(m_jobs[row].status) != isJobInProgress(status);
     m_jobs[row].status = status;
     m_jobs[row].progress = progress;
     const QModelIndex idx = index(row);
     emit dataChanged(idx, idx, {StatusRole, ProgressRole});
+    if (countHasChanged)
+        emit countChanged();
     emit jobsChanged();
 }
 

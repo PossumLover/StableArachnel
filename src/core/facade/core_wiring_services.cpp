@@ -24,6 +24,16 @@ void CoreController::initializeServices()
     m_jobOrchestrator->setFinishedJobKeepPredicate([install = m_installFacade](const JobEntry& job) {
         return install->canManualInstallJob(job.id) || install->canRetryJobInstall(job.id);
     });
+    m_pluginHost->setOwnedDownloadLimit(m_settings.maxConcurrentDownloads());
+    connect(&m_settings, &SettingsStore::maxConcurrentDownloadsChanged, this, [this]() {
+        m_pluginHost->setOwnedDownloadLimit(m_settings.maxConcurrentDownloads());
+    });
+    connect(m_pluginHost, &PluginHost::ownedDownloadQueued, this,
+            [this](const QString& id, bool queued) {
+                m_jobOrchestrator->setJobPhase(id, queued ? QStringLiteral("queued") : QStringLiteral("starting"),
+                    queued ? QCoreApplication::translate("Core", "Queued")
+                           : QCoreApplication::translate("Core", "Preparing…"));
+            });
     m_jobOrchestrator->restoreJobs();
     m_installFacade->resumePluginOwnedDownloads();
     connect(&m_jobs, &JobModel::jobsChanged, this, &CoreController::syncInstallKindProbeSuspension);

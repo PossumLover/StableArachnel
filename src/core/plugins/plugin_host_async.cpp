@@ -15,6 +15,8 @@
 #include <QJsonObject>
 #include <QMutexLocker>
 #include <QProcess>
+#include <QPointer>
+#include <algorithm>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -166,8 +168,48 @@ void PluginHost::runAddonInstallAsync(ISourcePlugin* plugin, const AddonInstallC
     trackPluginWorker(workerPluginId, std::move(future));
 }
 
+void PluginHost::setOwnedDownloadLimit(int limit)
+{
+    m_downloadLimit = qMax(1, limit);
+    pumpOwnedDownloads();
+}
+
+bool PluginHost::ownedDownloadPending(const QString& jobId) const
+{
+    return std::any_of(m_pendingDownloads.cbegin(), m_pendingDownloads.cend(),
+                       [&](const PendingDownload& item) { return item.context.jobId == jobId; });
+}
+
 void PluginHost::runOwnedDownloadAsync(ISourcePlugin* plugin, const InstallContext& ctx,
                                        OwnedProgressCallback onProgress, InstallCallback onFinished)
+{
+    if (m_stopping->load() || m_runningDownloads.contains(ctx.jobId) || ownedDownloadPending(ctx.jobId))
+        return;
+
+    if (plugin && m_runningDownloads.size() >= m_downloadLimit) {
+        m_pendingDownloads.append({pluginIdForInstance(plugin), ctx, onProgress, onFinished});
+        emit ownedDownloadQueued(ctx.jobId, true);
+        return;
+    }
+    launchOwnedDownload(plugin, ctx, onProgress, onFinished);
+}
+
+void PluginHost::pumpOwnedDownloads()
+{
+    while (!m_stopping->load() && m_runningDownloads.size() < m_downloadLimit) {
+        const auto next = std::find_if(m_pendingDownloads.begin(), m_pendingDownloads.end(),
+                                       [](const PendingDownload& item) { return !item.paused; });
+        if (next == m_pendingDownloads.end())
+            return;
+        const auto item = *next;
+        m_pendingDownloads.erase(next);
+        emit ownedDownloadQueued(item.context.jobId, false);
+        launchOwnedDownload(plugin(item.pluginId), item.context, item.progress, item.finished);
+    }
+}
+
+void PluginHost::launchOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx,
+                                     OwnedProgressCallback onProgress, InstallCallback onFinished)
 {
     if (!plugin) {
         InstallResult result;
@@ -181,7 +223,14 @@ void PluginHost::runOwnedDownloadAsync(ISourcePlugin* plugin, const InstallConte
     const QString workerPluginId = pluginIdForInstance(plugin);
     const auto stopping = m_stopping;
     if (stopping->load()) return;
-    QFuture<void> future = QtConcurrent::run(pluginWorkerPool(), [plugin, ctx, onProgress, onFinished, stopping]() {
+    m_runningDownloads.insert(ctx.jobId);
+    const auto finish = [host = QPointer<PluginHost>(this), id = ctx.jobId, onFinished](const InstallResult& result) {
+        if (!host) return;
+        host->m_runningDownloads.remove(id);
+        if (onFinished) onFinished(result);
+        if (host) host->pumpOwnedDownloads();
+    };
+    QFuture<void> future = QtConcurrent::run(pluginWorkerPool(), [plugin, ctx, onProgress, finish, stopping]() {
         if (stopping->load()) return;
         auto progressBridge = [onProgress, stopping](const OwnedDownloadProgress& p) {
             if (!onProgress || stopping->load())
@@ -195,16 +244,11 @@ void PluginHost::runOwnedDownloadAsync(ISourcePlugin* plugin, const InstallConte
         };
         const InstallResult result = plugin->startOwnedDownload(ctx, progressBridge);
         if (stopping->load()) return;
-        QObject* app = QCoreApplication::instance();
-        if (!app) {
-            if (onFinished)
-                onFinished(result);
-            return;
+        if (QObject* app = QCoreApplication::instance()) {
+            QTimer::singleShot(0, app, [finish, result, stopping]() {
+                if (!stopping->load()) finish(result);
+            });
         }
-        QTimer::singleShot(0, app, [onFinished, result, stopping]() {
-            if (onFinished && !stopping->load())
-                onFinished(result);
-        });
     });
     trackPluginWorker(workerPluginId, std::move(future), ctx.jobId);
 }
@@ -224,6 +268,7 @@ bool PluginHost::ownedDownloadRunning(const QString& jobId) const
 void PluginHost::requestOwnedDownloadStop()
 {
     if (m_stopping->exchange(true)) return;
+    m_pendingDownloads.clear();
     QList<PluginWorker> workers;
     {
         QMutexLocker lock(&m_pluginWorkerMutex);
@@ -237,6 +282,10 @@ void PluginHost::requestOwnedDownloadStop()
 
 void PluginHost::cancelOwnedDownload(const QString& pluginId, const QString& jobId)
 {
+    if (m_pendingDownloads.removeIf([&](const PendingDownload& item) {
+            return item.context.jobId == jobId;
+        }))
+        return;
     ISourcePlugin* instance = plugin(pluginId);
     if (!instance)
         return;
@@ -245,6 +294,16 @@ void PluginHost::cancelOwnedDownload(const QString& pluginId, const QString& job
 
 void PluginHost::setOwnedDownloadPaused(const QString& pluginId, const QString& jobId, bool paused)
 {
+    for (auto& item : m_pendingDownloads) {
+        if (item.context.jobId != jobId)
+            continue;
+        item.paused = paused;
+        if (!paused) {
+            emit ownedDownloadQueued(jobId, true);
+            pumpOwnedDownloads();
+        }
+        return;
+    }
     ISourcePlugin* instance = plugin(pluginId);
     if (!instance)
         return;

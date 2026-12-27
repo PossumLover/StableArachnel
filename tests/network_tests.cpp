@@ -1161,6 +1161,24 @@ private slots:
         QVERIFY(!store.jobById(direct)->torboxDownload);
         orchestrator.shutdownDownloads();
     }
+    void queuedDownloadsAreNotFinished()
+    {
+        JobModel jobs;
+        JobEntry job;
+        job.id = QStringLiteral("waiting");
+        job.status = QStringLiteral("queued");
+        jobs.addJob(job);
+        QCOMPARE(jobs.activeCount(), 1);
+        QSignalSpy counts(&jobs, &JobModel::countChanged);
+        job.status = QStringLiteral("downloading");
+        jobs.updateJob(job);
+        QCOMPARE(counts.size(), 0);
+        job.status = QStringLiteral("completed");
+        jobs.updateJob(job);
+        QCOMPARE(counts.size(), 1);
+        QCOMPARE(jobs.activeCount(), 0);
+    }
+
     void externalDownloadPinsCatalogMarkers()
     {
         transport_test::reset();

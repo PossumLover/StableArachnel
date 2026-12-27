@@ -2,6 +2,9 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    signal entryMetadataChanged(string entryId)
+    function requestCatalogCover(id) {}
+    property int detailCalls: 0
     signal catalogCountsChanged()
     property int catalogActiveFilterCount: 0
     property int catalogTypeFilter: -1
@@ -15,6 +18,6 @@ QtObject {
     property var catalogGenreCounts: ({"": 1200, Action: 900, Strategy: 30, Puzzle: 2})
     property bool catalogLoading: false
     property bool catalogPartial: false
-    function entryDetails(id) { return { sourceId: "details-source" } }
+    function entryDetails(id) { detailCalls++; return { sourceId: "details-source" } }
     function catalogGenreLabel(genre) { return genre }
 }

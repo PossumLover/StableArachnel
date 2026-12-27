@@ -11,6 +11,7 @@
 #include <QLibrary>
 #include <QMutex>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QVector>
 #include <cstddef>
@@ -102,12 +103,14 @@ public:
     void runInstallAsync(ISourcePlugin* plugin, const InstallContext& ctx, InstallCallback callback);
     void runAddonInstallAsync(ISourcePlugin* plugin, const AddonInstallContext& ctx,
                               InstallCallback callback);
+    void setOwnedDownloadLimit(int limit);
     void runOwnedDownloadAsync(ISourcePlugin* plugin, const InstallContext& ctx,
                                OwnedProgressCallback onProgress, InstallCallback onFinished);
     void cancelOwnedDownload(const QString& pluginId, const QString& jobId);
     void setOwnedDownloadPaused(const QString& pluginId, const QString& jobId, bool paused);
     /** True while a worker for this owned-download job is still inside the plugin. */
     bool ownedDownloadRunning(const QString& jobId) const;
+    bool ownedDownloadPending(const QString& jobId) const;
 
     /** Called immediately before unloading plugin DLLs (wait for catalog futures). */
     /**
@@ -144,6 +147,7 @@ public:
 
 signals:
     void pluginsChanged();
+    void ownedDownloadQueued(const QString& jobId, bool queued);
 
 private:
     struct PluginLoad;
@@ -177,6 +181,21 @@ private:
     };
     QList<PluginWorker> m_pluginWorkerFutures;
     std::shared_ptr<std::atomic_bool> m_stopping = std::make_shared<std::atomic_bool>(false);
+
+    // Managed on the host thread. Never retain a plugin pointer across a queue wait.
+    struct PendingDownload {
+        QString pluginId;
+        InstallContext context;
+        OwnedProgressCallback progress;
+        InstallCallback finished;
+        bool paused = false;
+    };
+    QList<PendingDownload> m_pendingDownloads;
+    QSet<QString> m_runningDownloads;
+    int m_downloadLimit = 2;
+    void pumpOwnedDownloads();
+    void launchOwnedDownload(ISourcePlugin* plugin, const InstallContext& ctx,
+                             OwnedProgressCallback onProgress, InstallCallback onFinished);
 
     QString pluginIdForInstance(const ISourcePlugin* instance) const;
 };

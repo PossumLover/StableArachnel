@@ -174,6 +174,41 @@ private slots:
         LibraryStore store;
         store.setGames({game});
 
+        // Hold the only slot while a batch arrives. Skipping a paused job and
+        // cancelling another must leave the rest in submission order.
+        host.setOwnedDownloadLimit(1);
+        InstallContext blocker;
+        blocker.jobId = QStringLiteral("paused-transfer");
+        bool busy = false;
+        host.runOwnedDownloadAsync(plugin, blocker, [&](const auto&) { busy = true; },
+                                   [&](const auto&) { busy = false; });
+        QTRY_VERIFY(busy);
+        QSignalSpy queueChanges(&host, &PluginHost::ownedDownloadQueued);
+        QStringList completedIds;
+        for (int i = 0; i < 8; ++i) {
+            InstallContext next;
+            next.jobId = QString::number(i);
+            host.runOwnedDownloadAsync(plugin, next, {}, [&, id = next.jobId](const auto&) {
+                completedIds.append(id);
+            });
+        }
+        QCOMPARE(queueChanges.size(), 8);
+        host.setOwnedDownloadPaused(info.id, QStringLiteral("0"), true);
+        host.cancelOwnedDownload(info.id, QStringLiteral("1"));
+        QVERIFY(host.ownedDownloadPending(QStringLiteral("0")));
+        QVERIFY(!host.ownedDownloadPending(QStringLiteral("1")));
+        // A live limit increase opens a second slot without cancelling the first.
+        host.setOwnedDownloadLimit(2);
+        QVERIFY(host.ownedDownloadRunning(blocker.jobId));
+        QTRY_COMPARE(completedIds.size(), 6);
+        QCOMPARE(completedIds, QStringList({"2", "3", "4", "5", "6", "7"}));
+        host.setOwnedDownloadPaused(info.id, QStringLiteral("0"), false);
+        QTRY_COMPARE(completedIds.size(), 7);
+        QCOMPARE(completedIds.last(), QStringLiteral("0"));
+        host.cancelOwnedDownload(info.id, blocker.jobId);
+        QTRY_VERIFY(!busy);
+        host.setOwnedDownloadLimit(1);
+
         // A busy source cannot be unloaded. A quit requests stop without
         // publishing a cancellation as an install failure to the job store.
         InstallContext ctx;
@@ -182,6 +217,9 @@ private slots:
         host.runOwnedDownloadAsync(plugin, ctx, [&](const auto&) { started = true; },
                                    [&](const auto&) { completed = true; });
         QTRY_VERIFY(started);
+        InstallContext waiting;
+        waiting.jobId = QStringLiteral("still-queued");
+        host.runOwnedDownloadAsync(plugin, waiting, [&](const auto&) { completed = true; }, {});
         QVERIFY(!host.uninstallPlugin(info.id));
         QVERIFY(host.hasPlugin(info.id));
         host.requestOwnedDownloadStop();
