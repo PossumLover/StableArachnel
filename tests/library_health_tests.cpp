@@ -208,6 +208,24 @@ private slots:
         QVERIFY(result.issues.isEmpty());
     }
 
+    void offlineIdWithTerminator()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto dll = root.filePath("steam_api64.dll");
+        const auto replacement = root.filePath("replacement.dll");
+        const auto id = root.filePath("steam_appid.txt");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dll, peHeader()));
+        QVERIFY(writeFile(replacement, peHeader() + "replacement"));
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, SteamApiMode::Offline), QString());
+        QVERIFY(writeFile(id, QByteArray("123\n\0", 5)));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), dll);
+        QVERIFY(writeFile(id, QByteArray("123\0x", 5)));
+        QVERIFY(activeSteamApiDll(root.path(), exe).isEmpty());
+    }
+
     void mixedOs()
     {
         QTemporaryDir root;

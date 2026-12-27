@@ -255,8 +255,14 @@ bool isUcMode(const QJsonObject& state)
 }
 
 // Both IDs are valid during an interrupted migration. Offline always uses the game ID.
-bool managedId(const QJsonObject& state, const QByteArray& value)
+bool managedId(const QJsonObject& state, QByteArray value)
 {
+    // Alyx writes a terminating NUL after the newline on launch.
+    // Keep rejecting extra data after the ID, including embedded NULs.
+    if (value.endsWith('\0')) {
+        value.chop(1);
+        value = value.trimmed();
+    }
     return value == state.value(QStringLiteral("appId")).toString().toLatin1()
         || (isUcMode(state) && value == kUcMultiplayerId);
 }
