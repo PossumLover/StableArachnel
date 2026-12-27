@@ -163,24 +163,24 @@ private slots:
     {
         LaunchInfo info;
         info.arguments = {"-a"};
-        QVERIFY(addVrArguments(info, QString(), {"-vr", "-hmd"}));
+        QVERIFY(addVrArguments(info, {}, {"-vr", "-hmd"}));
         QCOMPARE(info.arguments, (QStringList{"-a", "-vr", "-hmd"}));
-        QVERIFY(!addVrArguments(info, QString(), {"-vr"}));
+        QVERIFY(!addVrArguments(info, {}, {"-vr"}));
         QCOMPARE(info.arguments.size(), 3);
     }
 
     void vrArgumentsRespectWhatTheUserAlreadyPassed()
     {
         LaunchInfo info;
-        // The user's launch options are searched as text, so this matches too.
-        QVERIFY(!addVrArguments(info, QStringLiteral("-VRfoo"), {"-vr"}));
+        QVERIFY(!addVrArguments(info, {"-VRMODE=openvr"}, {"-vr"}));
+        QVERIFY(addVrArguments(info, {"/tmp/sprout-vr/logs"}, {"-vr"}));
         info.arguments = {"-VRMODE"};
-        QVERIFY(!addVrArguments(info, QString(), {"-vr"}));
+        QVERIFY(!addVrArguments(info, {}, {"-vr"}));
         // The launch's own arguments must match whole.
         info.arguments = {"-vrish"};
-        QVERIFY(addVrArguments(info, QString(), {"-vr"}));
+        QVERIFY(addVrArguments(info, {}, {"-vr"}));
         LaunchInfo none;
-        QVERIFY(!addVrArguments(none, QString(), {}));
+        QVERIFY(!addVrArguments(none, {}, {}));
     }
 
     void environmentSummaryNamesWhatMatters()

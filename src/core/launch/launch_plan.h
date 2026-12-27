@@ -43,11 +43,10 @@ QString fakeSteamAppIdIn(const QString& fixDir);
 bool isSteamFixLayer(const QString& fixDir, const QHash<QString, QString>& environmentExtras);
 
 /**
- * Appends a VR game's suggested arguments unless -vr or -vrmode is already there: as
- * text anywhere in the user's launch options, or as a whole argument of the launch.
+ * Check parsed game arguments only. Wrapper names and paths can also contain "-vr".
  * Returns whether any were added.
  */
-bool addVrArguments(LaunchInfo& info, const QString& userLaunchArgs,
+bool addVrArguments(LaunchInfo& info, const QStringList& userLaunchArgs,
                     const QStringList& suggestedArgs);
 
 /** Log lines for the parts of a resolved launch's environment that decide how it runs. */

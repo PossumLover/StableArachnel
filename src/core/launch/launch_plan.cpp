@@ -90,15 +90,16 @@ bool isSteamFixLayer(const QString& fixDir, const QHash<QString, QString>& envir
 #endif
 }
 
-bool addVrArguments(LaunchInfo& info, const QString& userLaunchArgs,
+bool addVrArguments(LaunchInfo& info, const QStringList& userLaunchArgs,
                     const QStringList& suggestedArgs)
 {
-    const bool hasVrArg = userLaunchArgs.contains(QStringLiteral("-vr"), Qt::CaseInsensitive)
-                          || userLaunchArgs.contains(QStringLiteral("-vrmode"), Qt::CaseInsensitive)
-                          || info.arguments.contains(QStringLiteral("-vr"), Qt::CaseInsensitive)
-                          || info.arguments.contains(QStringLiteral("-vrmode"), Qt::CaseInsensitive);
-    if (hasVrArg || suggestedArgs.isEmpty())
+    if (suggestedArgs.isEmpty())
         return false;
+    for (const auto& arg : userLaunchArgs + info.arguments) {
+        const auto flag = arg.section(QLatin1Char('='), 0, 0).toLower();
+        if (flag == "-vr" || flag == "/vr" || flag == "-vrmode" || flag == "/vrmode")
+            return false;
+    }
     info.arguments += suggestedArgs;
     return true;
 }

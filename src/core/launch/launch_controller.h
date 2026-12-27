@@ -99,7 +99,8 @@ private:
                                          const OnlineFixOverlayState& overlayBefore);
     void startSteamIfFixNeedsIt(const LibraryGame& game, const LaunchInfo& info,
                                 const FixLayoutScan& fixLayout);
-    void applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info);
+    void prepareVrRuntime(ResolvedLaunch& resolved);
+    bool applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info);
     void logLaunchSummary(const LibraryGame& game, const ResolvedLaunch& resolved,
                           const FixLayoutScan* fixLayout);
     void startResolvedLaunch(const LibraryGame& gameCopy, ResolvedLaunch& resolved,

@@ -62,6 +62,7 @@ private slots:
 #ifdef Q_OS_WIN
     void bundledToolCopyFailure();
 #endif
+    void externalVrRuntime();
     void detectVrGameMetadata();
     void detectVrGameFiles_data();
     void detectVrGameFiles();

@@ -1332,7 +1332,7 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
                 logLine(summary);
         }
     }
-    applyVrLaunchMode(gameCopy, *info);
+    const bool launchVr = applyVrLaunchMode(gameCopy, *info);
 
     const QString artituxWrapper = m_hooks.artituxWrapper ? m_hooks.artituxWrapper() : QString();
     ResolvedLaunch resolved =
@@ -1363,6 +1363,8 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
             m_hooks.notice(notFound);
         return;
     }
+    if (launchVr)
+        prepareVrRuntime(resolved);
     logLaunchSummary(gameCopy, resolved, (refix.present() || mode == SteamApiMode::UcOnline2) ? nullptr : &fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
 }
@@ -1648,27 +1650,50 @@ void LaunchController::startSteamIfFixNeedsIt(const LibraryGame& game, const Lau
     }
 }
 
-void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info)
+bool LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& info)
 {
     // Judge the executable and arguments the launch will really use, as the Steam
     // shortcut does: an override wins over the plugin's executable, and global
     // launch arguments count as much as the game's own.
+    const auto userArgs = parseLaunchOptions(m_settings->globalLaunchArgs()).arguments
+                        + parseLaunchOptions(game.launchArgs).arguments;
     const VrGameDetection vrDetection =
         detectVrGame(game.installPath, chooseLaunchExecutable(info, game), game.genres, game.title,
                      availableLaunchOptions(game.id), game.selectedLaunchOptionId,
-                     info.arguments + parseLaunchOptions(game.launchArgs).arguments
-                         + parseLaunchOptions(m_settings->globalLaunchArgs()).arguments);
+                     info.arguments + userArgs);
     if (vrDetection.vrMode == VrMode::VrOptional && !vrDetection.isCurrentLaunchVr) {
         logLine(QCoreApplication::translate("Core", "Hybrid VR/Desktop game detected - launching in 2D Desktop mode"));
-        return;
+        return false;
     }
     if (!vrDetection.isCurrentLaunchVr)
-        return;
+        return false;
     logLine(QCoreApplication::translate("Core", "VR launch mode active (runtime: %1, engine: %2)")
                 .arg(vrRuntimeName(vrDetection.runtime),
                      vrDetection.isUnreal ? QStringLiteral("Unreal Engine")
                                           : (vrDetection.isUnity ? QStringLiteral("Unity")
                                                                  : QStringLiteral("Standard"))));
+    if (addVrArguments(info, userArgs, vrDetection.suggestedArgs)) {
+        logLine(QCoreApplication::translate("Core", "Applied VR launch arguments: %1")
+                    .arg(vrDetection.suggestedArgs.join(QLatin1Char(' '))));
+    }
+    return true;
+}
+
+void LaunchController::prepareVrRuntime(ResolvedLaunch& resolved)
+{
+#if defined(Q_OS_LINUX)
+    // Check the final environment so per-game overrides also take effect.
+    if (usesExternalVrRuntime(resolved.environment,
+                              QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))) {
+        const auto key = QStringLiteral("PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES");
+        if (!resolved.environment.contains(key))
+            resolved.environment.insert(key, QStringLiteral("1"));
+        logLine(QCoreApplication::translate("Core", "Using the selected VR runtime. Skipping SteamVR startup."));
+        return;
+    }
+#else
+    Q_UNUSED(resolved);
+#endif
     if (!isSteamVrRunning()) {
         logLine(QCoreApplication::translate("Core", "SteamVR is not running. Starting SteamVR…"));
         if (tryStartSteamVr()) {
@@ -1678,11 +1703,6 @@ void LaunchController::applyVrLaunchMode(const LibraryGame& game, LaunchInfo& in
                 "Core",
                 "Could not start SteamVR automatically. Make sure SteamVR is installed and running."));
         }
-    }
-    const QString userArgs = game.launchArgs + QLatin1Char(' ') + m_settings->globalLaunchArgs();
-    if (addVrArguments(info, userArgs, vrDetection.suggestedArgs)) {
-        logLine(QCoreApplication::translate("Core", "Applied VR launch arguments: %1")
-                    .arg(vrDetection.suggestedArgs.join(QLatin1Char(' '))));
     }
 }
 

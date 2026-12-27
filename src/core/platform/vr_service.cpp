@@ -77,6 +77,32 @@ QString vrRuntimeName(VrRuntimeKind kind)
     }
 }
 
+bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString& configRoot)
+{
+    // An explicit SteamVR override must still allow automatic startup.
+    const QString vrRoot = environment.value(QStringLiteral("VR_OVERRIDE"));
+    if (!vrRoot.isEmpty())
+        return !QFileInfo::exists(vrRoot + QStringLiteral("/bin/linux64/vrserver"))
+            && !QFileInfo::exists(vrRoot + QStringLiteral("/bin/vrstartup.sh"));
+
+    const QString manifest = environment.value(QStringLiteral("XR_RUNTIME_JSON"));
+    if (!manifest.isEmpty())
+        return !QFileInfo(manifest).fileName().startsWith(QStringLiteral("steamxr"), Qt::CaseInsensitive);
+
+    // WiVRn sets a symlink while connected and restores the previous runtime on
+    // disconnect. An installed but idle server should not disable SteamVR.
+    if (configRoot.isEmpty())
+        return false;
+    const QDir xr(QDir(configRoot).filePath(QStringLiteral("openxr/1")));
+    for (const auto& name : {QStringLiteral("active_runtime.x86_64.json"),
+                             QStringLiteral("active_runtime.json")}) {
+        const QFileInfo active(xr.filePath(name));
+        if (active.isFile())
+            return QFileInfo(active.canonicalFilePath()).fileName().startsWith(QStringLiteral("openxr_wivrn"));
+    }
+    return false;
+}
+
 bool isSteamVrRunning()
 {
 #if defined(Q_OS_WIN)
@@ -424,6 +450,9 @@ void setVrMode(const VrMetadata& metadata, const ScannedExecutables& executables
     if (!detection.hasVrLibraries && !genreMentionsVr && !hasVrOption && foundVrExecutables.isEmpty()) {
         detection.vrMode = VrMode::NotVr;
     } else if (genreVrOnly) {
+        detection.vrMode = VrMode::VrOnly;
+    } else if (hasVrOption && !hasNonVrOption) {
+        // A single VR-only option (e.g. Maestro) can point to a generic executable.
         detection.vrMode = VrMode::VrOnly;
     } else if (hasNonVrOption && hasVrOption) {
         // Options explicitly list both 2D desktop mode and VR mode (e.g. The Forest)

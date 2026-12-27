@@ -12,6 +12,32 @@
 #include "steam_startup.h"
 #include <QSettings>
 
+void CoreFlowTests::externalVrRuntime()
+{
+    QTemporaryDir config;
+    QVERIFY(config.isValid());
+    QProcessEnvironment env;
+    QVERIFY(!usesExternalVrRuntime(env, config.path()));
+    env.insert("XR_RUNTIME_JSON", "/usr/share/openxr/1/openxr_wivrn.json");
+    QVERIFY(usesExternalVrRuntime(env, config.path()));
+    env.insert("XR_RUNTIME_JSON", "/steam/SteamVR/steamxr_linux64.json");
+    QVERIFY(!usesExternalVrRuntime(env, config.path()));
+    env.insert("VR_OVERRIDE", "/opt/xrizer");
+    QVERIFY(usesExternalVrRuntime(env, config.path()));
+#if defined(Q_OS_LINUX)
+    env.clear();
+    QVERIFY(QDir(config.path()).mkpath("openxr/1"));
+    QFile manifest(config.filePath("openxr_wivrn.json"));
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    manifest.close();
+    QVERIFY(!usesExternalVrRuntime(env, config.path()));
+    QVERIFY(manifest.link(config.filePath("openxr/1/active_runtime.json")));
+    QVERIFY(usesExternalVrRuntime(env, config.path()));
+    QVERIFY(manifest.remove());
+    QVERIFY(!usesExternalVrRuntime(env, config.path()));
+#endif
+}
+
 void CoreFlowTests::detectVrGameMetadata()
 {
     const auto detect = [](const QString& genres, const QString& title,
@@ -49,6 +75,8 @@ void CoreFlowTests::detectVrGameMetadata()
     QVERIFY(detect("Virtual Reality", {}, {}).isCurrentLaunchVr);
     QCOMPARE(detect("VR supported", {}, {}).vrMode, VrMode::VrOptional);
     vr.type = "VR";
+    vr.executable = "Maestro.exe";
+    QVERIFY(detect({}, "Maestro", {vr}, vr.executable).isCurrentLaunchVr);
     QVERIFY(detect({}, {}, {desktop, vr}, "game.exe", "vr").isCurrentLaunchVr);
 }
 

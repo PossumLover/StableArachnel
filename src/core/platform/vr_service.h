@@ -2,6 +2,7 @@
 
 #include "library_model.h"
 
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -46,6 +47,9 @@ VrGameDetection detectVrGame(const QString& installPath,
 
 /** Returns human-readable name of VR runtime (e.g. "OpenVR (SteamVR)", "OpenXR", "Oculus VR"). */
 QString vrRuntimeName(VrRuntimeKind kind);
+
+/** Linux VR overrides and active WiVRn sessions take precedence over SteamVR. */
+bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString& configRoot);
 
 /** Checks if SteamVR process (vrserver / vrmonitor / vrcompositor) is currently running. */
 bool isSteamVrRunning();
