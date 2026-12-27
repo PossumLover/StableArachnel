@@ -127,23 +127,25 @@ bool isElfBinary(const QString& path)
     return value == 2 || value == 3;  // ET_EXEC or ET_DYN
 }
 
-bool hasMixedFiles(const QList<QFileInfo>& entries)
+// A macOS bundle is self-contained, and engines can ship sibling DLLs and
+// shared objects. Look for competing game launchers sharing the same files.
+bool hasMixedLaunchers(const QList<QFileInfo>& entries)
 {
     QSet<QString> windowsStems;
     for (const QFileInfo& entry : entries) {
-        const QString suffix = entry.suffix().toLower();
-        if (suffix == QStringLiteral("app") && entry.isDir())
-            return true;
-        if ((suffix == QStringLiteral("exe") || suffix == QStringLiteral("dll")) && entry.isFile())
+        if (entry.fileName().endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive) && entry.isFile())
             windowsStems.insert(entry.completeBaseName().toCaseFolded());
     }
+    if (windowsStems.isEmpty())
+        return false;
+
     for (const QFileInfo& entry : entries) {
         const QString name = entry.fileName().toCaseFolded();
-        if (name.endsWith(QStringLiteral(".exe")) || name.endsWith(QStringLiteral(".dll")))
-            continue;
-        const qsizetype so = name.indexOf(QStringLiteral(".so."));
-        const QString stem = so < 0 ? entry.completeBaseName().toCaseFolded() : name.left(so);
-        if ((windowsStems.contains(stem) || windowsStems.contains(name))
+        const QString suffix = entry.suffix().toLower();
+        const bool linuxSuffix = suffix == QStringLiteral("x86_64") || suffix == QStringLiteral("x86")
+            || suffix == QStringLiteral("bin") || suffix == QStringLiteral("amd64");
+        if ((windowsStems.contains(name)
+             || (linuxSuffix && windowsStems.contains(entry.completeBaseName().toCaseFolded())))
             && entry.isFile() && isElfBinary(entry.absoluteFilePath()))
             return true;
     }
@@ -209,13 +211,13 @@ QStringList inspectInstallDirectories(const QString& installPath, bool windows, 
     int budget = kDirectoryBudget;
     const auto rootEntries = windows || hasInventory ? listEntries(installPath, budget)
                                                      : QList<QFileInfo>{};
-    bool mixed = windows && hasMixedFiles(rootEntries);
+    bool mixed = windows && hasMixedLaunchers(rootEntries);
     QStringList pakDirs;
     for (const QFileInfo& entry : rootEntries) {
         if (!entry.isDir())
             continue;
         if (windows && !mixed && budget > 0)
-            mixed = hasMixedFiles(listEntries(entry.absoluteFilePath(), budget));
+            mixed = hasMixedLaunchers(listEntries(entry.absoluteFilePath(), budget));
         if (hasInventory) {
             const QString paks = entry.absoluteFilePath() + QStringLiteral("/Content/Paks");
             if (QFileInfo(paks).isDir())

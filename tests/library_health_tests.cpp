@@ -164,7 +164,7 @@ private slots:
         QTemporaryDir root;
         QVERIFY(root.isValid());
         const QDir dir(root.path());
-        QVERIFY(dir.mkpath(QStringLiteral("Game.app")));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Game.x86_64")), elfHeader()));
         QVERIFY(dir.mkpath(QStringLiteral("Game/Binaries/Win64")));
         QVERIFY(dir.mkpath(QStringLiteral("Game/Content/Paks")));
         QVERIFY(writeFile(root.filePath(QStringLiteral("Game.exe")), peHeader()));
@@ -219,12 +219,15 @@ private slots:
         QVERIFY(QDir(root.path()).mkpath(QStringLiteral("Other/Game.app")));
         QVERIFY(!hasIssue(checkLibraryHealth(input), code));
         QVERIFY(writeFile(exe, peHeader()));
-        QVERIFY(hasIssue(checkLibraryHealth(input), code));
-
-        QVERIFY(QDir(root.path()).rmdir(QStringLiteral("Other/Game.app")));
-        QVERIFY(writeFile(root.filePath(QStringLiteral("Other/UnityPlayer.so")), elfHeader()));
         QVERIFY(!hasIssue(checkLibraryHealth(input), code));
-        QVERIFY(writeFile(root.filePath(QStringLiteral("Other/UnityPlayer.dll")), {}));
+        QVERIFY(QDir(root.path()).mkpath(QStringLiteral("Game.app/Contents/MacOS")));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("UnityPlayer.so")), elfHeader()));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("UnityPlayer.dll")), {}));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Game.so.1")), elfHeader()));
+        QVERIFY(!hasIssue(checkLibraryHealth(input), code));
+
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Other/Launcher.exe")), peHeader()));
+        QVERIFY(writeFile(root.filePath(QStringLiteral("Other/launcher")), elfHeader()));
         QVERIFY(hasIssue(checkLibraryHealth(input), code));
 
         QVERIFY(writeFile(root.filePath(QStringLiteral(".arachnel-steamidra")),
