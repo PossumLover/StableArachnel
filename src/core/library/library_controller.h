@@ -60,6 +60,7 @@ public:
     QVariantMap entryDetails(const QString& entryId) const;
     void invalidateInstallProbe(const QString& entryId) { m_fsProbe.remove(entryId); }
     void setGameAutoUpdate(const QString& entryId, bool enabled);
+    void setGameForceVrFloor(const QString& entryId, bool enabled);
     void setGameLaunchArgs(const QString& entryId, const QString& args);
     void setGameExecutableOverride(const QString& entryId, const QString& path);
     void setGameProtonId(const QString& entryId, const QString& protonId);

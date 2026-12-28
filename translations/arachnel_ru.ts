@@ -4406,6 +4406,14 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Force floor-level tracking (WiVRn)</source>
+        <translation>Принудительно отслеживать уровень пола (WiVRn)</translation>
+    </message>
+    <message>
+        <source>Use if the floor appears at eye level. This temporarily changes the shared WiVRn origin during VR play.</source>
+        <translation>Используйте, если пол находится на уровне глаз. Во время игры в VR общая точка отсчёта WiVRn временно изменяется.</translation>
+    </message>
+    <message>
         <source>Mode</source>
         <translation>Режим</translation>
     </message>
@@ -4422,8 +4430,8 @@
         <translation>Войдите в Steam с аккаунтом, которому принадлежит игра. UC-ONLINE2 использует Spacewar (480) для сетевой игры и локальные сохранения. Перед сменой исполняемого файла выберите «Исходные файлы».</translation>
     </message>
     <message>
-        <source>Select Original files before changing the executable or launch mode.</source>
-        <translation>Перед сменой исполняемого файла или режима запуска выберите «Исходные файлы».</translation>
+        <source>Select Original files before changing the executable.</source>
+        <translation>Перед сменой исполняемого файла выберите «Исходные файлы».</translation>
     </message>
     <message>
         <source>Compatibility mode</source>

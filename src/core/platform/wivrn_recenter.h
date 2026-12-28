@@ -21,7 +21,16 @@ private:
     std::optional<Pose> previous;
 };
 
-int runHelper();
+class FloorOverride {
+public:
+    std::optional<Pose> apply(const Pose& local);
+    std::optional<Pose> restore(const Pose& local) const;
+
+private:
+    std::optional<float> originalHeight;
+};
+
+int runHelper(bool forceFloor);
 
 } // namespace arachnel::core::wivrn
 #endif

@@ -501,6 +501,17 @@ void LibraryController::setGameAutoUpdate(const QString& entryId, bool enabled)
     sync();
 }
 
+void LibraryController::setGameForceVrFloor(const QString& entryId, bool enabled)
+{
+    const LibraryGame* existing = m_store->gameById(entryId);
+    if (!existing || existing->forceVrFloor == enabled)
+        return;
+    LibraryGame game = *existing;
+    game.forceVrFloor = enabled;
+    m_store->upsertGame(game);
+    sync();
+}
+
 void LibraryController::setGameLaunchArgs(const QString& entryId, const QString& args)
 {
     const LibraryGame* existing = m_store->gameById(entryId);

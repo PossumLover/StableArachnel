@@ -75,6 +75,7 @@ struct LibraryGame {
     QString artituxMode;
     /** Catalog marks the game with the DRM token (Denuvo/Artifact style releases). */
     bool drmFlagged = false;
+    bool forceVrFloor = false;
 };
 
 class LibraryModel : public QAbstractListModel

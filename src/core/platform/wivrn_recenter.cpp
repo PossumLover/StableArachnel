@@ -35,7 +35,7 @@ bool stillRunning(int timeout)
 
 // Only use the vendor-specific library. Generic Monado can control another session.
 struct Root;
-enum Space { LocalFloor = 2, Stage = 3 };
+enum Space { Local = 1, LocalFloor = 2, Stage = 3 };
 struct Api {
     int (*create)(Root**);
     void (*destroy)(Root**);
@@ -57,16 +57,28 @@ struct Api {
     }
 };
 
-void watchSession(const Api& api, Root* root)
+void watchSession(const Api& api, Root* root, bool forceFloor)
 {
     RoomAlignment alignment;
+    FloorOverride height;
     do {
         Pose floor{}, stage{};
         if (api.get(root, LocalFloor, &floor) || api.get(root, Stage, &stage))
-            return;
+            break;
+        Pose local{};
+        if (forceFloor && !api.get(root, Local, &local)) {
+            if (const auto target = height.apply(local); target && stillRunning(0))
+                api.set(root, Local, &*target);
+        }
         if (const auto target = alignment.update(floor, stage); target && stillRunning(0))
             api.set(root, Stage, &*target);
     } while (stillRunning(200));
+
+    Pose local{};
+    if (forceFloor && !api.get(root, Local, &local)) {
+        if (const auto target = height.restore(local))
+            api.set(root, Local, &*target);
+    }
 }
 
 } // namespace
@@ -89,7 +101,28 @@ std::optional<Pose> RoomAlignment::update(const Pose& floor, const Pose& stage)
     return target;
 }
 
-int runHelper()
+// LOCAL normally starts at eye height. Keep its current X/Z and heading,
+// including any headset resets made during the game.
+std::optional<Pose> FloorOverride::apply(const Pose& local)
+{
+    if (!valid(local) || local.position.y <= 0.001f || local.position.y > 3.0f)
+        return {};
+    originalHeight = local.position.y;
+    Pose target = local;
+    target.position.y = 0;
+    return target;
+}
+
+std::optional<Pose> FloorOverride::restore(const Pose& local) const
+{
+    if (!originalHeight || !valid(local) || local.position.y != 0)
+        return {};
+    Pose target = local;
+    target.position.y = *originalHeight;
+    return target;
+}
+
+int runHelper(bool forceFloor)
 {
     QLibrary library;
     Api api{};
@@ -105,7 +138,7 @@ int runHelper()
             continue;
         Root* root = nullptr;
         if (api.create(&root) == 0) {
-            watchSession(api, root);
+            watchSession(api, root, forceFloor);
             api.destroy(&root);
         }
     }

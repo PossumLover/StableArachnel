@@ -291,6 +291,7 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         const QString artituxMode = obj.value(QStringLiteral("artituxMode")).toString().trimmed().toLower();
         if (artituxMode == QStringLiteral("on") || artituxMode == QStringLiteral("off"))
             game.artituxMode = artituxMode;
+        game.forceVrFloor = obj.value(QStringLiteral("forceVrFloor")).toBool();
         game.drmFlagged = obj.value(QStringLiteral("drmFlagged")).toBool(false);
         game.steamAppId = obj.value(QStringLiteral("steamAppId")).toString();
         game.selectedLaunchOptionId = obj.value(QStringLiteral("selectedLaunchOptionId")).toString();
@@ -422,6 +423,7 @@ void LibraryStore::flush()
         obj.insert(QStringLiteral("protonId"), game.protonId);
         if (!game.artituxMode.isEmpty())
             obj.insert(QStringLiteral("artituxMode"), game.artituxMode);
+        obj.insert(QStringLiteral("forceVrFloor"), game.forceVrFloor);
         obj.insert(QStringLiteral("drmFlagged"), game.drmFlagged);
         obj.insert(QStringLiteral("steamAppId"), game.steamAppId);
         if (!game.selectedLaunchOptionId.isEmpty())

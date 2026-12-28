@@ -267,6 +267,20 @@ bool managedId(const QJsonObject& state, QByteArray value)
         || (isUcMode(state) && value == kUcMultiplayerId);
 }
 
+// The packaged tree may itself be nested under WindowsNoEditor or another
+// distribution folder. Derive it from the selected executable, never a scan.
+QString unrealPackagePath(const QFileInfo& exe)
+{
+    QDir dir = exe.dir();
+    if (exe.fileName().endsWith(QStringLiteral("-Win64-Shipping.exe"), Qt::CaseInsensitive)) {
+        if (dir.dirName().compare(QStringLiteral("Win64"), Qt::CaseInsensitive) != 0
+            || !dir.cdUp() || dir.dirName().compare(QStringLiteral("Binaries"), Qt::CaseInsensitive) != 0
+            || !dir.cdUp() || !dir.cdUp())
+            return {};
+    }
+    return dir.canonicalPath();
+}
+
 // A packaged Unreal game can have a bootstrap EXE at the root whose real
 // shipping process starts from <Project>/Binaries/Win64. Any executable already
 // inside that folder is the shipping process itself.
@@ -280,24 +294,19 @@ QString unrealShippingExecutable(const QDir& root, const QFileInfo& exe)
         || !canonical.startsWith(rootPath + QLatin1Char('/')))
         return {};
     const QFileInfo canonicalExe(canonical);
-    if (canonicalExe.fileName().endsWith(QStringLiteral("-Win64-Shipping.exe"), Qt::CaseInsensitive)) {
-        const QDir dir = canonicalExe.dir();
-        const QDir binaries = QFileInfo(dir.path()).dir();
-        if (dir.dirName().compare(QStringLiteral("Win64"), Qt::CaseInsensitive) == 0
-            && binaries.dirName().compare(QStringLiteral("Binaries"), Qt::CaseInsensitive) == 0
-            && root.exists(QStringLiteral("Engine/Binaries")))
-            return canonical;
-    }
-    if (canonicalExe.canonicalPath() != rootPath)
+    const auto package = unrealPackagePath(canonicalExe);
+    if (package != rootPath && !package.startsWith(rootPath + u'/'))
         return {};
+    if (canonicalExe.canonicalPath() != package)
+        return QDir(package).exists(QStringLiteral("Engine/Binaries")) ? canonical : QString();
     const auto name = canonicalExe.completeBaseName();
-    const auto shipping = root.filePath(name + QStringLiteral("/Binaries/Win64/")
+    const auto shipping = QDir(package).filePath(name + QStringLiteral("/Binaries/Win64/")
                                         + name + QStringLiteral("-Win64-Shipping.exe"));
     const QFileInfo shippingInfo(shipping);
     if (!shippingInfo.isFile() || shippingInfo.isSymLink() || peImageBits(shipping) != 64)
         return {};
     const QString shippingCanonical = shippingInfo.canonicalFilePath();
-    return !shippingCanonical.isEmpty() && shippingCanonical.startsWith(rootPath + QLatin1Char('/'))
+    return !shippingCanonical.isEmpty() && shippingCanonical.startsWith(package + QLatin1Char('/'))
         ? shippingCanonical : QString();
 }
 
@@ -497,7 +506,8 @@ QString unrealSteamLibrary(const QDir& root, const QFileInfo& exe)
 {
     if (unrealShippingExecutable(root, exe).isEmpty())
         return {};
-    const QDir sdk(root.filePath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks")));
+    const QDir package(unrealPackagePath(QFileInfo(exe.canonicalFilePath())));
+    const QDir sdk(package.filePath(QStringLiteral("Engine/Binaries/ThirdParty/Steamworks")));
     const auto versions = sdk.entryList({QStringLiteral("Steamv*")}, QDir::Dirs | QDir::NoSymLinks);
     if (versions.size() != 1)
         return {};
@@ -1249,6 +1259,12 @@ QString managedSteamAppIdFile(const QString& installPath)
         return {};
     const QFileInfo appId{QDir(dir), QStringLiteral("steam_appid.txt")};
     return appId.isSymLink() ? QString() : appId.absoluteFilePath();
+}
+
+QString managedRuntimeExecutable(const QString& installPath, const QString& executable)
+{
+    const auto shipping = unrealShippingExecutable(QDir(installPath), QFileInfo(executable));
+    return shipping.isEmpty() ? executable : shipping;
 }
 
 QString managedSteamExecutable(const QString& installPath)

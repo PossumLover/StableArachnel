@@ -98,6 +98,7 @@ public:
     Q_INVOKABLE void saveGameLaunchLog();
     Q_INVOKABLE void saveGameLaunchLog(const QString& gameId);
     Q_INVOKABLE void setGameAutoUpdate(const QString& entryId, bool enabled);
+    Q_INVOKABLE void setGameForceVrFloor(const QString& entryId, bool enabled);
     Q_INVOKABLE void setGameLaunchArgs(const QString& entryId, const QString& args);
     Q_INVOKABLE void setGameExecutableOverride(const QString& entryId, const QString& path);
     Q_INVOKABLE void setGameProtonId(const QString& entryId, const QString& protonId);

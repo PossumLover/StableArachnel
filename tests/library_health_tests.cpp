@@ -2014,6 +2014,40 @@ private slots:
         QVERIFY(!QFileInfo::exists(QFileInfo(dataDll).dir().filePath(QStringLiteral("steam_appid.txt"))));
     }
 
+    void nestedUnrealOfflineMode()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QDir package(root.filePath("WindowsNoEditor"));
+        const auto exe = package.filePath("Game.exe");
+        const auto shipping = package.filePath("Game/Binaries/Win64/Game-Win64-Shipping.exe");
+        const auto adjacent = package.filePath("steam_api64.dll");
+        const auto sdk = package.filePath("Engine/Binaries/ThirdParty/Steamworks/Steamv151/Win64/steam_api64.dll");
+        const auto replacement = root.filePath("replacement.dll");
+        QVERIFY(package.mkpath("Game/Binaries/Win64"));
+        QVERIFY(package.mkpath("Engine/Binaries/ThirdParty/Steamworks/Steamv151/Win64"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(adjacent, peHeader()));
+        QVERIFY(writeFile(replacement, peHeader() + "replacement"));
+        const auto offline = SteamApiMode::Offline;
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, offline), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), adjacent);
+        QVERIFY(writeFile(shipping, peHeader()));
+        QVERIFY(writeFile(sdk, peHeader() + "unrelated"));
+        QCOMPARE(managedRuntimeExecutable(root.path(), exe), shipping);
+        QVERIFY(!prepareOfflineMode(root.path()));
+        QVERIFY(writeFile(sdk, peHeader()));
+        QVERIFY(prepareOfflineMode(root.path()));
+        QCOMPARE(activeSteamApiDll(root.path(), exe), sdk);
+        QVERIFY(prepareOfflineMode(root.path()));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(changeSteamApiMode(root.path(), shipping, "123", replacement, offline), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), shipping), sdk);
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", replacement, offline), QString());
+        QCOMPARE(activeSteamApiDll(root.path(), exe), sdk);
+    }
+
     void offlineModeMigratesRootDuplicateToUnrealShippingLibrary()
     {
         QTemporaryDir root;

@@ -444,6 +444,12 @@ void LibraryFacade::setGameAutoUpdate(const QString& entryId, bool enabled)
         m_services.libraryController->setGameAutoUpdate(entryId, enabled);
 }
 
+void LibraryFacade::setGameForceVrFloor(const QString& entryId, bool enabled)
+{
+    if (m_services.libraryController)
+        m_services.libraryController->setGameForceVrFloor(entryId, enabled);
+}
+
 void LibraryFacade::setGameLaunchArgs(const QString& entryId, const QString& args)
 {
     if (m_services.libraryController)

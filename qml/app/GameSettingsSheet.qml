@@ -46,6 +46,7 @@ MD.BottomSheet {
     readonly property bool onLinux: Qt.platform.os === "linux"
     // Hidden rows still bind, and a list can report length with a missing [0].
     readonly property var availableLaunchOptions: {
+        const _rev = root.detailsRevision
         if (!root.gameId.length)
             return []
         const raw = LibraryFacade.gameLaunchOptions(root.gameId)
@@ -267,7 +268,7 @@ MD.BottomSheet {
             MD.RadioButton {
                 Layout.fillWidth: true
                 visible: root.availableLaunchOptions.length > 1
-                enabled: !root.managed
+                enabled: !root.externalReFix
                 MD.ButtonGroup.group: modeGroup
                 text: qsTr("Ask each time")
                 checked: root.currentSelectedLaunchOption === ""
@@ -282,7 +283,7 @@ MD.BottomSheet {
                     spacing: 0
                     MD.RadioButton {
                         Layout.fillWidth: true
-                        enabled: !root.managed
+                        enabled: !root.externalReFix
                         MD.ButtonGroup.group: modeGroup
                         text: launchOption.modelData.title || qsTr("Option %1").arg(launchOption.modelData.id)
                         checked: root.currentSelectedLaunchOption === launchOption.modelData.id
@@ -305,6 +306,31 @@ MD.BottomSheet {
                 Layout.fillWidth: true
                 Accessible.name: qsTr("Launch arguments")
                 onEditingFinished: LibraryFacade.setGameLaunchArgs(root.gameId, text)
+            }
+
+            RowLayout {
+                visible: root.onLinux && root.installed
+                Layout.fillWidth: true
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    FieldLabel { text: qsTr("Force floor-level tracking (WiVRn)") }
+                    MD.Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Use if the floor appears at eye level. This temporarily changes the shared WiVRn origin during VR play.")
+                        typescale: MD.Token.typescale.body_small
+                        color: MD.Token.color.on_surface_variant
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                MD.Switch {
+                    Accessible.name: qsTr("Force floor-level tracking (WiVRn)")
+                    checked: !!root.info.forceVrFloor
+                    onToggled: {
+                        LibraryFacade.setGameForceVrFloor(root.gameId, checked)
+                        root.detailsRevision++
+                        checked = Qt.binding(() => !!root.info.forceVrFloor)
+                    }
+                }
             }
 
             FieldLabel { text: qsTr("Executable") }
@@ -437,7 +463,7 @@ MD.BottomSheet {
                 visible: root.managed && !root.externalReFix
                 text: root.info.compatibilityMode === "uc-online2"
                       ? qsTr("Start Steam with the account that owns this game. UC-ONLINE2 uses Spacewar (480) for multiplayer and saves locally. Select Original files before changing the executable.")
-                      : qsTr("Select Original files before changing the executable or launch mode.")
+                      : qsTr("Select Original files before changing the executable.")
                 color: MD.Token.color.on_surface_variant
                 typescale: MD.Token.typescale.body_small
                 wrapMode: Text.WordWrap

@@ -30,6 +30,9 @@ const GameLaunchOption* findSelectedLaunchOption(const QVector<GameLaunchOption>
 void applySelectedLaunchOption(LaunchInfo& info, const QVector<GameLaunchOption>& options,
                                const QString& selectedId);
 
+/** Keep the game ID available locally without connecting Proton to desktop Steam. */
+void applyOfflineSteamEnvironment(LaunchInfo& info, const QString& appId);
+
 /** True when the launch goes through steam://rungameid, which needs a Store license. */
 bool launchesThroughSteamStore(const QStringList& arguments);
 

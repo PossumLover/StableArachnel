@@ -251,6 +251,7 @@ QVariantMap LibraryModel::toMap(const LibraryGame& game) const
         {QStringLiteral("playStatus"), game.playStatus},
         {QStringLiteral("playtimeMs"), game.playtimeMs},
         {QStringLiteral("lastSessionMs"), game.lastSessionMs},
+        {QStringLiteral("forceVrFloor"), game.forceVrFloor},
         {QStringLiteral("launchArgs"), game.launchArgs},
         {QStringLiteral("executableOverride"), game.executableOverride},
         {QStringLiteral("protonId"), game.protonId},

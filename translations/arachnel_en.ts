@@ -4378,6 +4378,14 @@
 <context>
     <name>GameSettingsSheet</name>
     <message>
+        <source>Force floor-level tracking (WiVRn)</source>
+        <translation>Force floor-level tracking (WiVRn)</translation>
+    </message>
+    <message>
+        <source>Use if the floor appears at eye level. This temporarily changes the shared WiVRn origin during VR play.</source>
+        <translation>Use if the floor appears at eye level. This temporarily changes the shared WiVRn origin during VR play.</translation>
+    </message>
+    <message>
         <source>Mode</source>
         <translation>Mode</translation>
     </message>
@@ -4394,8 +4402,8 @@
         <translation>Start Steam with the account that owns this game. UC-ONLINE2 uses Spacewar (480) for multiplayer and saves locally. Select Original files before changing the executable.</translation>
     </message>
     <message>
-        <source>Select Original files before changing the executable or launch mode.</source>
-        <translation>Select Original files before changing the executable or launch mode.</translation>
+        <source>Select Original files before changing the executable.</source>
+        <translation>Select Original files before changing the executable.</translation>
     </message>
     <message>
         <source>Compatibility mode</source>

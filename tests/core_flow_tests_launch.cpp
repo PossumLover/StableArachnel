@@ -15,6 +15,31 @@
 #include "wivrn_recenter.h"
 
 #if defined(Q_OS_LINUX)
+void CoreFlowTests::floorOverride()
+{
+    wivrn::FloorOverride height;
+    wivrn::Pose local{{0, 0, 0, 1}, {1, 1.6f, 2}};
+    QVERIFY(!height.restore(local));
+    const auto floor = height.apply(local);
+    QVERIFY(floor);
+    QCOMPARE(floor->position.y, 0.f);
+    QVERIFY(!height.apply(*floor));
+    auto reset = *floor;
+    reset.position.z = -1;
+    reset.orientation = {0, 0.6f, 0, 0.8f};
+    const auto restored = height.restore(reset);
+    QVERIFY(restored);
+    QCOMPARE(restored->position.y, 1.6f);
+    QCOMPARE(restored->position.z, -1.f);
+    QCOMPARE(restored->orientation.y, 0.6f);
+    QVERIFY(!height.restore(local));
+    local.position.y = 1.7f;
+    QVERIFY(height.apply(local));
+    QCOMPARE(height.restore(reset)->position.y, 1.7f);
+    local.position.y = std::numeric_limits<float>::quiet_NaN();
+    QVERIFY(!height.apply(local));
+}
+
 void CoreFlowTests::roomAlignment()
 {
     wivrn::RoomAlignment alignment;
@@ -524,6 +549,8 @@ void CoreFlowTests::artituxGameModePersistence()
         game.installPath = dir.path();
         game.artituxMode = QStringLiteral("on");
         game.drmFlagged = true;
+        QVERIFY(!game.forceVrFloor);
+        game.forceVrFloor = true;
         store.upsertGame(game);
         store.flush();
     }
@@ -533,11 +560,13 @@ void CoreFlowTests::artituxGameModePersistence()
     QVERIFY(game);
     QCOMPARE(game->artituxMode, QStringLiteral("on"));
     QVERIFY(game->drmFlagged);
+    QVERIFY(game->forceVrFloor);
     LibraryModel model;
     model.setGames(loaded.games());
     const QVariantMap info = model.gameInfo(QStringLiteral("artitux-persist"));
     QCOMPARE(info.value(QStringLiteral("artituxMode")).toString(), QStringLiteral("on"));
     QCOMPARE(info.value(QStringLiteral("drmFlagged")).toBool(), true);
+    QVERIFY(info.value(QStringLiteral("forceVrFloor")).toBool());
 
     SettingsStore settings;
     QSignalSpy enabledSpy(&settings, &SettingsStore::artituxEnabledChanged);
@@ -987,6 +1016,59 @@ static void createFiles(const QDir& root, const QStringList& paths)
         QFile file(root.filePath(path));
         QVERIFY(file.open(QIODevice::WriteOnly));
     }
+}
+
+void CoreFlowTests::managedLaunchModeSelection()
+{
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    LibraryGame game;
+    game.id = "steam-123";
+    game.steamAppId = "123";
+    game.title = "Hybrid VR game";
+    game.installPath = install.path();
+    const auto exe = install.filePath("Game.exe");
+    const auto other = install.filePath("Other.exe");
+    QByteArray pe(0x46, '\0');
+    pe.replace(0, 2, "MZ");
+    pe[0x3c] = 0x40;
+    pe.replace(0x40, 6, QByteArray("PE\0\0\x64\x86", 6));
+    for (const auto& path : {exe, other, install.filePath("steam_api64.dll")}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(pe), pe.size());
+    }
+    GameLaunchOption vr;
+    vr.id = "vr";
+    vr.executable = exe;
+    vr.type = "vr";
+    GameLaunchOption desktop = vr;
+    desktop.id = "desktop";
+    desktop.type.clear();
+    desktop.isDefault = true;
+    desktop.arguments = {"-monitormode"};
+    GameLaunchOption different = desktop;
+    different.id = "other";
+    different.executable = other;
+    game.launchOptions = {vr, desktop, different};
+    const auto bundled = bundledSteamApiDll(SteamApiMode::Offline, exe);
+    QCOMPARE(changeSteamApiMode(install.path(), exe, "123", bundled, SteamApiMode::Offline), QString());
+    CoreController core;
+    core.m_libraryStore.upsertGame(game);
+    core.m_library.setGames({game});
+    auto* controller = core.m_launchController;
+    const auto options = controller->availableLaunchOptions(game.id);
+    QCOMPARE(options.size(), 2);
+    QCOMPARE(options.at(0).id, vr.id);
+    QCOMPARE(options.at(1).id, desktop.id);
+    QSignalSpy selection(controller, &LaunchController::launchOptionSelectionRequested);
+    controller->launchGame(game.id);
+    QCOMPARE(selection.size(), 1);
+    game.selectedLaunchOptionId = vr.id;
+    const auto launch = controller->buildLaunchInfo(game);
+    QVERIFY(launch);
+    QCOMPARE(launch->executable, exe);
+    QVERIFY(launch->arguments.isEmpty());
 }
 
 void CoreFlowTests::reFixExternalInstall()

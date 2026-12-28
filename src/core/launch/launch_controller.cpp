@@ -1095,14 +1095,28 @@ QVector<GameLaunchOption> LaunchController::availableLaunchOptions(const QString
     if (!hasInstallPath(game))
         return {};
 
+    // Managed Steam API modes pin the executable whose compatibility files
+    // were prepared. Different arguments for that same executable are safe.
+    const auto mode = installedSteamApiMode(game->installPath);
+    const auto pinned = mode == SteamApiMode::Original ? QString() : managedSteamExecutable(game->installPath);
+    const auto compatibleOptions = [&](QVector<GameLaunchOption> options) {
+        if (mode != SteamApiMode::Original) {
+            const auto executable = QFileInfo(pinned).canonicalFilePath();
+            options.erase(std::remove_if(options.begin(), options.end(), [&](const auto& option) {
+                return executable.isEmpty() || QFileInfo(option.executable).canonicalFilePath() != executable;
+            }), options.end());
+        }
+        return options;
+    };
+
     if (ISourcePlugin* plugin = m_plugins ? m_plugins->plugin(game->sourceId) : nullptr) {
         const auto opts = plugin->launchOptions(*game);
         if (!opts.isEmpty())
-            return opts;
+            return compatibleOptions(opts);
     }
 
     if (!game->launchOptions.isEmpty())
-        return game->launchOptions;
+        return compatibleOptions(game->launchOptions);
 
     QFile marker(game->installPath + QStringLiteral("/.arachnel-steamidra"));
     if (!marker.open(QIODevice::ReadOnly))
@@ -1127,7 +1141,7 @@ QVector<GameLaunchOption> LaunchController::availableLaunchOptions(const QString
         opt.isDefault = obj.value(QStringLiteral("isDefault")).toBool();
         options.append(opt);
     }
-    return options;
+    return compatibleOptions(options);
 }
 
 void LaunchController::setGameSelectedLaunchOption(const QString& gameId, const QString& optionId)
@@ -1172,7 +1186,7 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
 #endif
 
     if (optionId.isEmpty() && game->selectedLaunchOptionId.isEmpty()
-        && installedSteamApiMode(game->installPath) == SteamApiMode::Original && !inspectReFix(*game).present()) {
+        && !inspectReFix(*game).present()) {
         const QVector<GameLaunchOption> options = availableLaunchOptions(gameId);
         if (options.size() > 1) {
             emit launchOptionSelectionRequested(gameId, options);
@@ -1329,6 +1343,9 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
     } else if (managed) {
         if (!prepareSteamApiLaunch(gameCopy, *info, overlayBefore, mode))
             return;
+        watchHints.installPath = gameCopy.installPath;
+        watchHints.executablePath = managedRuntimeExecutable(gameCopy.installPath, chooseLaunchExecutable(*info, gameCopy));
+        watchHints.executableName = QFileInfo(watchHints.executablePath).fileName();
     } else {
         watchHints = prepareOnlineFix(gameCopy, *info, fixLayout, overlayBefore);
         startSteamIfFixNeedsIt(gameCopy, *info, fixLayout);
@@ -1373,10 +1390,10 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
         prepareVrRuntime(resolved);
     logLaunchSummary(gameCopy, resolved, (refix.present() || mode == SteamApiMode::UcOnline2) ? nullptr : &fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
-    startRecenterHelper(launchVr, resolved);
+    startRecenterHelper(launchVr, gameCopy.forceVrFloor, resolved);
 }
 
-void LaunchController::startRecenterHelper(bool launchVr, const ResolvedLaunch& resolved)
+void LaunchController::startRecenterHelper(bool launchVr, bool forceFloor, const ResolvedLaunch& resolved)
 {
 #if defined(Q_OS_LINUX)
     if (!launchVr || !gameRunning())
@@ -1387,13 +1404,19 @@ void LaunchController::startRecenterHelper(bool launchVr, const ResolvedLaunch& 
         return;
 
     // Keep optional native IPC and server disconnects isolated from the UI.
-    auto* helper = new QProcess(this);
+    // Leave the helper alive to restore the local origin on pipe EOF, including
+    // when the launcher exits. A parented QProcess would kill it immediately.
+    auto* helper = new QProcess;
+    connect(this, &QObject::destroyed, helper, &QProcess::closeWriteChannel);
     m_recenterHelper = helper;
     helper->setProcessChannelMode(QProcess::ForwardedChannels);
     connect(helper, &QProcess::finished, helper, &QObject::deleteLater);
     connect(helper, &QProcess::errorOccurred, helper, &QObject::deleteLater);
-    helper->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--wivrn-recenter-helper")});
+    const auto option = forceFloor ? QStringLiteral("--wivrn-floor-helper")
+                                   : QStringLiteral("--wivrn-recenter-helper");
+    helper->start(QCoreApplication::applicationFilePath(), {option});
 #else
+    Q_UNUSED(forceFloor);
     Q_UNUSED(launchVr);
     Q_UNUSED(resolved);
 #endif
@@ -1444,16 +1467,15 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     if (ucOnline) {
         const bool overlayEnabled = ucSteamOverlay(game.installPath).value_or(false);
         applyUcSteamEnvironment(info, overlayEnabled);
+        info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
         logLine(QStringLiteral("UC-ONLINE2: Spacewar (%1), original App ID %2")
                     .arg(QString::fromLatin1(kUcMultiplayerId), appId));
         logLine(overlayEnabled ? QStringLiteral("UC-ONLINE2: Steam overlay requested")
                                : QStringLiteral("UC-ONLINE2: Steam overlay off"));
         logUcComponents(game.installPath, detected);
     } else {
-        info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
-        info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
+        applyOfflineSteamEnvironment(info, appId);
     }
-    info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
     logLine(ucOnline ? QCoreApplication::translate("OfflineMode", "Launching with UC-ONLINE2.")
                      : QCoreApplication::translate("OfflineMode", "Launching in Offline Mode."));
     return true;

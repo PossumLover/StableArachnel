@@ -65,6 +65,7 @@ private slots:
     void externalVrRuntime();
 #if defined(Q_OS_LINUX)
     void roomAlignment();
+    void floorOverride();
 #endif
     void detectVrGameMetadata();
     void detectVrGameFiles_data();
@@ -125,6 +126,7 @@ private slots:
     void runtimeInstallCancelled();
 #endif
     void refuseDifferentGameWhileRunning();
+    void managedLaunchModeSelection();
     void launchLogTextBeforeLaunch();
     void launchLogTextWithCapture();
     void launchLogTextWithGameDiagnostics();

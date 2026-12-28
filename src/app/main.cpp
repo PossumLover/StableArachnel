@@ -227,6 +227,20 @@ void raiseFileDescriptorLimit()
 }
 #endif
 
+#if defined(Q_OS_LINUX)
+std::optional<int> runVrHelper(int argc, char** argv)
+{
+    if (argc != 2)
+        return {};
+    const QByteArrayView flag(argv[1]);
+    const bool forceFloor = flag == "--wivrn-floor-helper";
+    if (!forceFloor && flag != "--wivrn-recenter-helper")
+        return {};
+    QCoreApplication helper(argc, argv);
+    return arachnel::core::wivrn::runHelper(forceFloor);
+}
+#endif
+
 void configureAppearance(QGuiApplication& app)
 {
     const QIcon windowIcon = []() {
@@ -260,10 +274,8 @@ void configureAppearance(QGuiApplication& app)
 int main(int argc, char* argv[])
 {
 #if defined(Q_OS_LINUX)
-    if (argc == 2 && QByteArrayView(argv[1]) == "--wivrn-recenter-helper") {
-        QCoreApplication helper(argc, argv);
-        return arachnel::core::wivrn::runHelper();
-    }
+    if (auto result = runVrHelper(argc, argv))
+        return *result;
 #endif
 #if !defined(Q_OS_WIN)
     QApplication app(argc, argv);

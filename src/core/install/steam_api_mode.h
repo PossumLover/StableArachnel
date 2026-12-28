@@ -16,6 +16,7 @@ inline constexpr auto kSteamApiModeState = ".sprout-offline.json";
 inline constexpr char kUcMultiplayerId[] = "480"; // Spacewar
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error = nullptr,
                           const LibraryGame* game = nullptr, GameDetection* detection = nullptr);
+QString managedRuntimeExecutable(const QString& installPath, const QString& executable);
 bool prepareOfflineMode(const QString& installPath, QString* error = nullptr);
 
 enum class SteamApiMode { Original, Offline, UcOnline2 };

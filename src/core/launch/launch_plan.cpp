@@ -41,6 +41,19 @@ void applySelectedLaunchOption(LaunchInfo& info, const QVector<GameLaunchOption>
     }
 }
 
+void applyOfflineSteamEnvironment(LaunchInfo& info, const QString& appId)
+{
+    info.environmentExtras.insert(QStringLiteral("SteamAppId"), appId);
+    info.environmentExtras.insert(QStringLiteral("SteamGameId"), appId);
+    info.environmentExtras.remove(QStringLiteral("SteamOverlayGameId"));
+    info.wineDllOverrides = QStringLiteral("steam_api64,steam_api=n,b");
+#if defined(Q_OS_LINUX)
+    // Proton's steam.exe can register the launch before the game loads its API.
+    info.wineDllOverrides += QStringLiteral(";lsteamclient=d");
+    info.environmentExtras.insert(QStringLiteral("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), QStringLiteral("0"));
+#endif
+}
+
 bool launchesThroughSteamStore(const QStringList& arguments)
 {
     return std::any_of(arguments.cbegin(), arguments.cend(), [](const QString& arg) {

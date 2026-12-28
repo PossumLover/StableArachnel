@@ -67,7 +67,7 @@ bool validGame(const QJsonObject& game)
                       "downloadPath", "libraryId", "lastPlayedAt", "playStatus", "launchArgs",
                       "executableOverride", "protonId", "artituxMode", "steamAppId",
                       "selectedLaunchOptionId"})
-        || !fieldsMatch(game, QJsonValue::Bool, {"hasUpdate", "autoUpdate", "drmFlagged"}))
+        || !fieldsMatch(game, QJsonValue::Bool, {"hasUpdate", "autoUpdate", "drmFlagged", "forceVrFloor"}))
         return false;
     for (const char* key : {"playtimeMs", "lastSessionMs"}) {
         const auto value = game.value(QLatin1StringView(key));

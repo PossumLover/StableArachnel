@@ -162,7 +162,7 @@ private:
     bool m_selfProtectionHandled = false;
     /** How far into the launch log the self-protection scan has read. */
     qint64 m_selfProtectionScanOffset = 0;
-    void startRecenterHelper(bool launchVr, const ResolvedLaunch& resolved);
+    void startRecenterHelper(bool launchVr, bool forceFloor, const ResolvedLaunch& resolved);
 #if defined(Q_OS_LINUX)
     QPointer<QProcess> m_recenterHelper;
 #endif

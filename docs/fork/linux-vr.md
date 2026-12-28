@@ -27,3 +27,9 @@ If your height is wrong, pause the game and open **Quick controls → Settings �
 On Linux with native WiVRn and its libmonado v25 library, Sprout follows headset resets while a VR game runs. Pause, stand where you want the game’s center to be, face forward and hold the right Meta or Oculus button until the ring completes. Sprout copies changes in horizontal position and facing direction from the local floor to the room (STAGE). It keeps the existing floor height.
 
 The room origin is shared by applications on that WiVRn session and can remain changed after the game exits. Sprout leaves it alone at launch. To disable this behavior for a game, add `SPROUT_WIVRN_RECENTER=0` before `%command%` in its launch options. If the native library is missing or inaccessible, the game still launches with its usual headset controls.
+
+## Floor-level tracking
+
+If a game places your viewpoint at floor level despite a correct Quest boundary, enable **Force floor-level tracking (WiVRn)** in its game settings. Sprout corrects the shared WiVRn LOCAL reference space during VR play and restores its previous vertical offset when the game closes. Enable this only for games that exhibit the problem.
+
+For games with multiple launch modes that use the same executable, such as Waltz of the Wizard, choose the VR option in the launch menu or game settings. A desktop launch option can include its own screen-mode argument.

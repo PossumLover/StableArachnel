@@ -38,6 +38,22 @@ class LaunchPlanTests : public QObject
     Q_OBJECT
 
 private slots:
+    void offlineSteamEnvironment()
+    {
+        LaunchInfo info;
+        info.environmentExtras.insert("SteamOverlayGameId", "480");
+        applyOfflineSteamEnvironment(info, "2701700");
+        QCOMPARE(info.environmentExtras.value("SteamAppId"), "2701700");
+        QCOMPARE(info.environmentExtras.value("SteamGameId"), "2701700");
+        QVERIFY(!info.environmentExtras.contains("SteamOverlayGameId"));
+#if defined(Q_OS_LINUX)
+        QCOMPARE(info.wineDllOverrides, "steam_api64,steam_api=n,b;lsteamclient=d");
+        QCOMPARE(info.environmentExtras.value("ENABLE_VK_LAYER_VALVE_steam_overlay_1"), "0");
+#else
+        QCOMPARE(info.wineDllOverrides, "steam_api64,steam_api=n,b");
+#endif
+    }
+
     void selectedOptionFillsAnEmptyLaunch()
     {
         QTemporaryDir dir;
