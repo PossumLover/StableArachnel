@@ -63,6 +63,9 @@ private slots:
     void bundledToolCopyFailure();
 #endif
     void externalVrRuntime();
+#if defined(Q_OS_LINUX)
+    void roomAlignment();
+#endif
     void detectVrGameMetadata();
     void detectVrGameFiles_data();
     void detectVrGameFiles();

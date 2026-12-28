@@ -624,6 +624,12 @@ qint64 LaunchController::recordSessionEnd(const QString& endedId, bool cleanQuit
 
 void LaunchController::resetRunningState()
 {
+#if defined(Q_OS_LINUX)
+    if (m_recenterHelper) {
+        m_recenterHelper->closeWriteChannel();
+        m_recenterHelper.clear();
+    }
+#endif
     stopSteamShim();
     const qint64 endedPid = m_processId;
 #ifdef Q_OS_WIN
@@ -1367,6 +1373,30 @@ void LaunchController::launchWithRuntime(const LibraryGame& gameCopy)
         prepareVrRuntime(resolved);
     logLaunchSummary(gameCopy, resolved, (refix.present() || mode == SteamApiMode::UcOnline2) ? nullptr : &fixLayout);
     startResolvedLaunch(gameCopy, resolved, watchOnlineFix, watchHints);
+    startRecenterHelper(launchVr, resolved);
+}
+
+void LaunchController::startRecenterHelper(bool launchVr, const ResolvedLaunch& resolved)
+{
+#if defined(Q_OS_LINUX)
+    if (!launchVr || !gameRunning())
+        return;
+    const auto config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    if (!usesExternalVrRuntime(resolved.environment, config)
+        || !shouldRecenterWiVRn(resolved.environment, config))
+        return;
+
+    // Keep optional native IPC and server disconnects isolated from the UI.
+    auto* helper = new QProcess(this);
+    m_recenterHelper = helper;
+    helper->setProcessChannelMode(QProcess::ForwardedChannels);
+    connect(helper, &QProcess::finished, helper, &QObject::deleteLater);
+    connect(helper, &QProcess::errorOccurred, helper, &QObject::deleteLater);
+    helper->start(QCoreApplication::applicationFilePath(), {QStringLiteral("--wivrn-recenter-helper")});
+#else
+    Q_UNUSED(launchVr);
+    Q_UNUSED(resolved);
+#endif
 }
 
 bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo& info,

@@ -21,3 +21,9 @@ The VR launch log should show that Sprout skipped SteamVR. Check that WiVRn repo
 If `adb devices` reports `unauthorized`, put on the headset and authorize the computer. When the prompt is missing, unplug the cable, switch Developer Mode off and back on in the Meta Horizon phone app, then reconnect at Quest Home. This restored the prompt on a Quest 2 during testing. Only grant persistent access on a trusted computer. See [Meta's ADB guide](https://developers.meta.com/vr/documentation/native/android/ts-adb/).
 
 If your height is wrong, pause the game and open **Quick controls → Settings → Environment setup → Boundary → Set floor level**. Align the boundary floor with the real floor. Face forward and hold the right controller’s Meta or Oculus button to recenter. Restart the game if it still uses the previous height. See [boundary settings](https://www.meta.com/help/quest/463504908043519/) and [resetting your view](https://www.meta.com/help/quest/149215193811647/).
+
+## Reset View in room-scale games
+
+On Linux with native WiVRn and its libmonado v25 library, Sprout follows headset resets while a VR game runs. Pause, stand where you want the game’s center to be, face forward and hold the right Meta or Oculus button until the ring completes. Sprout copies changes in horizontal position and facing direction from the local floor to the room (STAGE). It keeps the existing floor height.
+
+The room origin is shared by applications on that WiVRn session and can remain changed after the game exits. Sprout leaves it alone at launch. To disable this behavior for a game, add `SPROUT_WIVRN_RECENTER=0` before `%command%` in its launch options. If the native library is missing or inaccessible, the game still launches with its usual headset controls.

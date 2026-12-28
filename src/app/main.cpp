@@ -1,3 +1,4 @@
+#include "wivrn_recenter.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFont>
@@ -226,31 +227,8 @@ void raiseFileDescriptorLimit()
 }
 #endif
 
-} // namespace
-
-int main(int argc, char* argv[])
+void configureAppearance(QGuiApplication& app)
 {
-#if !defined(Q_OS_WIN)
-    QApplication app(argc, argv);
-#else
-    QGuiApplication app(argc, argv);
-#endif
-
-    // Dev/test only: keep every data and config file under Qt's test-mode locations, so a probe
-    // run never touches the real library, settings or caches.
-    if (qEnvironmentVariableIntValue("ARACHNEL_SANDBOX") > 0)
-        QStandardPaths::setTestModeEnabled(true);
-
-    arachnel::configureApplicationIdentity();
-
-    const bool crashDialogMode = arachnel::isCrashDialogMode(argc, argv);
-
-    arachnel::installCrashLogging();
-    arachnel::logRunStarted(argc, argv);
-#if defined(Q_OS_UNIX)
-    raiseFileDescriptorLimit();
-#endif
-
     const QIcon windowIcon = []() {
         QIcon icon;
         for (const int size : {16, 24, 32, 48, 64, 128, 256, 512}) {
@@ -275,6 +253,40 @@ int main(int argc, char* argv[])
             QGuiApplication::setFont(uiFont);
         }
     }
+}
+
+} // namespace
+
+int main(int argc, char* argv[])
+{
+#if defined(Q_OS_LINUX)
+    if (argc == 2 && QByteArrayView(argv[1]) == "--wivrn-recenter-helper") {
+        QCoreApplication helper(argc, argv);
+        return arachnel::core::wivrn::runHelper();
+    }
+#endif
+#if !defined(Q_OS_WIN)
+    QApplication app(argc, argv);
+#else
+    QGuiApplication app(argc, argv);
+#endif
+
+    // Dev/test only: keep every data and config file under Qt's test-mode locations, so a probe
+    // run never touches the real library, settings or caches.
+    if (qEnvironmentVariableIntValue("ARACHNEL_SANDBOX") > 0)
+        QStandardPaths::setTestModeEnabled(true);
+
+    arachnel::configureApplicationIdentity();
+
+    const bool crashDialogMode = arachnel::isCrashDialogMode(argc, argv);
+
+    arachnel::installCrashLogging();
+    arachnel::logRunStarted(argc, argv);
+#if defined(Q_OS_UNIX)
+    raiseFileDescriptorLimit();
+#endif
+
+    configureAppearance(app);
 
     arachnel::core::logMemoryStage(QStringLiteral("startup"));
     arachnel::core::registerCoreTypes();

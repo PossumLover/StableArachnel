@@ -77,18 +77,8 @@ QString vrRuntimeName(VrRuntimeKind kind)
     }
 }
 
-bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString& configRoot)
+static bool activeWiVRn(const QString& configRoot)
 {
-    // An explicit SteamVR override must still allow automatic startup.
-    const QString vrRoot = environment.value(QStringLiteral("VR_OVERRIDE"));
-    if (!vrRoot.isEmpty())
-        return !QFileInfo::exists(vrRoot + QStringLiteral("/bin/linux64/vrserver"))
-            && !QFileInfo::exists(vrRoot + QStringLiteral("/bin/vrstartup.sh"));
-
-    const QString manifest = environment.value(QStringLiteral("XR_RUNTIME_JSON"));
-    if (!manifest.isEmpty())
-        return !QFileInfo(manifest).fileName().startsWith(QStringLiteral("steamxr"), Qt::CaseInsensitive);
-
     // WiVRn sets a symlink while connected and restores the previous runtime on
     // disconnect. An installed but idle server should not disable SteamVR.
     if (configRoot.isEmpty())
@@ -101,6 +91,31 @@ bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString
             return QFileInfo(active.canonicalFilePath()).fileName().startsWith(QStringLiteral("openxr_wivrn"));
     }
     return false;
+}
+
+bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString& configRoot)
+{
+    // An explicit SteamVR override must still allow automatic startup.
+    const QString vrRoot = environment.value(QStringLiteral("VR_OVERRIDE"));
+    if (!vrRoot.isEmpty())
+        return !QFileInfo::exists(vrRoot + QStringLiteral("/bin/linux64/vrserver"))
+            && !QFileInfo::exists(vrRoot + QStringLiteral("/bin/vrstartup.sh"));
+
+    const QString manifest = environment.value(QStringLiteral("XR_RUNTIME_JSON"));
+    if (!manifest.isEmpty())
+        return !QFileInfo(manifest).fileName().startsWith(QStringLiteral("steamxr"), Qt::CaseInsensitive);
+
+    return activeWiVRn(configRoot);
+}
+
+bool shouldRecenterWiVRn(const QProcessEnvironment& environment, const QString& configRoot)
+{
+    if (environment.value(QStringLiteral("SPROUT_WIVRN_RECENTER")) == QStringLiteral("0"))
+        return false;
+    const QString manifest = environment.value(QStringLiteral("XR_RUNTIME_JSON"));
+    if (!manifest.isEmpty())
+        return QFileInfo(manifest).fileName().startsWith(QStringLiteral("openxr_wivrn"));
+    return activeWiVRn(configRoot);
 }
 
 bool isSteamVrRunning()

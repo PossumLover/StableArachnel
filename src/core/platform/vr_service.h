@@ -49,6 +49,7 @@ VrGameDetection detectVrGame(const QString& installPath,
 QString vrRuntimeName(VrRuntimeKind kind);
 
 /** Linux VR overrides and active WiVRn sessions take precedence over SteamVR. */
+bool shouldRecenterWiVRn(const QProcessEnvironment& environment, const QString& configRoot);
 bool usesExternalVrRuntime(const QProcessEnvironment& environment, const QString& configRoot);
 
 /** Checks if SteamVR process (vrserver / vrmonitor / vrcompositor) is currently running. */

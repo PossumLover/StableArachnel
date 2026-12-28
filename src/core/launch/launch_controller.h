@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QPointer>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -161,6 +162,10 @@ private:
     bool m_selfProtectionHandled = false;
     /** How far into the launch log the self-protection scan has read. */
     qint64 m_selfProtectionScanOffset = 0;
+    void startRecenterHelper(bool launchVr, const ResolvedLaunch& resolved);
+#if defined(Q_OS_LINUX)
+    QPointer<QProcess> m_recenterHelper;
+#endif
     /** steam.exe stub kept alive beside an Unsteam game; see startSteamShim(). */
     QProcess* m_steamShim = nullptr;
     bool m_relaunchWithoutOnlineFix = false;

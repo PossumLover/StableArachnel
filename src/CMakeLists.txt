@@ -142,6 +142,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/platform/steam_shortcut_service.cpp
     src/core/platform/steam_shortcuts_vdf.cpp
     src/core/platform/vr_service.cpp
+    src/core/platform/wivrn_recenter.cpp
     src/core/social/social_controller.cpp
     src/core/social/social_facade.cpp
     src/core/social/social_store.cpp

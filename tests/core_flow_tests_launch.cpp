@@ -11,6 +11,38 @@
 #include "process_tracker.h"
 #include "steam_startup.h"
 #include <QSettings>
+#include <limits>
+#include "wivrn_recenter.h"
+
+#if defined(Q_OS_LINUX)
+void CoreFlowTests::roomAlignment()
+{
+    wivrn::RoomAlignment alignment;
+    wivrn::Pose floor{{0, 0, 0, 1}, {0.6f, 0, -0.77f}};
+    wivrn::Pose stage{{0, 0, 0, 1}, {0, 0.12f, 0}};
+    QVERIFY(!alignment.update(floor, stage));
+    floor.orientation.w = -1;
+    QVERIFY(!alignment.update(floor, stage));
+    floor.position.x += 0.2f;
+    auto target = alignment.update(floor, stage);
+    QVERIFY(target);
+    QCOMPARE(target->position.x, floor.position.x);
+    QCOMPARE(target->position.z, floor.position.z);
+    QCOMPARE(target->position.y, stage.position.y);
+    QVERIFY(!alignment.update(floor, stage));
+    floor.orientation = {0, 0.6f, 0, 0.8f};
+    target = alignment.update(floor, stage);
+    QVERIFY(target);
+    QCOMPARE(target->orientation.y, 0.6f);
+    floor.orientation.x = 0.3f;
+    QVERIFY(!alignment.update(floor, stage));
+    floor.orientation.x = 0;
+    floor.position.x = 1;
+    QVERIFY(!alignment.update(floor, stage));
+    floor.position.z = std::numeric_limits<float>::quiet_NaN();
+    QVERIFY(!alignment.update(floor, stage));
+}
+#endif
 
 void CoreFlowTests::externalVrRuntime()
 {
@@ -20,8 +52,13 @@ void CoreFlowTests::externalVrRuntime()
     QVERIFY(!usesExternalVrRuntime(env, config.path()));
     env.insert("XR_RUNTIME_JSON", "/usr/share/openxr/1/openxr_wivrn.json");
     QVERIFY(usesExternalVrRuntime(env, config.path()));
+    QVERIFY(shouldRecenterWiVRn(env, config.path()));
+    env.insert("SPROUT_WIVRN_RECENTER", "0");
+    QVERIFY(!shouldRecenterWiVRn(env, config.path()));
+    env.remove("SPROUT_WIVRN_RECENTER");
     env.insert("XR_RUNTIME_JSON", "/steam/SteamVR/steamxr_linux64.json");
     QVERIFY(!usesExternalVrRuntime(env, config.path()));
+    QVERIFY(!shouldRecenterWiVRn(env, config.path()));
     env.insert("VR_OVERRIDE", "/opt/xrizer");
     QVERIFY(usesExternalVrRuntime(env, config.path()));
 #if defined(Q_OS_LINUX)
@@ -32,6 +69,10 @@ void CoreFlowTests::externalVrRuntime()
     manifest.close();
     QVERIFY(!usesExternalVrRuntime(env, config.path()));
     QVERIFY(manifest.link(config.filePath("openxr/1/active_runtime.json")));
+    QVERIFY(usesExternalVrRuntime(env, config.path()));
+    QVERIFY(shouldRecenterWiVRn(env, config.path()));
+    env.insert("SPROUT_WIVRN_RECENTER", "0");
+    QVERIFY(!shouldRecenterWiVRn(env, config.path()));
     QVERIFY(usesExternalVrRuntime(env, config.path()));
     QVERIFY(manifest.remove());
     QVERIFY(!usesExternalVrRuntime(env, config.path()));
