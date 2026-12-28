@@ -1,8 +1,8 @@
 # UC-ONLINE2
 
-Bundled from [v1.20.26](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.26) at [`b5baf0d86e3f9cb5ad13c6bde57071ee3e033893`](https://github.com/LukeWarmSodas/uc-online2/tree/b5baf0d86e3f9cb5ad13c6bde57071ee3e033893). See [LICENSE.md](LICENSE.md).
+Bundled from [v1.20.27](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.27) at [`b51f3335aca60532bcce0ec3aad78af2ac73a3c7`](https://github.com/LukeWarmSodas/uc-online2/tree/b51f3335aca60532bcce0ec3aad78af2ac73a3c7). See [LICENSE.md](LICENSE.md).
 
-Release archive SHA-256 is `033934ce750125d37fb6c0bdadb4a7420ea90b1a51a0183c87fcb0f46f094fc4`.
+Release archive SHA-256 is `28e58c46e089cabbe5b2d91546125401a6d8df039f38d08bd5f637d76f947217`.
 
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
 For multiplayer Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC
@@ -40,9 +40,9 @@ provider at `https://photon.lukewarmsodas.workers.dev` and uncheck rejection on 
 
 | File | SHA-256 |
 | --- | --- |
-| `x86/steam_api.dll` | `6f7145134b2feb650a50cda3f298bff464cca62aa3cd36a2e9a985ee1a6c02d7` |
-| `x64/steam_api64.dll` | `92ea6c55c81ef479f3b1f60757fbe14502d7e852bf6b4711df69caec9bd83c32` |
-| `plugins/EOS_custom.dll` | `5da893cbc19b1b323a45d4f1e7f8e62603e3e3519e78f48a8b19b165670ef787` |
-| `plugins/unity_auth_bypass.dll` | `3ab03d859440f2252065c3d5a2d73cf74c4fb8ba3a76fb7afe6ea469b4e603ab` |
-| `plugins/photon_universal.dll` | `c266efd1049ee8d7ce8f671d71240aa84994081e31c9f1f30f26c7ab167898bf` |
-| `plugins/overlay_proxy.dll` | `fef038336b6de7b6a8c4f3fbe385a839aebc75db1d08dc2343909c51bcd51b3e` |
+| `x86/steam_api.dll` | `9bc9b13d1a7cbb7458ce379df53c618e96e5bc5f60f48ac3ad1e6f16bfef3500` |
+| `x64/steam_api64.dll` | `97730f25454862525ced2b48b74ca3221605591f2b41be545c30707da4d4698a` |
+| `plugins/EOS_custom.dll` | `d1e431204f6e53e32b94749e4e6c626273fede2bad671bcf18372060c6449969` |
+| `plugins/unity_auth_bypass.dll` | `56cae58ded6be69064a92a4096c460fa24026a4e88cfbbea1dcd188da530e85f` |
+| `plugins/photon_universal.dll` | `d56489dbc1a5ef9f8d4ce5434507286766ad52dd29862bf943d4ad7728a8f283` |
+| `plugins/overlay_proxy.dll` | `df3c1aef47af94c49b420d733d98d93ce0e1bd516914f4078f2a51dff3288d47` |
