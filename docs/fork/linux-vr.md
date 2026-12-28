@@ -15,3 +15,9 @@ VR_OVERRIDE=/opt/xrizer XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json %c
 ```
 
 The VR launch log should show that Sprout skipped SteamVR. Check that WiVRn reports an active session. A process ID alone only confirms that Sprout started the game. If a Quest sleeps during setup, wake it and check that WiVRn is open before retrying Play.
+
+## Quest 2 troubleshooting
+
+If `adb devices` reports `unauthorized`, put on the headset and authorize the computer. When the prompt is missing, unplug the cable, switch Developer Mode off and back on in the Meta Horizon phone app, then reconnect at Quest Home. This restored the prompt on a Quest 2 during testing. Only grant persistent access on a trusted computer. See [Meta's ADB guide](https://developers.meta.com/vr/documentation/native/android/ts-adb/).
+
+If your height is wrong, pause the game and open **Quick controls → Settings → Environment setup → Boundary → Set floor level**. Align the boundary floor with the real floor. Face forward and hold the right controller’s Meta or Oculus button to recenter. Restart the game if it still uses the previous height. See [boundary settings](https://www.meta.com/help/quest/463504908043519/) and [resetting your view](https://www.meta.com/help/quest/149215193811647/).
