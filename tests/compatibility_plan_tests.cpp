@@ -114,11 +114,16 @@ private slots:
 
         row("windows-joined", package, "uc-online2", "report", {}, "3883570", "windows", "joined");
         row("windows-servers", single, "uc-online2", "report", {}, "1203620", "windows", "servers");
+        row("flock-windows", package, "uc-online2", "report", {}, "3618030", "windows", "flock-around");
+        row("flock-linux", package, "uc-online2", "report", {}, "3618030", "linux", "flock-around");
+        row("flock-personal-failure", package, "online-fix", "package",
+            {{"linux/3618030/uc-online2", "failed"}}, "3618030", "linux", "flock-around");
         row("linux-no-report", package, "uc-online2", "api", {}, "3883570", "linux");
         auto x86 = package;
         x86["windowsBits"] = 32;
         x86["steamApiPaths"] = QStringList{"bin/steam_api.dll"};
         row("windows-x86-no-report", x86, "uc-online2", "api", {}, "3883570");
+        row("flock-x86-no-report", x86, "uc-online2", "api", {}, "3618030", "windows");
         row("personal-before-report", package, "original", "personal",
             {{"windows/3883570/original", "worked"}}, "3883570", "windows", "joined");
         row("failed-report-mode", package, "online-fix", "package",

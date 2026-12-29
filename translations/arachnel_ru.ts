@@ -7795,6 +7795,10 @@ Many multiplayer titles need an **Online Fix** (Steam API shim). The Steam plugi
         <translation>UC-ONLINE2 в Windows (rc.2) · %1</translation>
     </message>
     <message>
+        <source>UC-ONLINE2 v1.20.26.1 · Private multiplayer worked on Windows and Linux (Proton).</source>
+        <translation>UC-ONLINE2 v1.20.26.1 · Сетевая игра в закрытом лобби работала в Windows и Linux (Proton).</translation>
+    </message>
+    <message>
         <source>Worked in your multiplayer test</source>
         <translation>Сетевая игра работала при вашей проверке</translation>
     </message>

@@ -4,6 +4,10 @@ Bundled from [v1.20.26](https://github.com/LukeWarmSodas/uc-online2/releases/tag
 
 Release archive SHA-256 is `033934ce750125d37fb6c0bdadb4a7420ea90b1a51a0183c87fcb0f46f094fc4`.
 
+The bundled x86 and x64 Steam API DLLs include the [lobby callback correction](https://github.com/PossumLover/uc-online2/commit/9287750a1a4d98abc4b738c70550f5266bb981bd) and identify themselves as **1.20.26.1**. They were built from [`b2afbf7e74c9618a48704be5c0f5da640d0cf73e`](https://github.com/PossumLover/uc-online2/tree/b2afbf7e74c9618a48704be5c0f5da640d0cf73e) in [GitHub Actions](https://github.com/PossumLover/uc-online2/actions/runs/52610514100). The build's release ZIP SHA-256 is `f5bcfdd8b6ca1d5d058b492908450ff68fb34cef83d435bad920a30509d224a8`. The plugin DLLs come from the upstream v1.20.26 release archive.
+
+The correction preserves the registered lobby-enter callback when a call result changes the callback map, dispatches successful call results once, and selects the most recent lobby-enter handler. Flock Around 1.2.27 was tested with the equivalent correction on Windows and Linux (Proton).
+
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
 For multiplayer Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC
 (`[DLC] UnlockAll=1`) and emulate peer-validated Steam auth tickets (`EmulateTicket=true`,
@@ -40,8 +44,8 @@ provider at `https://photon.lukewarmsodas.workers.dev` and uncheck rejection on 
 
 | File | SHA-256 |
 | --- | --- |
-| `x86/steam_api.dll` | `6f7145134b2feb650a50cda3f298bff464cca62aa3cd36a2e9a985ee1a6c02d7` |
-| `x64/steam_api64.dll` | `92ea6c55c81ef479f3b1f60757fbe14502d7e852bf6b4711df69caec9bd83c32` |
+| `x86/steam_api.dll` | `2412d7ff8be2a6a79ba1573bd91df578fddb551c1b10a9476f100c3316aa3f0d` |
+| `x64/steam_api64.dll` | `60ad63b056af6fb6640df8e329c75fe3133e685ce8c3f711b374d810bff6b2ab` |
 | `plugins/EOS_custom.dll` | `5da893cbc19b1b323a45d4f1e7f8e62603e3e3519e78f48a8b19b165670ef787` |
 | `plugins/unity_auth_bypass.dll` | `3ab03d859440f2252065c3d5a2d73cf74c4fb8ba3a76fb7afe6ea469b4e603ab` |
 | `plugins/photon_universal.dll` | `c266efd1049ee8d7ce8f671d71240aa84994081e31c9f1f30f26c7ab167898bf` |

@@ -13,9 +13,13 @@ QString preference(const QString& id)
     return QStringLiteral("compatibility/automatic/") + QString::fromLatin1(QUrl::toPercentEncoding(id));
 }
 
-QString windowsReport(const QString& id, const QString& platform, int bits)
+QString multiplayerReport(const QString& id, const QString& platform, int bits)
 {
-    if (platform != "windows" || bits != 64)
+    if (bits != 64)
+        return {};
+    if (id == "3618030" && (platform == "windows" || platform == "linux"))
+        return QStringLiteral("flock-around");
+    if (platform != "windows")
         return {};
     if (id == "3883570")
         return QStringLiteral("joined");
@@ -51,7 +55,7 @@ CompatibilityPlan chooseCompatibility(const QVariantMap& info, const QString& ap
     if (!eligible(info, appId))
         return {};
     const QString key = platform + "/" + appId + "/";
-    const auto report = windowsReport(appId, platform, info.value("windowsBits").toInt());
+    const auto report = multiplayerReport(appId, platform, info.value("windowsBits").toInt());
     const bool api = info.value("adjacentSteamApi").toBool()
         || info.value("steamApiPaths").toStringList().size() == 1;
     const bool fix = info.value("onlineFixCanToggle").toBool() || current == "online-fix";

@@ -20,6 +20,8 @@ ColumnLayout {
             return qsTr("UC-ONLINE2 on Windows (rc.2) · %1").arg(qsTr("Joined a lobby.") + " " + qsTr("Steam overlay unconfirmed."))
         if (details.compatibilityReport === "servers")
             return qsTr("UC-ONLINE2 on Windows (rc.2) · %1").arg(qsTr("Servers appeared. Joining unconfirmed.") + " " + qsTr("Steam overlay worked."))
+        if (details.compatibilityReport === "flock-around")
+            return qsTr("UC-ONLINE2 v1.20.26.1 · Private multiplayer worked on Windows and Linux (Proton).")
         return ""
     }
     function label(mode) {

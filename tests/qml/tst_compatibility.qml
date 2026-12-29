@@ -89,6 +89,11 @@ MD.Pane {
             compare(advice.recorded, "failed")
             picker.activated(0)
             compare(advice.recorded, "")
+            advice.details = {compatibilityMode: "uc-online2", automaticTarget: "uc-online2",
+                              automaticMode: true, compatibilityReport: "flock-around",
+                              playtestKey: "linux/3618030/uc-online2"}
+            verify(advice.observation.includes("Private multiplayer worked"))
+            verify(advice.observation.includes("Linux (Proton)"))
             advice.details = {compatibilityMode: "offline", automaticTarget: "offline",
                               automaticReason: "single", automaticMode: true}
             verify(advice.reason.includes("single-player"))
