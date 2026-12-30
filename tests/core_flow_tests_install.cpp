@@ -113,6 +113,47 @@ static bool createDirectorySymlink(const QString& target, const QString& link)
 #endif
 }
 
+void CoreFlowTests::moveGameProtectsSharedAndMissingInstalls()
+{
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    SettingsStore settings;
+    settings.storageLibraries()->setLibraries(
+        {{"a", "Library A", files.filePath("a"), true},
+         {"b", "Library B", files.filePath("b"), false}});
+    LibraryStore store;
+    JobStore jobs;
+    LibraryGame game;
+    game.id = "test-game";
+    game.libraryId = "a";
+    game.installPath = files.filePath("shared");
+    LibraryGame other;
+    other.id = "other";
+    other.installPath = files.filePath("shared/other");
+    QVERIFY(QDir().mkpath(other.installPath));
+    QVERIFY(QDir().mkpath(settings.gameDirFor("a", game.id)));
+    store.upsertGame(game);
+    store.upsertGame(other);
+
+    QString moved;
+    LibraryController::Hooks hooks;
+    hooks.notice = [](const QString&) {};
+    hooks.moveGameAsync = [&](const GameMoveWork& work) { moved = work.fromPath; };
+    LibraryController controller(nullptr, nullptr, &store, &jobs, &settings, nullptr, nullptr, hooks);
+    QVERIFY(!controller.canWipePaths({game.installPath}));
+    QVERIFY(controller.canWipePaths({files.filePath("unused")}));
+    controller.moveGame(game.id, "b");
+    QVERIFY(moved.isEmpty());
+    game.installPath = files.filePath("offline");
+    store.upsertGame(game);
+    controller.moveGame(game.id, "b");
+    QVERIFY(moved.isEmpty());
+    game.installPath.clear();
+    store.upsertGame(game);
+    controller.moveGame(game.id, "b");
+    QCOMPARE(moved, settings.gameDirFor("a", game.id));
+}
+
 void CoreFlowTests::removeGameAfterForcedLibraryRemoval_data()
 {
     QTest::addColumn<bool>("sharedViaAlias");

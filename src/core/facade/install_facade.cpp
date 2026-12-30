@@ -184,6 +184,13 @@ void InstallFacade::wipeGameFilesWhenStopped(const QStringList& paths, const QSt
         return;
     }
 
+    // A rescan or new download may have reclaimed the paths while workers stopped.
+    if (!m_services.libraryController || !m_services.libraryController->canWipePaths(paths)) {
+        emit noticeRequested(QCoreApplication::translate(
+            "Core", "%1 was removed, but its files are in use and were kept.").arg(title));
+        return;
+    }
+
     auto* watcher = new QFutureWatcher<QString>(this);
     QObject::connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, title]() {
         const QString error = watcher->result();

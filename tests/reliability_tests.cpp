@@ -84,6 +84,24 @@ QString serveReply(QTcpServer& server, const QByteArray& status, const QByteArra
 class ReliabilityTests : public QObject {
     Q_OBJECT
 private slots:
+    void removingDirectoryLinkKeepsTarget()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString target = root.filePath("external");
+        const QString link = root.filePath("game");
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeFile(target + "/save", "keep"));
+        std::error_code error;
+        std::filesystem::create_directory_symlink(QFileInfo(target).filesystemFilePath(),
+                                                  QFileInfo(link).filesystemFilePath(), error);
+        if (error)
+            QSKIP("Directory symlinks unavailable");
+        QVERIFY(removePathRecursive(link));
+        QVERIFY(!QFileInfo(link).isSymLink());
+        QCOMPARE(contents(target + "/save"), QByteArray("keep"));
+    }
+
     void versionMarkersCompareByNumber()
     {
         using arachnel::core::compareVersionMarkers;

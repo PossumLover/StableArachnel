@@ -1,4 +1,5 @@
 #include "refix_install.h"
+#include "clear_launcher_data.h"
 #include "core_controller_impl.h"
 #include "mods/mod_manager.h"
 
@@ -113,6 +114,27 @@ bool CoreController::finishClearApplicationData()
     }
     const QString dataDir = applicationDataPath();
 
+    const auto overlaps = [&](const QString& path) { return insideLauncherData(dataDir, path); };
+    const auto refuseReset = [this]() {
+        m_pluginCallsBlocked = false;
+        showNotice(tr("Move game libraries and downloads outside the app data folder before resetting."));
+        return false;
+    };
+    if (overlaps(m_settings.resolvedLibraryRoot()) || overlaps(m_settings.resolvedDownloadsRoot()))
+        return refuseReset();
+    for (const auto& library : m_settings.storageLibraries()->libraries()) {
+        if (overlaps(library.path))
+            return refuseReset();
+    }
+    for (const auto& game : m_libraryStore.games()) {
+        if (overlaps(game.installPath) || overlaps(game.downloadPath))
+            return refuseReset();
+    }
+    for (const auto& job : m_jobStore.jobs()) {
+        if (overlaps(job.savePath) || overlaps(job.artifactPath))
+            return refuseReset();
+    }
+
     // Stop I/O without rewriting jobs/settings into AppData.
     if (m_launchController)
         m_launchController->stopRunningGame();
@@ -131,7 +153,7 @@ bool CoreController::finishClearApplicationData()
     appearanceSettings.clear();
     appearanceSettings.sync();
 
-    if (QDir(dataDir).exists() && !QDir(dataDir).removeRecursively()) {
+    if (!clearLauncherData(dataDir)) {
         m_pluginCallsBlocked = false;
         showNotice(QCoreApplication::translate("Core", "Failed to delete application data"));
         return false;

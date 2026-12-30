@@ -343,7 +343,7 @@ void InstallFacade::removeJobsForEntry(const QString& entryId)
 {
     QVector<QString> jobIds;
     for (const JobEntry& job : m_services.jobStore.jobs()) {
-        if (job.entryId != entryId)
+        if ((job.parentEntryId.isEmpty() ? job.entryId : job.parentEntryId) != entryId)
             continue;
         jobIds.append(job.id);
         // removeJob() only drops the row: a plugin worker (download, update or verify)

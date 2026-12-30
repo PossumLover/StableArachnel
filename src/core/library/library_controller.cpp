@@ -911,6 +911,24 @@ bool containsProtectedPath(const QString& target, const QString& canonicalTarget
 
 } // namespace
 
+bool LibraryController::canWipePaths(const QStringList& paths) const
+{
+    if (!pathsHoldingOtherData({}, paths).isEmpty())
+        return false;
+    if (!m_jobs)
+        return true;
+    for (const auto& path : paths) {
+        const QString target = comparablePath(path);
+        const QString canonical = comparablePath(path, true);
+        for (const auto& job : m_jobs->jobs()) {
+            if (containsProtectedPath(target, canonical, job.savePath)
+                || containsProtectedPath(target, canonical, job.artifactPath))
+                return false;
+        }
+    }
+    return true;
+}
+
 QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
                                                      const QStringList& paths) const
 {
@@ -1064,14 +1082,14 @@ void LibraryController::moveGame(const QString& gameId, const QString& targetLib
     const QString targetDir = m_settings->gameDirFor(targetLibraryId, gameId);
 
     // The recorded install path wins: a folder named after the id may be another game's.
-    QString fromPath;
-    if (!game.installPath.isEmpty() && QDir(game.installPath).exists())
-        fromPath = game.installPath;
-    else if (QDir(sourceDir).exists())
-        fromPath = sourceDir;
-
-    if (fromPath.isEmpty()) {
+    const QString fromPath = game.installPath.isEmpty() ? sourceDir : game.installPath;
+    if (fromPath.isEmpty() || !QDir(fromPath).exists()) {
         m_hooks.notice(QCoreApplication::translate("Core", "Game files are unavailable: %1").arg(game.title));
+        return;
+    }
+
+    if (!pathsHoldingOtherData(gameId, {fromPath}).isEmpty()) {
+        m_hooks.notice(QCoreApplication::translate("Core", "Cannot move a shared game folder: %1").arg(fromPath));
         return;
     }
 

@@ -122,6 +122,9 @@ public:
     /** Apply discover results on the UI thread (catalog hooks / store). */
     int commitScanCandidates(const QVector<ScanCandidate>& candidates, ScanReport* report = nullptr);
 
+    /** Recheck after cancellation, once the old library record is gone. */
+    bool canWipePaths(const QStringList& paths) const;
+
 private:
     void sync() const;
     void stampKnownInstalls();

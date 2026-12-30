@@ -58,42 +58,28 @@ bool copyDirectoryRecursive(const QString& source, const QString& destination)
     if (!src.exists())
         return false;
 
-    const QString cleanSource = QDir::cleanPath(source);
     const QString cleanDestination = QDir::cleanPath(destination);
-    // AppDataLocation is often %APPDATA%/Arachnel/Arachnel while legacy data lives in
-    // %APPDATA%/Arachnel — copying without this guard nests destination into itself forever.
-    if (pathIsSelfOrDescendant(cleanDestination, cleanSource)) {
-        QDir().mkpath(cleanDestination);
-        const auto entries =
-            src.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden);
-        for (const QFileInfo& entry : entries) {
-            const QString abs = QDir::cleanPath(entry.absoluteFilePath());
-            if (pathIsSelfOrDescendant(abs, cleanDestination))
-                continue;
-            const QString target = cleanDestination + QLatin1Char('/') + entry.fileName();
-            if (entry.isDir()) {
-                if (!copyDirectoryRecursive(abs, target))
-                    return false;
-            } else if (!QFile::exists(target) && !QFile::copy(abs, target)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    QDir().mkpath(destination);
+    if (!QDir().mkpath(cleanDestination))
+        return false;
     const auto entries =
         src.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden);
     for (const QFileInfo& entry : entries) {
-        const QString target = destination + QLatin1Char('/') + entry.fileName();
+        // Wine prefixes can link to the filesystem root. Never migrate through links.
+        if (entry.isSymLink() || entry.isJunction())
+            continue;
+        const QString abs = QDir::cleanPath(entry.absoluteFilePath());
+        // On Windows the new data folder can be directly inside the legacy folder.
+        if (pathIsSelfOrDescendant(abs, cleanDestination))
+            continue;
+        const QString target = cleanDestination + QLatin1Char('/') + entry.fileName();
+        const QFileInfo existing(target);
+        if (existing.isSymLink() || existing.isJunction())
+            continue;
         if (entry.isDir()) {
-            if (!copyDirectoryRecursive(entry.absoluteFilePath(), target))
+            if (!copyDirectoryRecursive(abs, target))
                 return false;
-        } else {
-            if (QFile::exists(target))
-                continue;
-            if (!QFile::copy(entry.absoluteFilePath(), target))
-                return false;
+        } else if (!existing.exists() && !QFile::copy(abs, target)) {
+            return false;
         }
     }
     return true;

@@ -72,6 +72,7 @@ private slots:
     void detectVrGameFiles();
     void removeGameProtectsSharedPaths_data();
     void removeGameProtectsSharedPaths();
+    void moveGameProtectsSharedAndMissingInstalls();
     void removeGameAfterForcedLibraryRemoval_data();
     void removeGameAfterForcedLibraryRemoval();
     void rescanInstallIdentity_data();

@@ -106,11 +106,9 @@ QString TrailerCache::filePathFor(const QString& remoteUrl) const
 
 QString TrailerCache::hlsDirFor(const QString& remoteUrl) const
 {
-    // The token in the query changes; the trailer behind the path does not.
-    QUrl url(remoteUrl);
-    url.setQuery(QString());
+    // Match the in-flight key so overlapping signed requests never share a directory.
     const QByteArray hash =
-        QCryptographicHash::hash(url.toString().toUtf8(), QCryptographicHash::Sha1).toHex();
+        QCryptographicHash::hash(remoteUrl.toUtf8(), QCryptographicHash::Sha1).toHex();
     return cacheDir() + QStringLiteral("/hls-") + QString::fromLatin1(hash);
 }
 
@@ -200,6 +198,7 @@ void TrailerCache::handleFinished(QNetworkReply* reply)
 void TrailerCache::startHls(const QString& remoteUrl)
 {
     HlsJob job;
+    job.attempt = ++m_attempt;
     job.remoteUrl = remoteUrl;
     job.masterUrl = QUrl(remoteUrl);
     job.dir = hlsDirFor(remoteUrl);
@@ -274,10 +273,11 @@ void TrailerCache::handleHlsMaster(QNetworkReply* reply)
     it->audioUri = audioUri;
     it->playlistsPending = audioUri.isEmpty() ? 1 : 2;
 
-    const auto fetchPlaylist = [this, remoteUrl, master = it->masterUrl](const QString& uri,
-                                                                        const QString& localName) {
+    const auto fetchPlaylist = [this, remoteUrl, master = it->masterUrl, attempt = it->attempt](
+                                   const QString& uri, const QString& localName) {
         QNetworkReply* r = get(master.resolved(QUrl(uri)));
         r->setProperty("remoteUrl", remoteUrl);
+        r->setProperty("attempt", attempt);
         connect(r, &QNetworkReply::finished, this,
                 [this, r, localName, uri]() { handleHlsPlaylist(r, localName, uri); });
     };
@@ -292,39 +292,53 @@ void TrailerCache::handleHlsPlaylist(QNetworkReply* reply, const QString& localN
     const QString remoteUrl = reply->property("remoteUrl").toString();
     reply->deleteLater();
     auto it = m_hls.find(remoteUrl);
-    if (it == m_hls.end() || it->failed)
+    if (it == m_hls.end() || it->attempt != reply->property("attempt").toULongLong())
         return;
     if (reply->error() != QNetworkReply::NoError) {
         failHls(remoteUrl);
         return;
     }
 
-    // Rewrite every URI to its path under the master's folder, and collect the files.
+    // Keep signed URLs intact and give each distinct resource a filesystem-safe name.
     const QUrl playlistUrl = it->masterUrl.resolved(QUrl(relUri));
+    const auto registerFile = [&](const QString& uri) -> QString {
+        const QString path = relativeToMaster(it->masterUrl, playlistUrl, uri);
+        if (path.isEmpty())
+            return {};
+        const QUrl source = playlistUrl.resolved(QUrl(uri));
+        const auto hash = QCryptographicHash::hash(source.toEncoded(), QCryptographicHash::Sha256);
+        QString name = QString::fromLatin1(hash.toHex());
+        const QString suffix = QFileInfo(path).suffix();
+        static const QRegularExpression extension(QStringLiteral("^[a-zA-Z0-9]{1,10}$"));
+        if (extension.match(suffix).hasMatch())
+            name += QLatin1Char('.') + suffix;
+        if (!it->sources.contains(name)) {
+            it->sources.insert(name, source);
+            it->files.append(name);
+        }
+        return name;
+    };
     QStringList out;
     static const QRegularExpression mapUri(QStringLiteral("URI=\"([^\"]*)\""));
     for (const QString& raw : QString::fromUtf8(reply->readAll()).split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
         if (line.startsWith(QStringLiteral("#EXT-X-MAP:"))) {
             const QRegularExpressionMatch m = mapUri.match(line);
-            const QString rel = m.hasMatch() ? relativeToMaster(it->masterUrl, playlistUrl, m.captured(1))
-                                             : QString();
+            const QString rel = m.hasMatch() ? registerFile(m.captured(1)) : QString();
             if (rel.isEmpty()) {
                 failHls(remoteUrl);
                 return;
             }
-            it->files.append(rel);
-            out.append(QString(line).replace(m.captured(1), rel));
+            out.append(QString(line).replace(m.capturedStart(1), m.capturedLength(1), rel));
         } else if (line.startsWith(QStringLiteral("#EXT-X-KEY"))) {
             failHls(remoteUrl);   // encrypted: not ours to handle
             return;
         } else if (!line.isEmpty() && !line.startsWith(QLatin1Char('#'))) {
-            const QString rel = relativeToMaster(it->masterUrl, playlistUrl, line);
+            const QString rel = registerFile(line);
             if (rel.isEmpty()) {
                 failHls(remoteUrl);
                 return;
             }
-            it->files.append(rel);
             out.append(rel);
         } else {
             out.append(line);
@@ -340,10 +354,8 @@ void TrailerCache::handleHlsPlaylist(QNetworkReply* reply, const QString& localN
     }
     file.close();
 
-    if (--it->playlistsPending == 0) {
-        it->files.removeDuplicates();
+    if (--it->playlistsPending == 0)
         pumpHls(remoteUrl);
-    }
 }
 
 void TrailerCache::pumpHls(const QString& remoteUrl)
@@ -358,8 +370,8 @@ void TrailerCache::pumpHls(const QString& remoteUrl)
     while (it->running < kHlsParallel && it->next < it->files.size()) {
         const QString rel = it->files.at(it->next++);
         ++it->running;
-        QUrl url = it->masterUrl.resolved(QUrl(rel));
-        QNetworkReply* reply = get(url);
+        QNetworkReply* reply = get(it->sources.value(rel));
+        reply->setProperty("attempt", it->attempt);
         reply->setProperty("remoteUrl", remoteUrl);
         connect(reply, &QNetworkReply::finished, this,
                 [this, reply, rel]() { handleHlsFile(reply, rel); });
@@ -371,7 +383,7 @@ void TrailerCache::handleHlsFile(QNetworkReply* reply, const QString& relPath)
     const QString remoteUrl = reply->property("remoteUrl").toString();
     reply->deleteLater();
     auto it = m_hls.find(remoteUrl);
-    if (it == m_hls.end() || it->failed)
+    if (it == m_hls.end() || it->attempt != reply->property("attempt").toULongLong())
         return;
     --it->running;
     const bool ok = reply->error() == QNetworkReply::NoError
@@ -442,7 +454,7 @@ void TrailerCache::failHls(const QString& remoteUrl)
         return;
     it->failed = true;
     const QString dir = it->dir;
-    m_hls.erase(it);   // replies still running find no job and drop their data
+    m_hls.erase(it);   // Late replies cannot match a new attempt.
     m_inFlight.remove(remoteUrl);
     QDir(dir).removeRecursively();
     emit failed(remoteUrl);

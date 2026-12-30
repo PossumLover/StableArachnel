@@ -1,3 +1,8 @@
+// MinGW hides per-monitor DPI APIs behind the Windows 10 target version.
+#if defined(_WIN32) && !defined(WINVER)
+#define WINVER 0x0A00
+#endif
+
 #include "window_frame.h"
 
 #include <QWindow>

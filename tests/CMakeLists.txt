@@ -5,6 +5,12 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Concurrent Network Test)
 enable_testing()
 set(core "${CMAKE_CURRENT_SOURCE_DIR}/../src/core")
+add_executable(catalog_storage_tests catalog_storage_tests.cpp
+    ${core}/catalog/trailer_cache.cpp)
+target_include_directories(catalog_storage_tests PRIVATE ${core}/catalog)
+target_link_libraries(catalog_storage_tests PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME catalog_storage_tests COMMAND catalog_storage_tests)
+
 set(transport_test_sources
     transport_stubs.cpp
     ${core}/torrent/torrent_session.h

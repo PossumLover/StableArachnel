@@ -48,7 +48,9 @@ private:
         QString variantInf;
         QString variantUri;
         QString audioUri;
-        QStringList files;      // paths relative to the master playlist
+        QStringList files;
+        QHash<QString, QUrl> sources;
+        quint64 attempt = 0;
         int next = 0;
         int done = 0;
         int running = 0;
@@ -74,6 +76,7 @@ private:
 
     QNetworkAccessManager* m_network = nullptr;
     QSet<QString> m_inFlight;
+    quint64 m_attempt = 0;
     QHash<QString, HlsJob> m_hls;
 };
 

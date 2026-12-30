@@ -52,7 +52,9 @@ bool tryRemoveDirectoryOnce(const QString& path)
     QDirIterator it(path, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
-        clearReadOnlyAttribute(it.next());
+        it.next();
+        if (!it.fileInfo().isSymLink() && !it.fileInfo().isJunction())
+            clearReadOnlyAttribute(it.filePath());
     }
 
     QDir dir(path);
@@ -99,15 +101,25 @@ bool removePathRecursive(const QString& path, QString* errorOut)
         return true;
 
     QFileInfo info(path);
-    if (!info.exists())
-        return true;
-
     constexpr int kAttempts = 5;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
         if (attempt > 0)
             QThread::msleep(static_cast<unsigned long>(100 * attempt));
 
         info.refresh();
+        // A linked install directory is an entry to unlink, never a tree to walk.
+        if (info.isSymLink() || info.isJunction()) {
+#if defined(Q_OS_WIN)
+            if (info.isDir() || info.isJunction()) {
+                if (RemoveDirectoryW(QDir::toNativeSeparators(path).toStdWString().c_str()))
+                    return true;
+                continue;
+            }
+#endif
+            if (QFile::remove(path))
+                return true;
+            continue;
+        }
         if (!info.exists())
             return true;
 
