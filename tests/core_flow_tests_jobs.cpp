@@ -468,6 +468,7 @@ void CoreFlowTests::retryInstall_data()
     QTest::newRow("installed and playable") << "installed-playable" << "";
     QTest::newRow("installed but not playable") << "installed-broken" << "Download files not found";
     QTest::newRow("update skips add-on checks") << "update" << "Download files not found";
+    QTest::newRow("missing HTTP artifact") << "missing-http" << "Download files not found";
     QTest::newRow("failed install retried") << "failed-install" << "Download files not found";
 }
 
@@ -512,6 +513,11 @@ void CoreFlowTests::retryInstall()
     job.sourceId = entry.sourceId;
     job.status = "completed";
     job.kind = scenario == "update" ? JobKind::Update : JobKind::Download;
+    if (scenario == "missing-http") {
+        job.httpDownload = true;
+        job.savePath = files.path();
+        job.artifactPath = files.filePath("deleted.zip");
+    }
     if (scenario == "running")
         job.status = "downloading";
     if (scenario == "failed-download" || scenario == "failed-install") {

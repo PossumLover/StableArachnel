@@ -29,6 +29,7 @@ public:
 
     void load();
     void save();
+    void stopForDataClear() { m_cleared = true; m_retry.stop(); }
 
 signals:
     void saveFailed(const QString& error);
@@ -36,6 +37,7 @@ signals:
 
 private:
     QTimer m_retry;
+    bool m_cleared = false;
     bool m_saveFailed = false;
     QVector<JobEntry> m_jobs;
 };

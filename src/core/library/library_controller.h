@@ -48,6 +48,7 @@ public:
         std::function<const JobEntry*(const QString&)> findLatestJob;
         std::function<QString(const QString&)> sourceWebsiteFor;
         std::function<InstallKind(const QString&, const QString&)> detectInstallKind;
+        std::function<bool(const QString&)> gameInUse;
     };
 
     LibraryController(LibraryModel* library, CatalogModel* catalog, LibraryStore* store,

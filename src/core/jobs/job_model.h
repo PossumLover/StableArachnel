@@ -39,6 +39,11 @@ struct JobEntry {
     bool addonIdsRecorded = false;
     QString createdAt;
     QString completedAt;
+
+    QString installSourcePath() const
+    {
+        return (httpDownload || torboxDownload) && !artifactPath.isEmpty() ? artifactPath : savePath;
+    }
 };
 
 class JobModel : public QAbstractListModel

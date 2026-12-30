@@ -361,7 +361,9 @@ void InstallFacade::removeJobsForEntry(const QString& entryId)
 
 void InstallFacade::retryPendingInstalls()
 {
-    for (const JobEntry& job : m_services.jobStore.jobs()) {
+    // Starting an install may update the job store synchronously.
+    const auto jobs = m_services.jobStore.jobs();
+    for (const JobEntry& job : jobs) {
         if (!job.parentEntryId.isEmpty())
             continue;
         if (job.status != QStringLiteral("completed"))
@@ -370,16 +372,17 @@ void InstallFacade::retryPendingInstalls()
             continue;
         if (!gameNeedsInstall(job.entryId))
             continue;
-        if (job.savePath.isEmpty() || !QDir(job.savePath).exists())
+        const QString source = job.installSourcePath();
+        if (source.isEmpty() || !QFileInfo::exists(source))
             continue;
-        if (!hasInstallHandlerForPath(job.sourceId, job.savePath))
+        if (!hasInstallHandlerForPath(job.sourceId, source))
             continue;
 
         const auto entry = resolveCatalogEntry(job.entryId, job.sourceId, &job);
         if (!entry)
             continue;
 
-        m_services.installSessionService->startPluginInstall(*entry, job.sourceId, job.savePath, job.kind, job.libraryId, job.id);
+        m_services.installSessionService->startPluginInstall(*entry, job.sourceId, source, job.kind, job.libraryId, job.id);
     }
 }
 

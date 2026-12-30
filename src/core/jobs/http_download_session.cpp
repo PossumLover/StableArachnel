@@ -61,9 +61,43 @@ QNetworkRequest downloadRequest(const QUrl& source, const QString& referer)
     return request;
 }
 
+// Small plain-text responses are often refusal pages served with HTTP 200.
+// Check before committing so a failed retry preserves the previous archive.
+constexpr int maxRefusalBytes = 8 * 1024;
+
+bool looksLikeRefusedDownload(const QByteArray& head, QString* messageOut)
+{
+    // XZ is FD 37 7A 58 5A. Hex escapes are greedy, so "\xFD7zXZ" parsed as \xFD7
+    // (out of range, truncated) and never matched a real .xz - spell the 7 as \x37.
+    static const QList<QByteArray> archiveMagic = {
+        QByteArrayLiteral("PK"), QByteArrayLiteral("Rar!"), QByteArrayLiteral("7z"),
+        QByteArrayLiteral("MZ"), QByteArrayLiteral("\x1F\x8B"), QByteArrayLiteral("\xFD\x37zXZ"),
+        QByteArrayLiteral("ustar"),
+    };
+    for (const QByteArray& magic : archiveMagic) {
+        if (head.startsWith(magic))
+            return false;
+    }
+
+    for (const char c : head) {  // printable text = an error page, not a payload
+        const unsigned char u = static_cast<unsigned char>(c);
+        if (u < 0x09 || (u > 0x0D && u < 0x20))
+            return false;
+    }
+
+    if (messageOut) {
+        QString text = QString::fromUtf8(head).simplified();
+        if (text.size() > 200)
+            text = text.left(200) + QStringLiteral("...");
+        *messageOut = text;
+    }
+    return true;
+}
+
 // Streams one reply into a QSaveFile, so an existing file is only replaced by a complete download.
 struct DownloadOutput {
     QSaveFile file;
+    QByteArray prefix;
     QString error;
 
     void drain(QNetworkReply* reply, const QString& saveDirectory)
@@ -79,6 +113,8 @@ struct DownloadOutput {
         }
         while (reply->bytesAvailable() > 0) {
             const QByteArray bytes = reply->read(256 * 1024);
+            if (prefix.size() < maxRefusalBytes)
+                prefix.append(bytes.constData(), qMin(bytes.size(), maxRefusalBytes - prefix.size()));
             if (bytes.isEmpty() || file.write(bytes) != bytes.size()) {
                 error = bytes.isEmpty() ? reply->errorString() : file.errorString();
                 break;
@@ -93,6 +129,11 @@ struct DownloadOutput {
             error = reply->errorString();
         if (error.isEmpty() && file.pos() == 0)
             error = QCoreApplication::translate("Core", "The server returned an empty download.");
+        QString refusal;
+        if (error.isEmpty() && file.pos() <= maxRefusalBytes && looksLikeRefusedDownload(prefix, &refusal))
+            error = refusal.isEmpty()
+                ? QCoreApplication::translate("Core", "Download refused by the server")
+                : QCoreApplication::translate("Core", "Download refused: %1").arg(refusal);
         if (error.isEmpty() && !file.commit())
             error = file.errorString();
         return error;

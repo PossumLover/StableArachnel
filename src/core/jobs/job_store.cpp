@@ -171,6 +171,8 @@ void JobStore::load()
 
 void JobStore::save()
 {
+    if (m_cleared)
+        return;
     QJsonArray array;
     for (const auto& job : m_jobs)
         array.append(jobToJson(job));

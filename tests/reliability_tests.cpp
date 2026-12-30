@@ -495,7 +495,7 @@ private slots:
         const QString saveDir = temp.filePath("nested/dir");
         QTcpServer server;
         QByteArray request;
-        const auto base = serveReply(server, status, headers, "payload", &request);
+        const auto base = serveReply(server, status, headers, "PKpayload", &request);
         QVERIFY(!base.isEmpty());
         HttpDownloadSession http;
         QSignalSpy done(&http, &HttpDownloadSession::httpFinished), failed(&http, &HttpDownloadSession::httpFailed);
@@ -519,8 +519,26 @@ private slots:
             QVERIFY2(!files.first().contains('/') && !files.first().contains(':') && files.first().endsWith(".zip"),
                      qPrintable(files.first()));
         QCOMPARE(done.first().at(1).toString(), QDir(saveDir).absoluteFilePath(files.first()));
-        QCOMPARE(contents(QDir(saveDir).filePath(files.first())), QByteArray("payload"));
+        QCOMPARE(contents(QDir(saveDir).filePath(files.first())), QByteArray("PKpayload"));
     }
+    void refusedDownloadPreservesArchive()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto path = temp.filePath("game.zip");
+        QVERIFY(writeFile(path, "previous"));
+        QTcpServer server;
+        QByteArray request;
+        const auto base = serveReply(server, "200 OK", {}, "Access denied", &request);
+        QVERIFY(!base.isEmpty());
+        HttpDownloadSession http;
+        QSignalSpy failed(&http, &HttpDownloadSession::httpFailed);
+        QVERIFY(http.addJob("1", base + "/game.zip", {}, temp.path()));
+        QTRY_COMPARE(failed.size(), 1);
+        QVERIFY(failed.first().at(1).toString().contains("Access denied"));
+        QCOMPARE(contents(path), QByteArray("previous"));
+    }
+
     void emptyDownloadPreservesArchive()
     {
         for (const QByteArray status : {QByteArray("200 OK"), QByteArray("204 No Content")}) {

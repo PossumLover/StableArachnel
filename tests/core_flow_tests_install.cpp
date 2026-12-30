@@ -44,6 +44,8 @@ void CoreFlowTests::removeGameProtectsSharedPaths_data()
 
     QTest::newRow("contains another game") << QStringLiteral("manual-installs")
                                           << QStringLiteral("manual-installs/other-game");
+    QTest::newRow("inside another game") << QStringLiteral("other-game/bin")
+                                         << QStringLiteral("other-game");
     QTest::newRow("library root") << QStringLiteral("drive/library") << QString();
     QTest::newRow("downloads root") << QStringLiteral("drive/library/downloads") << QString();
     QTest::newRow("contains a library root") << QStringLiteral("drive") << QString();
@@ -96,6 +98,7 @@ void CoreFlowTests::removeGameProtectsSharedPaths()
     QVERIFY(!store.gameById(game.id));
     if (!otherInstallPath.isEmpty())
         QVERIFY(store.gameById(QStringLiteral("other-game")));
+    QVERIFY(QFileInfo::exists(game.installPath));
     QVERIFY(QFileInfo::exists(keptFile));
     QVERIFY(QFileInfo::exists(managedPath));
     QVERIFY(!QFileInfo::exists(game.downloadPath));
@@ -144,6 +147,22 @@ void CoreFlowTests::moveGameProtectsSharedAndMissingInstalls()
     QVERIFY(controller.canWipePaths({files.filePath("unused")}));
     controller.moveGame(game.id, "b");
     QVERIFY(moved.isEmpty());
+    store.removeGame(other.id);
+    JobEntry job;
+    job.entryId = "pending-download";
+    job.savePath = other.installPath;
+    jobs.setJobs({job});
+    controller.moveGame(game.id, "b");
+    QVERIFY(moved.isEmpty());
+
+    job.entryId = game.id;
+    job.kind = JobKind::Move;
+    job.status = "moving";
+    jobs.setJobs({job});
+    controller.removeEntry(game.id, true);
+    QVERIFY(store.gameById(game.id));
+    QVERIFY(QFileInfo::exists(game.installPath));
+    jobs.setJobs({});
     game.installPath = files.filePath("offline");
     store.upsertGame(game);
     controller.moveGame(game.id, "b");

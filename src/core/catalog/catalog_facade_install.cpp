@@ -149,35 +149,35 @@ bool CoreController::finishClearApplicationData()
     if (m_pluginHost)
         m_pluginHost->shutdownPlugins();
 
+    // Shutdown is irreversible. Keep pending saves and window-close handlers
+    // from recreating the old library and queue, even if deletion fails.
+    m_libraryStore.stopForDataClear();
+    m_jobStore.stopForDataClear();
+    m_applicationDataCleared = true;
+    const auto failed = [this]() {
+        showNotice(tr("Could not finish resetting application data. Sprout will quit. Restart and try again."));
+        QTimer::singleShot(2500, qApp, []() { QCoreApplication::exit(1); });
+        return false;
+    };
+    if (!clearLauncherData(dataDir) || !QDir().mkpath(dataDir))
+        return failed();
+
     QSettings appearanceSettings;
     appearanceSettings.clear();
     appearanceSettings.sync();
 
-    if (!clearLauncherData(dataDir)) {
-        m_pluginCallsBlocked = false;
-        showNotice(QCoreApplication::translate("Core", "Failed to delete application data"));
-        return false;
-    }
-
-    m_libraryStore.stopForDataClear();
     // Seed a minimal settings file so the next launch shows first-run onboarding.
-    if (!QDir().mkpath(dataDir)) {
-        m_pluginCallsBlocked = false;
-        showNotice(QCoreApplication::translate("Core", "Failed to reset application data"));
-        return false;
-    }
     QFile settingsFile(dataDir + QStringLiteral("/settings.json"));
-    if (settingsFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        QJsonObject obj;
-        obj.insert(QStringLiteral("onboardingCompleted"), false);
-        settingsFile.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
-        settingsFile.close();
-    }
+    const QByteArray data = QJsonDocument(QJsonObject{{QStringLiteral("onboardingCompleted"), false}})
+                                .toJson(QJsonDocument::Compact);
+    if (!settingsFile.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        || settingsFile.write(data) != data.size() || !settingsFile.flush()
+        || appearanceSettings.status() != QSettings::NoError)
+        return failed();
 
-    m_applicationDataCleared = true;
     showNotice(QCoreApplication::translate(
         "Core", "Application data deleted. Sprout will quit now."));
-    QTimer::singleShot(400, qApp, []() { QCoreApplication::quit(); });
+    QTimer::singleShot(400, qApp, []() { QCoreApplication::exit(0); });
     return true;
 }
 
@@ -717,7 +717,7 @@ bool InstallFacade::catalogUpdateHasDlcRisk(const QString& entryId) const
 
 void CoreController::requestQuit()
 {
-    if (m_quitRequested) return;
+    if (m_applicationDataCleared || m_quitRequested) return;
     m_quitRequested = true;
     m_pluginCallsBlocked = true;
     m_libraryFacade->cancelRuntimeSetup();

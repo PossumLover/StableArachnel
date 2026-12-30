@@ -107,6 +107,18 @@ class JobsSettingsTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void resetSuppressesLateJobWrites()
+    {
+        JobStore store;
+        store.save();
+        const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/jobs.json");
+        store.stopForDataClear();
+        QVERIFY(QFile::remove(path));
+        store.setJobs({JobEntry{}});
+        QVERIFY(!QFile::exists(path));
+    }
+
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);

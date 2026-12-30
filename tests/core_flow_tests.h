@@ -181,6 +181,7 @@ private slots:
     void completionUsesJobMarkers();
     void mergedCatalogPublication_data();
     void mergedCatalogPublication();
+    void catalogMissingPayloadRequiresFullResponse();
     void catalogSourceDiskLoad_data();
     void catalogSourceDiskLoad();
     void steamidraDlcLookupSettles_data();

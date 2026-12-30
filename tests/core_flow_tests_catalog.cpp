@@ -2,6 +2,9 @@
 // Part of core_flow_tests (the class is declared in core_flow_tests.h).
 #include "core_flow_tests.h"
 
+#include <QTcpServer>
+#include <QTcpSocket>
+
 void CoreFlowTests::mergedCatalogPublication_data()
 {
     QTest::addColumn<QString>("scenario");
@@ -147,6 +150,26 @@ void CoreFlowTests::mergedCatalogPublication()
     QCOMPARE(events, expected);
 }
 
+void CoreFlowTests::catalogMissingPayloadRequiresFullResponse()
+{
+    const QString id = QStringLiteral("metadata-only-fixture");
+    CatalogDiskCache::saveMeta(id, "old-key", "old-etag");
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    SourcePluginModel sources;
+    sources.setPlugins({SourcePluginInfo{.id = id,
+        .catalogUrl = QStringLiteral("http://127.0.0.1:%1/feed").arg(server.serverPort())}});
+    CatalogModel model;
+    QVector<CatalogEntry> cache;
+    CatalogController controller(&model, &sources, nullptr, &cache, {});
+    controller.loadCatalogSourceNow(id);
+    QTRY_VERIFY(server.hasPendingConnections());
+    QTcpSocket* socket = server.nextPendingConnection();
+    QTRY_VERIFY(socket->peek(socket->bytesAvailable()).contains("\r\n\r\n"));
+    QVERIFY(!socket->readAll().toLower().contains("if-none-match:"));
+    controller.m_loader->cancelActive();
+}
+
 void CoreFlowTests::catalogSourceDiskLoad_data()
 {
     QTest::addColumn<QString>("scenario");
@@ -234,7 +257,9 @@ void CoreFlowTests::catalogSourceDiskLoad()
     CatalogController::Hooks hooks;
     hooks.prepareEntry = [](CatalogEntry& entry) { entry.title += " prepared"; };
     CatalogController controller(&model, &sources, nullptr, &cache, hooks);
-    controller.m_catalogHttpLoadActive = !(cold || inMemory || orphan);
+    controller.m_catalogHttpLoadActive = hasUrl;
+    if (invalid)
+        controller.m_loadingSourceIds.insert(id);
     if (inMemory)
         controller.storeCatalogForSource(id, {row}, false);
     if (alreadyReloading) {
@@ -251,20 +276,17 @@ void CoreFlowTests::catalogSourceDiskLoad()
     QCOMPARE(controller.hasInFlightPluginCatalogLoads(), !(cold || inMemory));
     QTRY_VERIFY(!controller.hasInFlightPluginCatalogLoads());
 
-    if (cold || inMemory || orphan) {
+    if (!hasUrl) {
         QVERIFY(notices.contains(QStringLiteral("No catalog URL configured for source ") + id));
         QCOMPARE(counts.size(), 0);
         QCOMPARE(controller.catalogsBySource().contains(id), inMemory);
+        QVERIFY(!controller.m_loadingSourceIds.contains(id));
+        QVERIFY(controller.m_deferredRevalidations.isEmpty());
+        if (invalid)
+            QVERIFY(!CatalogSnapshot::exists(id));
         return;
     }
     QVERIFY(!notices.contains(QStringLiteral("No catalog URL configured for source ") + id));
-    if (invalid) {
-        QCOMPARE(counts.size(), 0);
-        QVERIFY(!controller.catalogsBySource().contains(id));
-        QVERIFY(controller.m_deferredRevalidations.isEmpty());
-        QVERIFY(!CatalogSnapshot::exists(id));
-        return;
-    }
 
     QCOMPARE(counts.size(), 1);
     const auto entries = controller.catalogsBySource().value(id);

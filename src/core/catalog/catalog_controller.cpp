@@ -839,7 +839,6 @@ struct CatalogController::DiskCatalogLoad {
     QByteArray payloadSha;
     QByteArray etag;
     qint64 savedAtMs = 0; // when the disk cache was last written (0 = unknown)
-    bool hadDiskPayload = false;
 };
 
 void CatalogController::loadCatalogSourceNow(const QString& sourceId)
@@ -900,7 +899,6 @@ CatalogController::DiskCatalogLoad CatalogController::readDiskCatalog(
     if (!storedKey.isEmpty() && CatalogSnapshot::load(sourceId, storedKey, &entries)) {
         logMemoryStage(QStringLiteral("snapshot loaded %1 n=%2").arg(sourceId).arg(entries.size()));
         CatalogDiskCache::loadPayload(sourceId, nullptr, &etag, &out.savedAtMs);
-        out.hadDiskPayload = true;
         out.etag = etag;
         out.payloadSha = storedKey;
     } else {
@@ -909,7 +907,6 @@ CatalogController::DiskCatalogLoad CatalogController::readDiskCatalog(
         if (!CatalogDiskCache::loadPayload(sourceId, &payload, &etag, &out.savedAtMs)
             || payload.isEmpty())
             return out;
-        out.hadDiskPayload = true;
         out.etag = etag;
         out.payloadSha = CatalogDiskCache::payloadFingerprint(payload);
         if (out.payloadSha != storedKey)
@@ -929,13 +926,11 @@ CatalogController::DiskCatalogLoad CatalogController::readDiskCatalog(
 
 void CatalogController::finishDiskCatalogLoad(const QString& sourceId, DiskCatalogLoad loaded)
 {
-    if (!loaded.hadDiskPayload) {
+    if (loaded.entries.isEmpty()) {
         // Fall through to plugin/network on the UI thread.
         loadCatalogSourceNowFromNetwork(sourceId);
         return;
     }
-    if (loaded.entries.isEmpty())
-        return;
 
     if (!loaded.payloadSha.isEmpty())
         m_sourcePayloadSha.insert(sourceId, loaded.payloadSha);
@@ -962,6 +957,7 @@ void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)
                         watcher->deleteLater();
                         if (!loaded.payloadSha.isEmpty()
                             && m_sourcePayloadSha.value(sourceId) == loaded.payloadSha
+                            && !m_catalogBySource.value(sourceId).isEmpty()
                             && loaded.entries.isEmpty()) {
                             m_sourceLoadedAtMs.insert(sourceId,
                                                       QDateTime::currentMSecsSinceEpoch());
@@ -992,7 +988,8 @@ void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)
                             m_catalogHttpLoadActive = true;
                             updateCatalogLoadingState();
                             QByteArray etag;
-                            CatalogDiskCache::loadPayload(sourceId, nullptr, &etag);
+                            if (!m_catalogBySource.value(sourceId).isEmpty())
+                                CatalogDiskCache::loadPayload(sourceId, nullptr, &etag);
                             m_loader->loadFeed(QUrl(url), sourceId, etag);
                             return;
                         }
@@ -1006,7 +1003,8 @@ void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)
                         rebuildMergedCatalog();
                     });
             PluginHost* host = m_pluginHost;
-            const QByteArray expectedSha = m_sourcePayloadSha.value(sourceId);
+            const QByteArray expectedSha = m_catalogBySource.value(sourceId).isEmpty()
+                ? QByteArray() : m_sourcePayloadSha.value(sourceId);
             // Nothing cached and nothing on screen: show the first rows of the download early.
             PluginSourcePreview previewCb;
             if (!m_catalogBySource.contains(sourceId) && m_mergedCache && m_mergedCache->isEmpty()) {
@@ -1037,7 +1035,8 @@ void CatalogController::loadCatalogSourceNowFromNetwork(const QString& sourceId)
         m_catalogHttpLoadActive = true;
         updateCatalogLoadingState();
         QByteArray etag;
-        CatalogDiskCache::loadPayload(sourceId, nullptr, &etag);
+        if (!m_catalogBySource.value(sourceId).isEmpty())
+            CatalogDiskCache::loadPayload(sourceId, nullptr, &etag);
         m_loader->loadFeed(QUrl(url), sourceId, etag);
         return;
     }

@@ -230,6 +230,10 @@ InstallSessionService* CoreController::wireInstallServices()
 void CoreController::wireLibraryServices()
 {
     LibraryController::Hooks libraryHooks;
+    libraryHooks.gameInUse = [this](const QString& id) {
+        return m_libraryFacade->runningGameId() == id
+            || (m_libraryFacade->runtimeSetupInProgress() && m_libraryFacade->runtimeSetupGameId() == id);
+    };
     libraryHooks.syncLibrary = [this]() { m_libraryFacade->syncLibraryFromStore(); };
     libraryHooks.removeJobs = [this](const QString& entryId) { m_installFacade->removeJobsForEntry(entryId); };
     libraryHooks.notice = [this](const QString& message) { showNotice(message); };

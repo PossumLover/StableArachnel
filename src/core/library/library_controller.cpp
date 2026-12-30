@@ -913,20 +913,7 @@ bool containsProtectedPath(const QString& target, const QString& canonicalTarget
 
 bool LibraryController::canWipePaths(const QStringList& paths) const
 {
-    if (!pathsHoldingOtherData({}, paths).isEmpty())
-        return false;
-    if (!m_jobs)
-        return true;
-    for (const auto& path : paths) {
-        const QString target = comparablePath(path);
-        const QString canonical = comparablePath(path, true);
-        for (const auto& job : m_jobs->jobs()) {
-            if (containsProtectedPath(target, canonical, job.savePath)
-                || containsProtectedPath(target, canonical, job.artifactPath))
-                return false;
-        }
-    }
-    return true;
+    return pathsHoldingOtherData({}, paths).isEmpty();
 }
 
 QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
@@ -950,6 +937,15 @@ QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
         others.append(other.downloadPath);
     }
 
+    if (m_jobs) {
+        for (const auto& job : m_jobs->jobs()) {
+            if (!gameId.isEmpty() && (job.entryId == gameId || job.parentEntryId == gameId))
+                continue;
+            keep.append(job.savePath);
+            keep.append(job.artifactPath);
+        }
+    }
+
     QStringList unsafe;
     for (const QString& path : paths) {
         const QString target = comparablePath(path);
@@ -961,7 +957,10 @@ QStringList LibraryController::pathsHoldingOtherData(const QString& gameId,
                 holds = true;
         }
         for (const QString& other : others) {
-            if (!holds && containsProtectedPath(target, canonicalTarget, other))
+            if (!holds && !other.isEmpty()
+                && (containsProtectedPath(target, canonicalTarget, other)
+                    || pathWithin(comparablePath(other), target)
+                    || pathWithin(comparablePath(other, true), canonicalTarget)))
                 holds = true;
         }
         if (holds)
@@ -975,6 +974,20 @@ void LibraryController::removeGame(const QString& gameId, bool deleteFiles)
     const LibraryGame* game = m_store->gameById(gameId);
     if (!game)
         return;
+    if (m_hooks.gameInUse && m_hooks.gameInUse(gameId)) {
+        if (m_hooks.notice)
+            m_hooks.notice(QCoreApplication::translate("Core", "Stop the game before removing it."));
+        return;
+    }
+    if (m_jobs) {
+        for (const auto& job : m_jobs->jobs()) {
+            if (job.entryId == gameId && job.kind == JobKind::Move && !isJobTerminal(job.status)) {
+                if (m_hooks.notice)
+                    m_hooks.notice(QCoreApplication::translate("Core", "Wait for the move to finish before removing the game."));
+                return;
+            }
+        }
+    }
     const LibraryGame removed = *game;
 
     QStringList pathsToDelete;
@@ -1005,7 +1018,7 @@ void LibraryController::removeGame(const QString& gameId, bool deleteFiles)
             pathsToDelete.removeAll(path);
         if (!unsafe.isEmpty() && m_hooks.notice) {
             m_hooks.notice(QCoreApplication::translate(
-                               "Core", "Left %1 in place: it also holds other games or a library folder.")
+                               "Core", "Left %1 in place: it overlaps another game, download or library folder.")
                                .arg(QDir::toNativeSeparators(unsafe.join(QStringLiteral(", ")))));
         }
     }
