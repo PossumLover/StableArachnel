@@ -1,12 +1,8 @@
 # UC-ONLINE2
 
-Bundled from [v1.20.26](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.26) at [`b5baf0d86e3f9cb5ad13c6bde57071ee3e033893`](https://github.com/LukeWarmSodas/uc-online2/tree/b5baf0d86e3f9cb5ad13c6bde57071ee3e033893). See [LICENSE.md](LICENSE.md).
+Bundled from [v1.20.32](https://github.com/LukeWarmSodas/uc-online2/releases/tag/v1.20.32) at [`72c10a4a5328327a7c2ce1d61cbb5335af7bbcfe`](https://github.com/LukeWarmSodas/uc-online2/tree/72c10a4a5328327a7c2ce1d61cbb5335af7bbcfe). See [LICENSE.md](LICENSE.md).
 
-Release archive SHA-256 is `033934ce750125d37fb6c0bdadb4a7420ea90b1a51a0183c87fcb0f46f094fc4`.
-
-The bundled x86 and x64 Steam API DLLs include the [lobby callback correction](https://github.com/PossumLover/uc-online2/commit/9287750a1a4d98abc4b738c70550f5266bb981bd) and identify themselves as **1.20.26.1**. They were built from [`b2afbf7e74c9618a48704be5c0f5da640d0cf73e`](https://github.com/PossumLover/uc-online2/tree/b2afbf7e74c9618a48704be5c0f5da640d0cf73e) in [GitHub Actions](https://github.com/PossumLover/uc-online2/actions/runs/52610514100). The build's release ZIP SHA-256 is `f5bcfdd8b6ca1d5d058b492908450ff68fb34cef83d435bad920a30509d224a8`. The plugin DLLs come from the upstream v1.20.26 release archive.
-
-The correction preserves the registered lobby-enter callback when a call result changes the callback map, dispatches successful call results once, and selects the most recent lobby-enter handler. Flock Around 1.2.27 was tested with the equivalent correction on Windows and Linux (Proton).
+Release archive SHA-256 is `7f8065b5f83defd5ad9ec125bc649c690fdbc5343653f43d8ba9d8172f750982`.
 
 Sprout requests Spacewar (480) for multiplayer and keeps the original game ID in `ogAppId`.
 For multiplayer Sprout configures UC-ONLINE2 to answer DLC ownership checks for all DLC
@@ -44,9 +40,9 @@ provider at `https://photon.lukewarmsodas.workers.dev` and uncheck rejection on 
 
 | File | SHA-256 |
 | --- | --- |
-| `x86/steam_api.dll` | `2412d7ff8be2a6a79ba1573bd91df578fddb551c1b10a9476f100c3316aa3f0d` |
-| `x64/steam_api64.dll` | `60ad63b056af6fb6640df8e329c75fe3133e685ce8c3f711b374d810bff6b2ab` |
-| `plugins/EOS_custom.dll` | `5da893cbc19b1b323a45d4f1e7f8e62603e3e3519e78f48a8b19b165670ef787` |
-| `plugins/unity_auth_bypass.dll` | `3ab03d859440f2252065c3d5a2d73cf74c4fb8ba3a76fb7afe6ea469b4e603ab` |
-| `plugins/photon_universal.dll` | `c266efd1049ee8d7ce8f671d71240aa84994081e31c9f1f30f26c7ab167898bf` |
-| `plugins/overlay_proxy.dll` | `fef038336b6de7b6a8c4f3fbe385a839aebc75db1d08dc2343909c51bcd51b3e` |
+| `x86/steam_api.dll` | `2fda775ea775f90c73c7d2f0eaa342bafb8a8a254cb701062dd4524035f2ed18` |
+| `x64/steam_api64.dll` | `d2169d121e399a0b6aead9bcee4aa929718b0d483e02512fda85cd1c15114cbd` |
+| `plugins/EOS_custom.dll` | `2b4be04e9f86f82fe9d2b98706b5bbc4d74a56bbf5508c33a8b61d750307a9bb` |
+| `plugins/unity_auth_bypass.dll` | `b505a9e09924f83f3557a794730613ffd580471b903d52cdfba87b28838dd8e3` |
+| `plugins/photon_universal.dll` | `3d751dc2afdeae89fbf1350663d3c8b616d9ccca6d1165884b165ae55c8fc0db` |
+| `plugins/overlay_proxy.dll` | `35446e74a7f6cac2546d4870e3622eecc957ee4825bc99966d2f5f23496b75ba` |
