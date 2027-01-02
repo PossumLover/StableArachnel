@@ -208,6 +208,8 @@ InstallSessionService* CoreController::wireInstallServices()
         fillProtonInstallFields(entryId, protonId, executable, compatData, compatClient);
     };
     installHooks.gameCommitted = [this](const LibraryGame& game) {
+        if (m_gameUpdates)
+            m_gameUpdates->invalidateGameProbe(game.id);
         m_libraryFacade->queueLibraryHealthRefresh(game.id);
     };
     m_steamlessService = new SteamlessService(

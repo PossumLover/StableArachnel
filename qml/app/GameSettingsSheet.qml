@@ -126,6 +126,10 @@ MD.BottomSheet {
         const _rev = root.detailsRevision
         return root.gameId.length > 0 && InstallFacade.isVerifyingGameFiles(root.gameId)
     }
+    readonly property bool canForceUpdate: {
+        const _rev = root.detailsRevision
+        return root.gameId.length > 0 && InstallFacade.canForceUpdate(root.gameId)
+    }
     readonly property bool gameBusy: {
         const _rev = root.detailsRevision
         return !!(Core.jobs.jobForEntry(root.gameId).inProgress)
@@ -159,6 +163,11 @@ MD.BottomSheet {
         verifyDialog.entryId = id
         verifyDialog.withUpdate = hasUpdate
         verifyDialog.open()
+    }
+
+    function confirmForceUpdate(id) {
+        forceUpdateDialog.entryId = id
+        forceUpdateDialog.open()
     }
 
     Connections {
@@ -809,6 +818,14 @@ MD.BottomSheet {
                     onClicked: root.confirmVerify(root.gameId, !!root.info.hasUpdate)
                 }
                 MD.Button {
+                    visible: root.canForceUpdate
+                    mdState.type: MD.Enum.BtText
+                    text: qsTr("Force update")
+                    icon.name: MD.Token.icon.refresh
+                    enabled: root.canForceUpdate && !root.gameBusy && !root.verifyingFiles
+                    onClicked: root.confirmForceUpdate(root.gameId)
+                }
+                MD.Button {
                     mdState.type: MD.Enum.BtText
                     text: qsTr("Open game folder")
                     icon.name: MD.Token.icon.folder_open
@@ -1071,6 +1088,74 @@ MD.BottomSheet {
                         if (root.visible)
                             root.close()
                         InstallFacade.verifyGameFiles(id)
+                    }
+                }
+            }
+        }
+    }
+
+    MD.Dialog {
+        id: forceUpdateDialog
+        parent: Overlay.overlay
+        modal: true
+        width: Math.min(440, Overlay.overlay ? Overlay.overlay.width - 48 : 440)
+        title: qsTr("Force update?")
+
+        property string entryId: ""
+        property bool dlcRisk: false
+
+        onAboutToShow: {
+            dlcRisk = InstallFacade.forceUpdateDlcRisk(entryId)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: MD.Token.spacing.medium
+            width: forceUpdateDialog.width - forceUpdateDialog.horizontalPadding * 2
+
+            MD.Label {
+                Layout.fillWidth: true
+                text: qsTr("Every file is checked against the source's latest manifests. Missing or changed files are downloaded again, even when no update is shown.")
+                wrapMode: Text.WordWrap
+                typescale: MD.Token.typescale.body_medium
+                color: MD.Token.color.on_surface_variant
+            }
+
+            MD.Label {
+                Layout.fillWidth: true
+                visible: forceUpdateDialog.dlcRisk
+                text: qsTr("The source lists some of your installed DLC as unavailable. Updating may break them.")
+                wrapMode: Text.WordWrap
+                typescale: MD.Token.typescale.body_medium
+                color: MD.Token.color.error
+            }
+        }
+
+        footer: Item {
+            implicitHeight: forceUpdateFooterRow.implicitHeight + MD.Token.spacing.medium
+
+            MD.DialogButtonBox {
+                id: forceUpdateFooterRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+
+                MD.Button {
+                    mdState.type: MD.Enum.BtText
+                    text: qsTr("Cancel")
+                    DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                    onClicked: forceUpdateDialog.close()
+                }
+
+                MD.Button {
+                    mdState.type: MD.Enum.BtFilled
+                    text: qsTr("Force update")
+                    DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                    onClicked: {
+                        const id = forceUpdateDialog.entryId
+                        forceUpdateDialog.close()
+                        if (root.visible)
+                            root.close()
+                        InstallFacade.forceUpdateCatalogEntry(id)
                     }
                 }
             }

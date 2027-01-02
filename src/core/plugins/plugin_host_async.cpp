@@ -316,6 +316,58 @@ void PluginHost::setOwnedDownloadPaused(const QString& pluginId, const QString& 
     instance->setOwnedDownloadPaused(jobId, paused);
 }
 
+bool PluginHost::probeUpdateAsync(const QString& pluginId, const QByteArray& requestJson,
+                                  std::function<void(const QByteArray&)> callback)
+{
+    if (m_stopping->load() || !pluginHasUpdateProbe(pluginId))
+        return false;
+    const auto it = m_plugins.constFind(pluginId);
+    if (it == m_plugins.constEnd() || !it.value())
+        return false;
+    // Capture the raw C-ABI entry points and raw instance, never the host-side shim. The plugin
+    // stays mapped until unloadPlugin() drains every tracked worker for this plugin id.
+    ISourcePlugin* instance = it.value()->rawInstance;
+    auto probeFn = it.value()->probeUpdateFn;
+    auto freeFn = it.value()->sourceFreeFn;
+    if (!instance || !probeFn || !freeFn)
+        return false;
+    const auto stopping = m_stopping;
+    const QPointer<PluginHost> host(this);
+    QFuture<void> future = QtConcurrent::run(
+        pluginWorkerPool(),
+        [instance, probeFn, freeFn, requestJson, callback, stopping, host]() {
+            QByteArray result;
+            if (!stopping->load()) {
+                char* buf = nullptr;
+                size_t len = 0;
+                int rc = -1;
+                try {
+                    rc = probeFn(instance, requestJson.constData(),
+                                 static_cast<size_t>(requestJson.size()), &buf, &len);
+                } catch (...) {
+                    rc = -3;
+                }
+                if (buf) {
+                    if (rc == 0)
+                        result = QByteArray(buf, static_cast<qsizetype>(len));
+                    freeFn(buf);
+                }
+            }
+            if (stopping->load())
+                return;
+            QObject* app = QCoreApplication::instance();
+            if (!app)
+                return;
+            QTimer::singleShot(0, app, [host, stopping, callback, result]() {
+                if (!host || stopping->load() || !callback)
+                    return;
+                callback(result);
+            });
+        });
+    trackPluginWorker(pluginId, std::move(future));
+    return true;
+}
+
 bool PluginHost::pluginOwnsDownload(const QString& pluginId) const
 {
     const auto it = m_plugins.constFind(pluginId);

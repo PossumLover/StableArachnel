@@ -3,6 +3,36 @@
 #include "core_flow_tests.h"
 #include "game_update_service.h"
 
+namespace {
+
+// Restores a test-only process environment variable when the test leaves scope.
+class ScopedEnvVar
+{
+public:
+    ScopedEnvVar(const char* name, const QByteArray& value)
+        : m_name(name), m_old(qgetenv(name)), m_had(qEnvironmentVariableIsSet(name))
+    {
+        qputenv(name, value);
+    }
+    ~ScopedEnvVar()
+    {
+        if (m_had)
+            qputenv(m_name, m_old);
+        else
+            qunsetenv(m_name);
+    }
+    void set(const QByteArray& value) { qputenv(m_name, value); }
+    ScopedEnvVar(const ScopedEnvVar&) = delete;
+    ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
+
+private:
+    const char* m_name;
+    QByteArray m_old;
+    bool m_had = false;
+};
+
+} // namespace
+
 void CoreFlowTests::downloadCompletion()
 {
     QTemporaryDir files;
@@ -592,6 +622,170 @@ void CoreFlowTests::autoUpdateReportsOnlyStartedJobs()
     QCOMPARE(requests, 2);
     QCOMPARE(notices.size(), 1);
     core.m_settings.setAutoInstallUpdates(false);
+}
+
+void CoreFlowTests::updateProbeFlagsAndClears()
+{
+    const QString root = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(root));
+    QTemporaryDir plugins(QDir(root).filePath("update-probe-XXXXXX"));
+    QVERIFY(plugins.isValid());
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+
+    ScopedEnvVar probeEnabled("SPROUT_TEST_UPDATE_PROBE", "1");
+    ScopedEnvVar probeResult("SPROUT_TEST_UPDATE_PROBE_RESULT", R"({"result":"update"})");
+    CoreController core;
+    loadInstallPlugin(core.m_pluginHost, plugins);
+    QVERIFY(core.m_pluginHost->pluginHasUpdateProbe("boundary-test"));
+
+    LibraryGame game;
+    game.id = "probe-update-game";
+    game.title = "Probe Update Game";
+    game.sourceId = "boundary-test";
+    game.installPath = install.path();
+    game.steamAppId = "1203620";
+    game.version = "27410447";
+    core.m_libraryStore.setGames({game});
+
+    // The catalog row has no newer markers: only the plugin probe can find the update.
+    CatalogEntry remote;
+    remote.id = game.id;
+    remote.sourceId = game.sourceId;
+    remote.steamAppId = game.steamAppId;
+    core.m_catalogCache = {remote};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+    QVERIFY(core.m_gameUpdates);
+
+    // A normal recalculation also starts the probe for an unmarked installed game; the
+    // asynchronous answer then flags the update without any catalog marker changing.
+    QCOMPARE(core.m_gameUpdates->recalculateLibraryUpdates(false), 0);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QTRY_VERIFY_WITH_TIMEOUT(core.m_libraryStore.gameById(game.id)->hasUpdate, 2000);
+
+    // A manual check re-probes an already flagged game and clears a probe-only flag when the
+    // source says the installed files are current again.
+    probeResult.set(R"({"result":"up_to_date"})");
+    core.m_gameUpdates->checkUpdates(true);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QTRY_VERIFY_WITH_TIMEOUT(!core.m_libraryStore.gameById(game.id)->hasUpdate, 2000);
+
+    // An up_to_date result is cached long enough that a normal recalculation does not probe
+    // again right away, even if the source would now answer differently.
+    probeResult.set(R"({"result":"update"})");
+    core.m_gameUpdates->recalculateLibraryUpdates(false);
+    QTest::qWait(50);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QCoreApplication::processEvents();
+    QVERIFY(!core.m_libraryStore.gameById(game.id)->hasUpdate);
+
+    // Probe errors, malformed answers and plugin failures are never updates.
+    probeResult.set(R"({"result":"error"})");
+    core.m_gameUpdates->checkUpdates(true);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QCoreApplication::processEvents();
+    QVERIFY(!core.m_libraryStore.gameById(game.id)->hasUpdate);
+
+    probeResult.set("not json");
+    core.m_gameUpdates->checkUpdates(true);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QCoreApplication::processEvents();
+    QVERIFY(!core.m_libraryStore.gameById(game.id)->hasUpdate);
+
+    {
+        ScopedEnvVar probeFail("SPROUT_TEST_UPDATE_PROBE_FAIL", "1");
+        probeResult.set(R"({"result":"update"})");
+        core.m_gameUpdates->checkUpdates(true);
+        core.m_pluginHost->waitForInFlightPluginWorkers();
+        QCoreApplication::processEvents();
+        QVERIFY(!core.m_libraryStore.gameById(game.id)->hasUpdate);
+    }
+
+    // A fresh probe-found flag is trusted across recalculations...
+    probeResult.set(R"({"result":"update"})");
+    core.m_gameUpdates->checkUpdates(true);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QTRY_VERIFY_WITH_TIMEOUT(core.m_libraryStore.gameById(game.id)->hasUpdate, 2000);
+    QCOMPARE(core.m_gameUpdates->recalculateLibraryUpdates(false), 1);
+    QVERIFY(core.m_libraryStore.gameById(game.id)->hasUpdate);
+
+    // ...but install commit clearing hasUpdate invalidates it: the recalculation right after
+    // commit must not put the chip back, and the following one probes the new marker.
+    LibraryGame committed = *core.m_libraryStore.gameById(game.id);
+    committed.hasUpdate = false;
+    core.m_libraryStore.upsertGame(committed);
+    QCOMPARE(core.m_gameUpdates->recalculateLibraryUpdates(false), 0);
+    QCoreApplication::processEvents();
+    QVERIFY(!core.m_libraryStore.gameById(game.id)->hasUpdate);
+    core.m_gameUpdates->recalculateLibraryUpdates(false);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
+    QTRY_VERIFY_WITH_TIMEOUT(core.m_libraryStore.gameById(game.id)->hasUpdate, 2000);
+
+    // A stopping host starts no new probe and never invokes its callback.
+    bool called = false;
+    core.m_pluginHost->requestOwnedDownloadStop();
+    QVERIFY(!core.m_pluginHost->probeUpdateAsync(
+        "boundary-test", R"({"appId":"1203620","installPath":"x"})",
+        [&](const QByteArray&) { called = true; }));
+    QCoreApplication::processEvents();
+    QVERIFY(!called);
+}
+
+void CoreFlowTests::forceUpdateEntryAndDlcRisk()
+{
+    const QString root = PluginHost::writablePluginsDir();
+    QVERIFY(QDir().mkpath(root));
+    QTemporaryDir plugins(QDir(root).filePath("force-update-XXXXXX"));
+    QVERIFY(plugins.isValid());
+    QTemporaryDir install;
+    QVERIFY(install.isValid());
+    CoreController core;
+    loadInstallPlugin(core.m_pluginHost, plugins);
+    QVERIFY(core.m_pluginHost->pluginOwnsDownload("boundary-test"));
+    QVERIFY(!core.m_pluginHost->pluginHasUpdateProbe("boundary-test"));
+
+    CatalogEntry entry;
+    entry.id = "force-update-game";
+    entry.title = "Force Update Game";
+    entry.sourceId = "boundary-test";
+    entry.steamAppId = "480";
+    entry.addons = {{.id = "dlc", .title = "Expansion", .contentAvailable = false}};
+    core.m_catalogCache = {entry};
+    core.catalogFacade()->rebuildCatalogIdIndex();
+
+    LibraryGame game;
+    game.id = entry.id;
+    game.title = entry.title;
+    game.sourceId = entry.sourceId;
+    game.steamAppId = entry.steamAppId;
+    game.installPath = install.path();
+    game.components = {{.id = "dlc", .title = "Expansion", .installed = true}};
+    core.m_libraryStore.setGames({game});
+
+    auto* installFacade = core.installFacade();
+    QVERIFY(installFacade->canForceUpdate(entry.id));
+    QVERIFY(!installFacade->catalogUpdateHasDlcRisk(entry.id));
+    QVERIFY(installFacade->forceUpdateDlcRisk(entry.id));
+
+    game.hasUpdate = true;
+    core.m_libraryStore.upsertGame(game);
+    QVERIFY(installFacade->catalogUpdateHasDlcRisk(entry.id));
+    QVERIFY(installFacade->forceUpdateDlcRisk(entry.id));
+
+    // With no update flag, forceUpdateDlcRisk still sees unavailable installed DLC.
+    game.hasUpdate = false;
+    core.m_libraryStore.upsertGame(game);
+    if (!core.protonReady())
+        QSKIP("Starting the test plugin requires Proton on Linux");
+    installFacade->forceUpdateCatalogEntry(entry.id);
+    const JobEntry* job = nullptr;
+    for (const JobEntry& each : core.m_jobStore.jobs()) {
+        if (each.entryId == entry.id)
+            job = &each;
+    }
+    QVERIFY2(job, qPrintable(core.userNotice()));
+    QCOMPARE(job->kind, JobKind::Update);
+    core.m_pluginHost->waitForInFlightPluginWorkers();
 }
 
 void CoreFlowTests::restartOwnedDownload_data()

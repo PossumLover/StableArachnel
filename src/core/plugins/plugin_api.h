@@ -170,4 +170,38 @@ ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_normalize_rows(arachnel::core::ISourc
 /** Frees buffers returned by arachnel_plugin_catalog_source / arachnel_plugin_normalize_rows. */
 ARACHNEL_PLUGIN_EXPORT void arachnel_plugin_source_free(char* p);
 
+/*
+ * Installed-update probe extension (optional, additive).
+ *
+ * Lets a source plugin that owns downloads check whether the files it installed are still
+ * current against the source's manifests, even when its catalog row (version/uploadDate) has
+ * not moved. The host calls this from a worker thread; it must never run on the UI thread.
+ *
+ * Compatibility rules:
+ *  - Optional. ARACHNEL_PLUGIN_API_VERSION and ARACHNEL_PLUGIN_INTERFACE_REVISION are NOT
+ *    bumped; old plugins keep working exactly as before and old hosts never look these up.
+ *  - The host only calls it when arachnel_plugin_update_probe_ext_version() returns a value in
+ *    [1, ARACHNEL_PLUGIN_UPDATE_PROBE_EXT_VERSION], arachnel_plugin_probe_update is exported,
+ *    and arachnel_plugin_source_free is exported (used to free the output buffer).
+ *  - Network/HTTP/parse failures MUST be reported as "error" or "unknown", never as "update".
+ *
+ * arachnel_plugin_probe_update:
+ *   request  JSON: {"appId":"1203620","installPath":"C:/Games/Enshrouded"}
+ *   response JSON: {"result":"update"|"up_to_date"|"unknown"|"error",
+ *                   "changedDepots":["1203621",...],   // only when result == "update"
+ *                   "installed":{"depot":"manifest",...},
+ *                   "remote":{"depot":"manifest",...},
+ *                   "reason":"..."}                    // optional diagnostic
+ * Returns 0 on success (output buffer allocated with malloc and freed by
+ * arachnel_plugin_source_free by the host). Non-zero means no usable response.
+ */
+#define ARACHNEL_PLUGIN_UPDATE_PROBE_EXT_VERSION 1
+
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_update_probe_ext_version();
+
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_probe_update(arachnel::core::ISourcePlugin* plugin,
+                                                         const char* request_json,
+                                                         size_t request_len, char** out_json,
+                                                         size_t* out_len);
+
 } // extern "C"

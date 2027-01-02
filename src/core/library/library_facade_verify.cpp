@@ -51,6 +51,14 @@ bool InstallFacade::canVerifyGameFiles(const QString& entryId) const
     return m_services.pluginHost && m_services.pluginHost->pluginOwnsDownload(game->sourceId);
 }
 
+bool InstallFacade::canForceUpdate(const QString& entryId) const
+{
+    // A forced update runs the same installed-file replacement path as Verify files, so it
+    // needs the same prerequisites: an existing install, no ReFix, original Steam API files,
+    // and a plugin that owns the download and can check files it already has.
+    return canVerifyGameFiles(entryId);
+}
+
 bool InstallFacade::isVerifyingGameFiles(const QString& entryId) const
 {
     for (const JobEntry& job : m_services.jobStore.jobs()) {

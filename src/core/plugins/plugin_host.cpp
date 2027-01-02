@@ -356,6 +356,8 @@ struct PluginHost::PluginLoad {
     decltype(LoadedPlugin::catalogSourceFn) catalogSourceFn = nullptr;
     decltype(LoadedPlugin::normalizeRowsFn) normalizeRowsFn = nullptr;
     decltype(LoadedPlugin::sourceFreeFn) sourceFreeFn = nullptr;
+    decltype(LoadedPlugin::updateProbeExtVersionFn) updateProbeExtVersionFn = nullptr;
+    decltype(LoadedPlugin::probeUpdateFn) probeUpdateFn = nullptr;
 
     bool run();
     bool validateManifest();
@@ -366,6 +368,7 @@ struct PluginHost::PluginLoad {
     bool validateExports();
     bool configureCatalog();
     void configureCatalogSource();
+    void configureUpdateProbe();
     bool configureInterface();
     bool startInstance();
     void registerPlugin();
@@ -617,6 +620,12 @@ void PluginHost::PluginLoad::resolveExports()
             resolvePluginFn("arachnel_plugin_normalize_rows"));
     sourceFreeFn =
         reinterpret_cast<void (*)(char*)>(resolvePluginFn("arachnel_plugin_source_free"));
+
+    // Optional installed-update probe extension: also resolved quietly. Old plugins omit it.
+    updateProbeExtVersionFn = reinterpret_cast<int (*)()>(
+        resolvePluginFn("arachnel_plugin_update_probe_ext_version"));
+    probeUpdateFn = reinterpret_cast<int (*)(ISourcePlugin*, const char*, size_t, char**, size_t*)>(
+        resolvePluginFn("arachnel_plugin_probe_update"));
 }
 
 bool PluginHost::PluginLoad::validateExports()
@@ -755,6 +764,7 @@ bool PluginHost::PluginLoad::configureCatalog()
     }
 
     configureCatalogSource();
+    configureUpdateProbe();
 
     loaded->destroyFn = destroyFn;
     loaded->catalogEntryLayoutTrusted = layoutTrusted;
@@ -777,6 +787,26 @@ void PluginHost::PluginLoad::configureCatalogSource()
                               .arg(id)
                               .arg(extVersion)
                               .arg(ARACHNEL_PLUGIN_SOURCE_EXT_VERSION));
+        }
+    }
+}
+
+void PluginHost::PluginLoad::configureUpdateProbe()
+{
+    if (exportedApi >= 4 && updateProbeExtVersionFn && probeUpdateFn && sourceFreeFn) {
+        const int extVersion = updateProbeExtVersionFn();
+        if (extVersion >= 1 && extVersion <= ARACHNEL_PLUGIN_UPDATE_PROBE_EXT_VERSION) {
+            loaded->updateProbeExtVersionFn = updateProbeExtVersionFn;
+            loaded->probeUpdateFn = probeUpdateFn;
+            // The probe output is freed with the shared source allocator even when the plugin
+            // has no catalog-source extension, so assign it here as well.
+            loaded->sourceFreeFn = sourceFreeFn;
+        } else {
+            logDiagnostic(QStringLiteral("Plugin %1: update probe ext %2 not supported by this "
+                                         "app (max %3) - manifest probe disabled")
+                              .arg(id)
+                              .arg(extVersion)
+                              .arg(ARACHNEL_PLUGIN_UPDATE_PROBE_EXT_VERSION));
         }
     }
 }
@@ -1034,6 +1064,13 @@ QByteArray PluginHost::pluginNormalizeRows(const QString& id, const char* rows, 
     const QByteArray out(buf, static_cast<qsizetype>(outLen));
     loaded->sourceFreeFn(buf);
     return out;
+}
+
+bool PluginHost::pluginHasUpdateProbe(const QString& id) const
+{
+    const auto it = m_plugins.constFind(id);
+    return it != m_plugins.constEnd() && it.value() && it.value()->instance
+        && it.value()->probeUpdateFn && it.value()->sourceFreeFn;
 }
 
 QVector<CatalogEntry> PluginHost::loadPluginCatalog(const QString& id) const

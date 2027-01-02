@@ -239,6 +239,30 @@ ARACHNEL_PLUGIN_EXPORT void arachnel_plugin_source_free(char* p)
     std::free(p);
 }
 
+// Optional installed-update probe, opt-in via env so the default fixture still behaves like an
+// old plugin that does not export the extension.
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_update_probe_ext_version()
+{
+    return qEnvironmentVariableIntValue("SPROUT_TEST_UPDATE_PROBE") > 0
+               ? ARACHNEL_PLUGIN_UPDATE_PROBE_EXT_VERSION
+               : 0;
+}
+
+ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_probe_update(ISourcePlugin*, const char*, size_t,
+                                                        char** out, size_t* len)
+{
+    if (!out || !len)
+        return -1;
+    *out = nullptr;
+    *len = 0;
+    if (qEnvironmentVariableIsSet("SPROUT_TEST_UPDATE_PROBE_FAIL"))
+        return -7;
+    QByteArray result = qgetenv("SPROUT_TEST_UPDATE_PROBE_RESULT");
+    if (result.isEmpty())
+        result = "{\"result\":\"error\"}";
+    return returnJson(result, out, len);
+}
+
 ARACHNEL_PLUGIN_EXPORT int arachnel_plugin_api_version()
 {
     return ARACHNEL_PLUGIN_API_VERSION;

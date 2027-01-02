@@ -394,6 +394,16 @@ void InstallFacade::installCatalogAddon(const QString& entryId, const QString& a
 
 void InstallFacade::updateCatalogEntry(const QString& entryId)
 {
+    updateCatalogEntryInternal(entryId, false);
+}
+
+void InstallFacade::forceUpdateCatalogEntry(const QString& entryId)
+{
+    updateCatalogEntryInternal(entryId, true);
+}
+
+void InstallFacade::updateCatalogEntryInternal(const QString& entryId, bool force)
+{
     const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(entryId);
     if (!entry) {
         emit noticeRequested(QCoreApplication::translate("Core", "Entry not found: %1").arg(entryId));
@@ -419,14 +429,16 @@ void InstallFacade::updateCatalogEntry(const QString& entryId)
             // signal dropped other games' updates that were waiting for their DLC lists.
             auto connection = std::make_shared<QMetaObject::Connection>();
             *connection = connect(&m_services.catalogFacade, &CatalogFacade::catalogAddonsReady, this,
-                                  [this, entryId, libId, connection](const QString& readyId) {
+                                  [this, entryId, libId, force, connection](const QString& readyId) {
                                       if (readyId != entryId)
                                           return;
                                       disconnect(*connection);
                                       // The DLC warning was decided before this list existed.
                                       // If it now finds unavailable DLC, stop: pressing Update
                                       // again shows the warning, and auto-update skips it.
-                                      if (catalogUpdateHasDlcRisk(entryId)) {
+                                      const bool risk = force ? forceUpdateDlcRisk(entryId)
+                                                              : catalogUpdateHasDlcRisk(entryId);
+                                      if (risk) {
                                           const LibraryGame* g = m_services.libraryStore.gameById(entryId);
                                           emit noticeRequested(QCoreApplication::translate(
                                                          "Core",
@@ -698,9 +710,19 @@ void CoreController::reportIncompatiblePlugins()
 
 bool InstallFacade::catalogUpdateHasDlcRisk(const QString& entryId) const
 {
+    return dlcRiskForEntry(entryId, true);
+}
+
+bool InstallFacade::forceUpdateDlcRisk(const QString& entryId) const
+{
+    return dlcRiskForEntry(entryId, false);
+}
+
+bool InstallFacade::dlcRiskForEntry(const QString& entryId, bool requireUpdateFlag) const
+{
     // Local-only: never call plugin HTTP from the UI thread.
     const LibraryGame* game = m_services.libraryStore.gameById(entryId);
-    if (!game || !game->hasUpdate)
+    if (!game || (requireUpdateFlag && !game->hasUpdate))
         return false;
 
     const CatalogEntry* entry = m_services.catalogFacade.findCatalogEntry(entryId);

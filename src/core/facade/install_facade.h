@@ -80,12 +80,17 @@ public:
     Q_INVOKABLE QVariantList gameDlc(const QString& entryId) const;
     Q_INVOKABLE QString installGameDlc(const QString& entryId, const QStringList& ids);
     Q_INVOKABLE void updateCatalogEntry(const QString& entryId);
+    /** Re-run an installed game's update path even when no update is currently flagged. */
+    Q_INVOKABLE void forceUpdateCatalogEntry(const QString& entryId);
+    Q_INVOKABLE bool canForceUpdate(const QString& entryId) const;
     /** Check an installed game's files against its source and re-download what's missing or changed. */
     Q_INVOKABLE void verifyGameFiles(const QString& entryId);
     Q_INVOKABLE bool canVerifyGameFiles(const QString& entryId) const;
     Q_INVOKABLE bool isVerifyingGameFiles(const QString& entryId) const;
     /** True when updating may break installed DLC (local check only - never blocks). */
     Q_INVOKABLE bool catalogUpdateHasDlcRisk(const QString& entryId) const;
+    /** Like catalogUpdateHasDlcRisk(), but for a forced update of a game with no update flag. */
+    Q_INVOKABLE bool forceUpdateDlcRisk(const QString& entryId) const;
     Q_INVOKABLE void healInstalledAddons(const QString& entryId);
     Q_INVOKABLE bool needsInstallLocationChoice() const;
     Q_INVOKABLE QString browseStorageFolder();
@@ -171,6 +176,8 @@ private:
     void reconcileGameJob(const JobEntry& job);
     /** Second half of updateCatalogEntry() for owns_download sources, once DLC are known. */
     void startOwnedUpdate(const QString& entryId, const QString& libraryId);
+    void updateCatalogEntryInternal(const QString& entryId, bool force);
+    bool dlcRiskForEntry(const QString& entryId, bool requireUpdateFlag) const;
     /** DLC the install carries (library row plus the steamidra marker). */
     static QStringList installedAddonIds(const LibraryGame& game);
     /** The DLC a player can pick for a game, or nullopt while its DLC list is still loading. */

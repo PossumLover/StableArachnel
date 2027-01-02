@@ -171,6 +171,8 @@ private slots:
     void retryInstall_data();
     void retryInstall();
     void autoUpdateReportsOnlyStartedJobs();
+    void updateProbeFlagsAndClears();
+    void forceUpdateEntryAndDlcRisk();
     void restartOwnedDownload_data();
     void restartOwnedDownload();
     void resolveEntryFillsGaps();

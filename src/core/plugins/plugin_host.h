@@ -41,6 +41,9 @@ struct LoadedPlugin {
     int (*catalogSourceFn)(ISourcePlugin*, char**, size_t*) = nullptr;
     int (*normalizeRowsFn)(ISourcePlugin*, const char*, size_t, char**, size_t*) = nullptr;
     void (*sourceFreeFn)(char*) = nullptr;
+    /** Optional installed-update probe extension (null when the plugin does not export it). */
+    int (*updateProbeExtVersionFn)() = nullptr;
+    int (*probeUpdateFn)(ISourcePlugin*, const char*, size_t, char**, size_t*) = nullptr;
     int apiVersion = 0;
     /** True when CatalogEntry sizeof matched (safe for entryById / detectUpdate). */
     bool catalogEntryLayoutTrusted = false;
@@ -82,6 +85,19 @@ public:
     QByteArray pluginCatalogSourceDescriptor(const QString& id) const;
     /** Normalizes one JSON array of raw rows; returns plugin JSON or empty on failure. */
     QByteArray pluginNormalizeRows(const QString& id, const char* rows, size_t len) const;
+    /**
+     * True when the plugin exports the optional installed-update probe extension at a version
+     * this host understands (see plugin_api.h). Absence is normal for older plugins.
+     */
+    bool pluginHasUpdateProbe(const QString& id) const;
+    /**
+     * Runs the update probe on a plugin worker thread. Returns false when the plugin does not
+     * support probing or the host is stopping; otherwise the callback is queued on the host
+     * thread and receives an empty QByteArray on failure. The callback is dropped if the host
+     * is torn down or stopping first.
+     */
+    bool probeUpdateAsync(const QString& pluginId, const QByteArray& requestJson,
+                          std::function<void(const QByteArray&)> callback);
     /** True if plugin.json exists under a search root (even if DLL failed to load). */
     bool hasPluginFilesOnDisk(const QString& id) const;
     /** Version from on-disk plugin.json (empty if missing). */
