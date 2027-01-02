@@ -142,6 +142,7 @@ private slots:
 #ifdef Q_OS_WIN
     void eosOnlineLogDiagnostics();
 #endif
+    void ucPluginLogDiagnostics();
     void ucEosSettings();
     void ucPhotonSettings();
     void setExecutableByName_data();

@@ -86,7 +86,8 @@ bool validGame(const QJsonObject& game)
         if (!fieldsMatch(config, QJsonValue::String,
                          {"productId", "sandboxId", "deploymentId", "clientId", "clientSecret",
                           "displayName", "secretVersion"})
-            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "allowPresence", "verboseLog", "hasClientSecret"}))
+            || !fieldsMatch(config, QJsonValue::Bool, {"keepGameApp", "noPresence", "allowPresence", "verboseLog", "hasClientSecret",
+                                                            "useCustomApp", "disableSteamAccounts", "anonAuth", "steamAccounts"}))
             return false;
     }
     const auto photon = game.value(QStringLiteral("ucPhotonConfig"));

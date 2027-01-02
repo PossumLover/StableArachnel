@@ -101,6 +101,8 @@ void identifyPhoton(GameDetection& result, const QSet<QString>& names)
         appendPhoton(result, QStringLiteral("PUN"));
     else if (has("photonrealtime.dll") || has("photon.realtime.dll"))
         appendPhoton(result, QStringLiteral("Realtime"));
+    if (has("bolt.dll") || has("photonbolt.dll") || has("photon.bolt.dll"))
+        appendPhoton(result, QStringLiteral("Bolt"));
     if (has("fusion.runtime.dll") || has("fusion.realtime.dll") || has("photonfusion.dll"))
         appendPhoton(result, QStringLiteral("Fusion"));
     if (has("photonvoice.dll") || has("photonvoice.api.dll") || has("photonvoice.pun.dll")
@@ -116,7 +118,8 @@ void inspectUnityServices(GameDetection& result, const QDir& root, const QDir& f
     QSet<QByteArray> found;
     if (inside(root, metadata)) {
         found = findTexts(metadata.filePath(), {auth, "PhotonNetwork", "LoadBalancingClient",
-                                               "NetworkRunner", "Fusion.Runtime", "PhotonVoice"});
+                                               "NetworkRunner", "Fusion.Runtime", "PhotonVoice",
+                                               "BoltRuntimeSettings", "Photon.Bolt"});
     }
     result.unityGamingServices = found.contains(auth);
     for (const auto& name : names) {
@@ -133,6 +136,8 @@ void inspectUnityServices(GameDetection& result, const QDir& root, const QDir& f
         appendPhoton(result, QStringLiteral("PUN"));
     else if (found.contains("LoadBalancingClient"))
         appendPhoton(result, QStringLiteral("Realtime"));
+    if (found.contains("BoltRuntimeSettings") || found.contains("Photon.Bolt"))
+        appendPhoton(result, QStringLiteral("Bolt"));
     if (found.contains("NetworkRunner") && found.contains("Fusion.Runtime"))
         appendPhoton(result, QStringLiteral("Fusion"));
     if (found.contains("PhotonVoice"))

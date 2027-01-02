@@ -264,10 +264,14 @@ ModResult chooseTarget(const ModContext& ctx, ModInput& input, Package& pkg, con
 {
     input.target.clear();
     QString key = requested;
-    if (key != "mods" && key != "root")
+    if (key != "mods" && key != "root" && key != "uc-workshop")
         key = identify(ctx, pkg, requested);
+    if (key.isEmpty() && input.source == "workshop" && (requested.isEmpty() || requested == "auto"))
+        key = "uc-workshop";
     if (key.isEmpty())
         return {false, QCoreApplication::translate("Mods", "Package layout not recognized. Select a placement that matches the mod.")};
+    if (key == "uc-workshop" && input.source != "workshop")
+        return {false, QCoreApplication::translate("Mods", "This target is only available for Workshop items.")};
 
     if (key == "bepinex-loader") {
         if (!input.source.isEmpty() && input.source != "local")
@@ -282,6 +286,8 @@ ModResult chooseTarget(const ModContext& ctx, ModInput& input, Package& pkg, con
         input.target = unrealTarget(ctx.gameRoot);
         if (input.target.isEmpty())
             return {false, QCoreApplication::translate("Mods", "Could not identify a unique Content/Paks folder. Select another placement.")};
+    } else if (key == "uc-workshop") {
+        input.target = "mods/workshop/" + input.sourceId;
     } else if (key != "root") {
         input.target = (key == "rimworld" ? "Mods/" : "mods/") + input.id;
     }
@@ -347,6 +353,7 @@ QVariantList modTargets(const ModContext& ctx)
     add("bepinex-plugin", QCoreApplication::translate("Mods", "BepInEx plugin (requires BepInEx)"));
     add("bepinex-loader", QCoreApplication::translate("Mods", "BepInEx loader (official local package)"));
     add("unreal", QCoreApplication::translate("Mods", "Unreal Engine (Content/Paks/~mods)"));
+    add("uc-workshop", QCoreApplication::translate("Mods", "UC-ONLINE2 Workshop (mods/workshop/<publishedFileId>)"));
     add("mods", QCoreApplication::translate("Mods", "Generic (mods/<id>)"));
     add("root", QCoreApplication::translate("Mods", "Game root (reviewed packages only)"));
     return result;

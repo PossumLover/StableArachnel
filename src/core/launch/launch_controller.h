@@ -43,6 +43,7 @@ public:
         std::function<bool(const QString&, QString&)> prepareCompatibility;
         std::function<void(const LibraryGame&, std::function<void(bool)>)> ensureRuntime;
         std::function<void(const QString&)> touchLastPlayed;
+        std::function<void(const QString&, const UcPhotonConfig&)> savePhotonPreference;
         std::function<void(const QString&, qint64, qint64, bool)> playtimeProgress;
         std::function<void(const QString& gameId, bool enabled)> setOnlineFixEnabled;
         std::function<void(const QString& gameId, const QString& optionId)> setSelectedLaunchOption;
@@ -149,6 +150,8 @@ private:
     QString m_logGameId;
     QStringList m_launchLogLines;
     QDateTime m_launchStartedAt;
+    QDateTime m_ucLogStartedAt;
+    QString m_ucCompatDataPath;
     QElapsedTimer m_sessionClock;
     qint64 m_creditedPlaytimeMs = 0;
     QString m_lastSessionGameId;

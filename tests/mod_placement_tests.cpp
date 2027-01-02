@@ -82,6 +82,21 @@ private slots:
         QVERIFY(!QFileInfo::exists(f.temp.filePath("game/" + base)));
     }
 
+    void workshopDefaultsToUcFolder()
+    {
+        Fixture f;
+        QVERIFY(f.setup({"image.png"}));
+        f.input.id = "workshop-987654321";
+        f.input.source = "workshop";
+        f.input.sourceId = "987654321";
+        QVERIFY(f.prepare().ok);
+        QCOMPARE(f.input.target, "mods/workshop/987654321");
+        QVERIFY(f.prepare("uc-workshop").ok);
+        f.input.id = "other";
+        f.input.source = "local";
+        QVERIFY(!f.prepare("uc-workshop").ok);
+    }
+
     void ambiguousOrUnknown()
     {
         Fixture f;

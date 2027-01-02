@@ -17,8 +17,13 @@ struct UcEosConfig {
     bool keepGameApp = false;
     bool noPresence = false;
     bool verboseLog = false;
+    bool anonAuth = false;
+    bool steamAccounts = false;
     // Library-only preference for games where NoPresence defaults to true.
     bool allowPresence = false;
+    // Library-only choices: keep saved credentials even when using the built-in app.
+    std::optional<bool> useCustomApp;
+    bool disableSteamAccounts = false;
 
     bool operator==(const UcEosConfig&) const = default;
 };
@@ -26,6 +31,8 @@ struct UcEosConfig {
 UcEosConfig normalizeUcEosConfig(const UcEosConfig& config);
 /** Games whose EOS lobbies reject an anonymous Device ID user with presence on. */
 bool ucEosDefaultsNoPresence(const QString& appId);
+bool ucEosDefaultsSteamAccounts(const QString& appId);
+bool ucEosUsesCustomApp(const UcEosConfig& config);
 bool ucEosConfigComplete(const UcEosConfig& config);
 bool ucEosConfigEmpty(const UcEosConfig& config);
 QString ucEosLengthError(const UcEosConfig& config);

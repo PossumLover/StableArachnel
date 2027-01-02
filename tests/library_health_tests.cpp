@@ -578,6 +578,86 @@ private slots:
         QCOMPARE(backup.readAll(), edited);
     }
 
+    void ucWorkshopInstallationLifecycle()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto exe = root.filePath("Game.exe");
+        const auto ini = root.filePath("union-crax.ini");
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const auto folder = root.filePath("uc-workshop-cache/42");
+        QVERIFY(QDir().mkpath(folder + "/data"));
+        const auto item = UcWorkshopItem{"42", "Test cursor", "1700000000", folder, {}};
+        QVERIFY(writeFile(folder + "/data/cursor.dat", "cursor"));
+        QVERIFY(QFileInfo::exists(ini));
+        QVERIFY(synchronizeUcWorkshop(root.path(), {item}));
+        const auto read = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(read().contains("[Workshop]\nFolder=mods/workshop\n42=Test cursor\n"));
+        QFile payload(root.filePath("mods/workshop/42/data/cursor.dat"));
+        QVERIFY(payload.open(QIODevice::ReadOnly));
+        QCOMPARE(payload.readAll(), QByteArray("cursor"));
+        payload.close();
+        QVERIFY(prepareUcMultiplayer(root.path(), "123"));
+        QVERIFY(read().contains("Folder=mods/workshop\n42=Test cursor\n"));
+        QVERIFY(!QDir(root.filePath("mods/workshop/42")).isEmpty());
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        QVERIFY(read().contains("42=Test cursor\n"));
+        QVERIFY(synchronizeUcWorkshop(root.path(), {}));
+        QVERIFY(!read().contains("42=Test cursor\n"));
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+    }
+
+    void ucWorkshopPreservesExistingNestedConfiguration()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = QDir(root.filePath("Game/Binaries/Win64"));
+        QVERIFY(QDir().mkpath(dir.path()));
+        const auto exe = dir.filePath("Game-Win64-Shipping.exe");
+        const auto ini = dir.filePath("union-crax.ini");
+        const auto read = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray original = "[Settings]\nAppId=123\n\n[Workshop]\nFolder=mods/local\n"
+                                    "999=Manual item\nItemIds=1000\n";
+        QVERIFY(writeFile(ini, original));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        const auto payload = root.filePath("uc-workshop-cache/42");
+        QVERIFY(QDir().mkpath(payload + "/data"));
+        QVERIFY(writeFile(payload + "/data/cursor.dat", "cursor"));
+        // Placement has already copied the payload; regeneration cannot depend on steam_appid.txt.
+        QVERIFY(QFile::remove(dir.filePath("steam_appid.txt")));
+        QVERIFY(synchronizeUcWorkshop(root.path(), {{"42", "Cursor", "1700000000", payload, {}}}));
+        const auto generated = read();
+        QVERIFY(generated.contains("999=Manual item\nItemIds=1000\n"));
+        QVERIFY(generated.contains("Folder=../../../mods/workshop\n42=Cursor\n"));
+        QVERIFY(generated.contains("; Sprout Workshop="));
+        QVERIFY(!generated.contains("Folder=mods/local\n"));
+        QVERIFY(!synchronizeUcWorkshop(root.path(), {{"42", "Cursor", "1700000000", payload + "/data/42", {}}}));
+        QCOMPARE(read(), generated); // A bad source must not remove the user's original entries.
+
+        const auto tampered = QByteArray(generated).replace("42=Cursor", "42=Edited");
+        QVERIFY(writeFile(ini, tampered));
+        QVERIFY(!synchronizeUcWorkshop(root.path(), {}));
+        QVERIFY(!prepareUcMultiplayer(root.path(), "123"));
+        QVERIFY(!setUcSteamOverlay(root.path(), false));
+        QCOMPARE(read(), tampered);
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        QCOMPARE(read(), original);
+        const auto copies = dir.entryList({"union-crax.ini.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(copies.size(), 1);
+    }
+
     void ucLegacyOwnershipConfigUpgrades()
     {
         QTemporaryDir root;
@@ -834,6 +914,71 @@ private slots:
                 file.close();
             }
             QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        }
+    }
+
+    void ucEosAppOverrideAndSteamAccountDefaults()
+    {
+        UcEosConfig custom;
+        custom.productId = "prod";
+        custom.sandboxId = "sand";
+        custom.deploymentId = "dep";
+        custom.clientId = "client";
+        custom.clientSecret = "custom-secret";
+        custom.displayName = "Player";
+        custom.useCustomApp = true;
+        QVERIFY(ucEosUsesCustomApp(custom));
+        QVERIFY(ucEosSection(custom).contains("ClientSecret=custom-secret\n"));
+        QVERIFY(!ucEosConfigMap(custom).contains("clientSecret"));
+        QCOMPARE(ucEosConfigFromMap(ucEosConfigMap(custom)).useCustomApp.value(), true);
+        custom.useCustomApp = false;
+        QVERIFY(ucEosConfigComplete(custom));
+        QVERIFY(!ucEosUsesCustomApp(custom));
+        QCOMPARE(ucEosSection(custom), QByteArray("[EOS]\nDisplayName=Player\n"));
+        QCOMPARE(ucEosConfigFromMap(ucEosConfigMap(custom)).useCustomApp.value(), false);
+        custom.useCustomApp = true;
+        custom.keepGameApp = true;
+        QVERIFY(!ucEosUsesCustomApp(custom));
+        QVERIFY(!ucEosSection(custom).contains("ClientSecret="));
+        QVERIFY(ucEosSection(custom).contains("KeepGameApp=1\n"));
+
+        for (const auto& [appId, expected] : {std::pair{"251570", true}, std::pair{"1904480", true},
+                                              std::pair{"123", false}, std::pair{"632360", false}}) {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const auto exe = root.filePath("Game.exe");
+            const auto ini = root.filePath("union-crax.ini");
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(root.filePath("steam_api64.dll"), peHeader()));
+            QCOMPARE(changeSteamApiMode(root.path(), exe, appId, bundledSteamApiDll(SteamApiMode::UcOnline2, exe),
+                                        SteamApiMode::UcOnline2), QString());
+            const auto read = [&] {
+                QFile file(ini);
+                return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+            };
+            QCOMPARE(read().contains("SteamAccounts=1\n"), expected);
+            QVERIFY(!read().contains("AnonAuth=1\n"));
+            QVERIFY(setUcEosConfig(root.path(), {})); // Simulate a pre-default install.
+            LibraryGame game;
+            game.installPath = root.path();
+            game.steamAppId = appId;
+            QVERIFY(prepareUcMultiplayer(root.path(), appId, nullptr, &game));
+            QCOMPARE(read().contains("SteamAccounts=1\n"), expected);
+            UcEosConfig disabled;
+            disabled.disableSteamAccounts = true;
+            disabled.anonAuth = true;
+            QVERIFY(setUcEosConfig(root.path(), disabled));
+            // An explicit INI opt-out is valid even before a library preference has been saved.
+            QVERIFY(prepareUcMultiplayer(root.path(), appId, nullptr, &game));
+            QVERIFY(read().contains("SteamAccounts=0\n"));
+            QVERIFY(!read().contains("SteamAccounts=1\n"));
+            QVERIFY(read().contains("AnonAuth=1\n"));
+            game.ucEosConfig = disabled;
+            QVERIFY(ucOptions(root.path())->eos.disableSteamAccounts);
+            QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+            QCOMPARE(changeSteamApiMode(root.path(), exe, appId, bundledSteamApiDll(SteamApiMode::UcOnline2, exe),
+                                        SteamApiMode::UcOnline2, disabled), QString());
+            QVERIFY(!read().contains("SteamAccounts=1\n"));
         }
     }
 
@@ -1113,6 +1258,128 @@ private slots:
         QVERIFY(resolveUcPhotonConfig(partial, {"Realtime", "Fusion", "Voice"}).ready);
     }
 
+    void ucPhotonModeSelectionAndLegacyMigration()
+    {
+        for (const QStringList& backends : {QStringList{"PUN", "Voice"}, QStringList{"Realtime"},
+                                            QStringList{"Bolt"}, QStringList{"Bolt", "Realtime"}}) {
+            const auto result = resolveUcPhotonConfig({}, backends);
+            QVERIFY(result.ready);
+            QCOMPARE(result.mode, UcPhotonMode::Local);
+            QCOMPARE(ucPhotonSections(result.config), QByteArray("[Realtime]\nLocalMode=1\n"));
+        }
+        const auto fusion = resolveUcPhotonConfig({}, {"Fusion", "Realtime", "Bolt"});
+        QVERIFY(fusion.ready);
+        QCOMPARE(fusion.mode, UcPhotonMode::Cloud);
+        QVERIFY(!fusion.config.localMode);
+        QVERIFY(!fusion.config.fusionAppId.isEmpty());
+        QVERIFY(!ucPhotonSupportsLocal({"Fusion", "Bolt"}));
+        QVERIFY(!ucPhotonSupportsCloud({"Bolt", "Realtime"}));
+
+        UcPhotonConfig chosen;
+        chosen.mode = UcPhotonMode::Cloud;
+        const auto cloud = resolveUcPhotonConfig(chosen, {"PUN", "Voice"});
+        QVERIFY(cloud.ready);
+        QVERIFY(!cloud.config.realtimeAppId.isEmpty());
+        QVERIFY(!cloud.config.voiceAppId.isEmpty());
+        QVERIFY(!ucPhotonConfigEmpty(chosen));
+        QCOMPARE(ucPhotonConfigFromMap(ucPhotonConfigMap(chosen)), chosen);
+        QCOMPARE(ucPhotonPreferenceForInstall({}, cloud.config).mode.value(), UcPhotonMode::Automatic);
+        QCOMPARE(ucPhotonPreferenceForInstall(chosen, cloud.config), chosen);
+
+        chosen.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+        const auto custom = resolveUcPhotonConfig(chosen, {"Realtime"});
+        const auto imported = ucPhotonPreferenceForInstall({}, custom.config);
+        QCOMPARE(imported.mode.value(), UcPhotonMode::Cloud);
+        QCOMPARE(imported.realtimeAppId, chosen.realtimeAppId);
+        chosen.mode = UcPhotonMode::Local;
+        QVERIFY(resolveUcPhotonConfig(chosen, {"Realtime"}).config.realtimeAppId.isEmpty());
+        QCOMPARE(ucPhotonConfigFromMap(ucPhotonConfigMap(chosen)).realtimeAppId, chosen.realtimeAppId);
+        chosen.mode = UcPhotonMode::Automatic;
+        QVERIFY(resolveUcPhotonConfig(chosen, {"Realtime"}).config.localMode);
+        chosen.mode = UcPhotonMode::KeepGameApp;
+        const auto bolt = resolveUcPhotonConfig(chosen, {"Bolt", "Realtime"});
+        QCOMPARE(ucPhotonSections(bolt.config), QByteArray("[Bolt]\nKeepGameApp=1\n"));
+        QCOMPARE(ucPhotonPreferenceForInstall({}, bolt.config).mode.value(), UcPhotonMode::KeepGameApp);
+    }
+
+    void ucPhotonDefaultMigrationNotice()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto exe = dir.filePath("Game.exe");
+        QVERIFY(dir.mkpath("Game_Data/Managed"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+        QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonRealtime.dll"), "rt"));
+        UcPhotonConfig cloud;
+        cloud.mode = UcPhotonMode::Cloud;
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", bundledSteamApiDll(SteamApiMode::UcOnline2, exe),
+                                    SteamApiMode::UcOnline2, {}, cloud), QString());
+        LibraryGame game;
+        game.steamAppId = "123";
+        game.installPath = root.path();
+        bool migrated = false;
+        std::optional<UcPhotonConfig> migratedPreference;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, false,
+                                     &migrated, &migratedPreference));
+        QVERIFY(migrated);
+        QVERIFY(migratedPreference && migratedPreference->mode == UcPhotonMode::Automatic);
+        game.ucPhotonConfig = *migratedPreference;
+        QVERIFY(ucOptions(root.path())->photon.localMode);
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, false, &migrated));
+        QVERIFY(!migrated);
+
+        game.ucPhotonConfig = cloud;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, true, &migrated));
+        QVERIFY(!ucOptions(root.path())->photon.localMode);
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, false, &migrated));
+        QVERIFY(!migrated);
+        QVERIFY(!ucOptions(root.path())->photon.localMode);
+        QVERIFY(!ucOptions(root.path())->photon.realtimeAppId.isEmpty());
+
+        QFile file(dir.filePath("union-crax.ini"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto bytes = file.readAll();
+        file.close();
+        bytes.truncate(bytes.indexOf("[Realtime]"));
+        bytes += "[Realtime]\nLocalMode=1\nPhotonAppIdRealtime=11111111-1111-4111-8111-111111111111\n";
+        QVERIFY(writeFile(file.fileName(), bytes));
+        game.ucPhotonConfig = {};
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, false,
+                                     &migrated, &migratedPreference));
+        QVERIFY(!migrated);
+        QVERIFY(migratedPreference && migratedPreference->mode == UcPhotonMode::Automatic);
+        QCOMPARE(migratedPreference->realtimeAppId, QStringLiteral("11111111-1111-4111-8111-111111111111"));
+        QVERIFY(ucOptions(root.path())->photon.localMode);
+        QVERIFY(ucOptions(root.path())->photon.realtimeAppId.isEmpty());
+    }
+
+    void boltDetection()
+    {
+        for (const auto* name : {"bolt.dll", "Photon.Bolt.dll", "PhotonBolt.dll"}) {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            QVERIFY(dir.mkpath("Game_Data/Managed"));
+            const auto exe = dir.filePath("Game.exe");
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath(QStringLiteral("Game_Data/Managed/") + name), "bolt"));
+            QVERIFY(detectGameComponents(root.path(), exe).photon.contains("Bolt"));
+        }
+        for (const auto* marker : {"BoltRuntimeSettings", "Photon.Bolt"}) {
+            QTemporaryDir root;
+            QVERIFY(root.isValid());
+            const QDir dir(root.path());
+            QVERIFY(dir.mkpath("Game_Data/il2cpp_data/Metadata"));
+            const auto exe = dir.filePath("Game.exe");
+            QVERIFY(writeFile(exe, peHeader()));
+            QVERIFY(writeFile(dir.filePath("GameAssembly.dll"), "il2cpp"));
+            QVERIFY(writeFile(dir.filePath("Game_Data/il2cpp_data/Metadata/global-metadata.dat"), marker));
+            QVERIFY(detectGameComponents(root.path(), exe).photon.contains("Bolt"));
+        }
+    }
+
     void ucPhotonGuidValidation()
     {
         UcPhotonConfig config;
@@ -1160,7 +1427,11 @@ private slots:
         GameDetection detected;
         QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, &detected));
         QCOMPARE(detected.photon, QStringList({"Realtime"}));
-        QVERIFY(ini().endsWith(ucPhotonSections(resolveUcPhotonConfig({}, detected.photon).config)));
+        // Preserve the legacy custom INI until a preference explicitly replaces it.
+        QVERIFY(ini().contains(previous.realtimeAppId.toUtf8()));
+        game.ucPhotonConfig.mode = UcPhotonMode::Automatic;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, true));
+        QVERIFY(ini().endsWith("[Realtime]\nLocalMode=1\n"));
         QVERIFY(!ini().contains(previous.realtimeAppId.toUtf8()));
         UcEosConfig eos;
         eos.noPresence = true;
@@ -1215,6 +1486,150 @@ private slots:
                                     QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\n"),
                                     QByteArray("[Realtime]\nPhotonAppIdRealtime=rt\nForcedAuthType=0")})
             QVERIFY(!parseUcPhotonSections(section).has_value());
+    }
+
+    void ucNewPluginSettingsRoundTrip()
+    {
+        UcEosConfig eos;
+        eos.anonAuth = true;
+        eos.steamAccounts = true;
+        eos.noPresence = true;
+        QCOMPARE(ucEosConfigFromMap(ucEosConfigMap(eos)), eos);
+        QCOMPARE(parseUcEosSection(ucEosSection(eos)).value(), eos);
+        QCOMPARE(parseUcEosSection("[EOS]\nSteamAccounts=1\nNoPresence=1\nAnonAuth=1\n").value(), eos);
+        QVERIFY(!parseUcEosSection("[EOS]\nAnonAuth=2\n"));
+        QVERIFY(!parseUcEosSection("[EOS]\nSteamAccounts=1\nSteamAccounts=1\n"));
+        QVERIFY(!parseUcEosSection("[EOS]\nSteamAccounts=0\nSteamAccounts=1\n"));
+        QVERIFY(!parseUcEosSection("[EOS]\nSteamAccounts=2\n"));
+        const auto disabled = parseUcEosSection("[EOS]\nSteamAccounts=0\n");
+        QVERIFY(disabled && disabled->disableSteamAccounts && !disabled->steamAccounts);
+        QCOMPARE(ucEosSection(*disabled), QByteArray("[EOS]\nSteamAccounts=0\n"));
+
+        UcPhotonConfig local;
+        local.localMode = true;
+        QCOMPARE(ucPhotonSections(local), QByteArray("[Realtime]\nLocalMode=1\n"));
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(local)).value(), local);
+        QCOMPARE(ucPhotonConfigFromMap(ucPhotonConfigMap(local)), local);
+        QVERIFY(resolveUcPhotonConfig(local, {"PUN", "Voice"}).ready);
+        QVERIFY(resolveUcPhotonConfig(local, {"PUN", "Voice"}).config.realtimeAppId.isEmpty());
+        QVERIFY(resolveUcPhotonConfig({}, {"Bolt"}).config.localMode);
+        local.verboseLog = true;
+        QCOMPARE(parseUcPhotonSections("[Realtime]\nVerboseLog=1\nLocalMode=1\n").value(), local);
+        local.nickname = "Player";
+        QCOMPARE(parseUcPhotonSections("[Realtime]\nLocalMode=1\nNickname=Player\nVerboseLog=1\n").value(), local);
+        local.realtimeAppId = "11111111-1111-4111-8111-111111111111";
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(local)).value(), local);
+
+        UcPhotonConfig bolt;
+        bolt.boltKeepGameApp = true;
+        QCOMPARE(ucPhotonSections(bolt), QByteArray("[Bolt]\nKeepGameApp=1\n"));
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(bolt)).value(), bolt);
+        QCOMPARE(ucPhotonConfigFromMap(ucPhotonConfigMap(bolt)), bolt);
+        QVERIFY(resolveUcPhotonConfig(bolt, {"Bolt"}).ready);
+        QVERIFY(!resolveUcPhotonConfig(bolt, {"Bolt"}).config.localMode);
+        auto invalidBolt = bolt;
+        invalidBolt.voiceAppId = "invalid";
+        QVERIFY(!resolveUcPhotonConfig(invalidBolt, {"Bolt"}).ready);
+        bolt.verboseLog = true;
+        QCOMPARE(parseUcPhotonSections("[Bolt]\nKeepGameApp=1\nVerboseLog=1\n").value(), bolt);
+        QCOMPARE(parseUcPhotonSections(ucPhotonSections(bolt)).value(), bolt);
+        QVERIFY(!parseUcPhotonSections("[Bolt]\nLocalMode=1\n"));
+        QVERIFY(!parseUcPhotonSections("[Realtime]\nLocalMode=1\nLocalMode=1\n"));
+        QVERIFY(!parseUcPhotonSections("[Realtime]\nLocalMode=2\n"));
+    }
+
+    void ucNewIniSettingsSurviveLaunchAndEdits()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir dir(root.path());
+        const auto exe = dir.filePath("Game.exe");
+        const auto ini = dir.filePath("union-crax.ini");
+        const auto read = [&] {
+            QFile file(ini);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(dir.mkpath("Game_Data/Managed"));
+        QVERIFY(writeFile(exe, peHeader()));
+        QVERIFY(writeFile(dir.filePath("steam_api64.dll"), peHeader()));
+        QVERIFY(writeFile(dir.filePath("Game_Data/Managed/PhotonRealtime.dll"), "rt"));
+        const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
+        QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2), QString());
+        auto base = read();
+        base.truncate(base.indexOf("[Realtime]"));
+        base.replace("LocalSaves=true\n", "LocalSaves=true\nRealFriendGame=true\n");
+        const QByteArray workshop("[Workshop]\n3861680154=Cartoon cursor\n"
+                                  "18446744073709551615=\nFolder=mods/local\n");
+        const QByteArray additions("[EOS]\nSteamAccounts=1\nAnonAuth=1\n"
+                                   "[Realtime]\nLocalMode=1\n");
+        base.insert(base.indexOf("[DLC]"), "\n" + workshop + "\n");
+        QVERIFY(writeFile(ini, (base + "\n" + additions).replace("\n", "\r\n")));
+        QVERIFY(!activeSteamApiDll(root.path(), exe).isEmpty());
+        auto options = ucOptions(root.path());
+        QVERIFY(options && options->realFriendGame && options->eos.anonAuth
+                && options->eos.steamAccounts && options->photon.localMode);
+        LibraryGame game;
+        game.installPath = root.path();
+        game.steamAppId = "123";
+        game.components = {{"steam-202", "Maps", {}, true, true}};
+        QVERIFY(setUcSteamOverlay(root.path(), false));
+        QVERIFY(setUcInstalledDlc(game, true));
+        auto reordered = read();
+        reordered.remove(reordered.indexOf(workshop), workshop.size());
+        reordered.insert(reordered.indexOf("; Sprout installed DLC "), workshop);
+        QVERIFY(writeFile(ini, reordered));
+        QVERIFY2(ucOptions(root.path()).has_value(), read().constData());
+        QString error;
+        QVERIFY2(prepareUcMultiplayer(root.path(), "123", &error, &game), qPrintable(error));
+        QVERIFY(read().contains(workshop));
+        QVERIFY(read().contains("RealFriendGame=true\n"));
+        QVERIFY(read().contains("AnonAuth=1\nSteamAccounts=1\n"));
+        QVERIFY(read().contains("[Realtime]\nLocalMode=1\n"));
+        QVERIFY(read().contains("202=Maps\n"));
+        UcEosConfig eos;
+        eos.anonAuth = true;
+        eos.noPresence = true;
+        QVERIFY(setUcEosConfig(root.path(), eos));
+        QVERIFY(read().contains("NoPresence=1\nAnonAuth=1\n"));
+        QVERIFY(!read().contains("SteamAccounts=1\n"));
+        QVERIFY(read().contains(workshop));
+        QVERIFY(setUcRealFriendGame(root.path(), false));
+        QVERIFY(read().contains("RealFriendGame=false\n"));
+        const auto valid = read();
+        for (const auto& bad : {QByteArray("Folder=second\n"), QByteArray("3861680154=Duplicate\n"),
+                                QByteArray("18446744073709551616=Overflow\n"), QByteArray("Unknown=value\n")}) {
+            QVERIFY(writeFile(ini, valid + bad));
+            QVERIFY(!ucOptions(root.path()));
+            QVERIFY(!prepareUcMultiplayer(root.path(), "123", nullptr, &game));
+            QCOMPARE(read(), valid + bad);
+        }
+        QVERIFY(writeFile(ini, valid));
+        QVERIFY(setUcSteamOverlay(root.path(), true));
+        QVERIFY(read().contains(workshop));
+        game.ucPhotonConfig.mode = UcPhotonMode::Cloud;
+        QVERIFY(prepareUcMultiplayer(root.path(), "123", nullptr, &game, nullptr, true));
+        QVERIFY(!read().contains("LocalMode=1\n"));
+        QVERIFY(read().contains(workshop));
+        const auto payload = root.filePath("uc-payload");
+        QVERIFY(QDir().mkpath(payload));
+        QVERIFY(writeFile(QDir(payload).filePath("cursor.dat"), QByteArray("cursor data")));
+        QVERIFY(synchronizeUcWorkshop(root.path(), {{"3861680154", "Cartoon cursor", "1700000000", payload, {}}}));
+        QVERIFY(read().contains("Folder=mods/workshop\n"));
+        QVERIFY(read().contains("3861680154=Cartoon cursor\n"));
+        QFile exported(root.filePath("mods/workshop/3861680154/cursor.dat"));
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        QCOMPARE(exported.readAll(), QByteArray("cursor data"));
+        exported.close();
+        QVERIFY(synchronizeUcWorkshop(root.path(), {}));
+        QVERIFY(!read().contains("3861680154=Cartoon cursor\n"));
+        QVERIFY(read().contains("18446744073709551615=\n"));
+        const auto beforeRestore = read();
+        QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
+        const auto copies = dir.entryList({"union-crax.ini.sprout-edited-*"}, QDir::Files);
+        QCOMPARE(copies.size(), 1);
+        QFile copy(dir.filePath(copies.first()));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), beforeRestore);
     }
 
     void ucPhotonPluginDeployment()
@@ -1344,10 +1759,7 @@ private slots:
             const auto kit = bundledSteamApiDll(SteamApiMode::UcOnline2, exe);
             QCOMPARE(changeSteamApiMode(root.path(), exe, "123", kit, SteamApiMode::UcOnline2),
                      QString());
-            QVERIFY(read(ini).endsWith(
-                "[Realtime]\nPhotonAppIdRealtime=03ae6fff-fa46-48b6-a556-c09b6c77b740\n"
-                "PhotonAppIdVoice=25fb1a8d-52ba-4fc8-997f-db6efdebff14\n"
-                "ForcedAuthType=0\n"));
+            QVERIFY(read(ini).endsWith("[Realtime]\nLocalMode=1\n"));
             QCOMPARE(read(plugin), expectedPlugin);
             QCOMPARE(changeSteamApiMode(root.path(), {}, {}, {}, SteamApiMode::Original), QString());
             QVERIFY(!QFileInfo::exists(plugin));

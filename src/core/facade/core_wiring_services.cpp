@@ -373,6 +373,15 @@ void CoreController::wireLaunchServices()
         m_libraryFacade->ensureRuntimeDependenciesForGame(game, std::move(done));
     };
     launchHooks.artituxWrapper = []() { return findArtituxWrapper(); };
+    launchHooks.savePhotonPreference = [this](const QString& id, const UcPhotonConfig& config) {
+        if (const auto* game = m_libraryStore.gameById(id)) {
+            m_libraryStore.setPhotonConfig(*game, config);
+            m_libraryStore.flush();
+            if (const auto* updated = m_libraryStore.gameById(id))
+                m_library.replaceGame(*updated);
+            m_libraryController->invalidateInstallProbe(id);
+        }
+    };
     launchHooks.touchLastPlayed = [this](const QString& gameId) {
         m_libraryFacade->touchLastPlayed(gameId);
         m_libraryFacade->refreshGameAchievements(gameId);

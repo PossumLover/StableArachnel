@@ -96,6 +96,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/install/uc_eos_config.cpp
     src/core/install/uc_photon_config.cpp
     src/core/install/steam_api_mode.cpp
+    src/core/install/uc_workshop.cpp
     src/core/install/uc_plugins.cpp
     src/core/install/uc_overlay_proxy.cpp
     src/core/install/unsteam_overlay.cpp
@@ -137,6 +138,7 @@ set(ARACHNEL_CORE_SOURCES
     src/core/launch/process_tracker.cpp
     src/core/launch/wine_error_probe.cpp
     src/core/launch/launch_controller.cpp
+    src/core/launch/uc_log_diagnostics.cpp
     src/core/platform/game_launch_target.cpp
     src/core/platform/desktop_shortcut_service.cpp
     src/core/platform/steam_shortcut_service.cpp

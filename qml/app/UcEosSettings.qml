@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import Arachnel.Core 1.0
 import Qcm.Material as MD
 
@@ -15,6 +16,12 @@ ColumnLayout {
     property alias expanded: eosToggle.checked
     signal saved()
 
+    readonly property bool hasCustomDraft: !!(config.productId || config.sandboxId || config.deploymentId
+                                              || config.clientId || config.hasClientSecret)
+    readonly property bool customRequested: config.useCustomApp ?? hasCustomDraft
+    readonly property string effectiveApp: config.effectiveApp ?? (config.keepGameApp ? "game"
+        : customRequested && configComplete ? "custom" : "built-in")
+
     component FieldLabel: MD.Label {
         Layout.fillWidth: true
         typescale: MD.Token.typescale.label_large
@@ -24,6 +31,7 @@ ColumnLayout {
         id: option
         required property string label
         property alias checked: toggle.checked
+        signal toggled(bool checked)
 
         Layout.fillWidth: true
         spacing: MD.Token.spacing.medium
@@ -36,6 +44,7 @@ ColumnLayout {
         MD.Switch {
             id: toggle
             Accessible.name: option.label
+            onToggled: option.toggled(checked)
         }
     }
 
@@ -53,14 +62,13 @@ ColumnLayout {
         text: {
             if (!panel.pluginPresent)
                 return qsTr("Epic Online Services SDK detected.")
-            if (panel.config.keepGameApp)
-                return qsTr("EOS SDK detected. Plugin installed. KeepGameApp is selected.")
-            if (panel.configComplete)
-                return qsTr("EOS SDK detected. Plugin installed. Custom application settings saved.")
-            if (panel.config.productId || panel.config.sandboxId || panel.config.deploymentId
-                    || panel.config.clientId || panel.config.hasClientSecret)
-                return qsTr("EOS SDK detected. Plugin installed. Incomplete application settings stay in Sprout.")
-            return qsTr("EOS SDK detected. Plugin installed. No custom application configured.")
+            if (panel.effectiveApp === "game")
+                return qsTr("EOS SDK detected. Plugin installed. Using the game's Epic app (KeepGameApp).")
+            if (panel.effectiveApp === "custom")
+                return qsTr("EOS SDK detected. Plugin installed. Using your custom Epic app.")
+            if (panel.customRequested && panel.hasCustomDraft && !panel.configComplete)
+                return qsTr("Using the built-in Epic app. Incomplete custom credentials stay in Sprout.")
+            return qsTr("EOS SDK detected. Plugin installed. Using UC-ONLINE2's built-in Epic app.")
         }
         typescale: MD.Token.typescale.body_small
         color: MD.Token.color.on_surface_variant
@@ -94,8 +102,11 @@ ColumnLayout {
             eosClientId.text = cfg.clientId ?? ""
             eosDisplayName.text = cfg.displayName ?? ""
             eosKeepGameApp.checked = !!cfg.keepGameApp
+            eosCustomApp.checked = panel.customRequested
             eosNoPresence.checked = !!cfg.noPresence
             eosVerboseLog.checked = !!cfg.verboseLog
+            eosAnonAuth.checked = !!cfg.anonAuth
+            eosSteamAccounts.checked = !!cfg.steamAccounts
         }
     }
 
@@ -106,59 +117,91 @@ ColumnLayout {
 
         MD.Label {
             Layout.fillWidth: true
-            text: qsTr("Enter all five Epic credentials to redirect EOS. Partial entries stay in Sprout. The plugin reads complete credentials in plain text from union-crax.ini while this mode is active. KeepGameApp works without credentials.")
+            text: qsTr("The built-in Epic app is ready to use. All players must use the same Epic app to find each other.")
             color: MD.Token.color.on_surface_variant
             typescale: MD.Token.typescale.body_small
             wrapMode: Text.WordWrap
         }
 
-        FieldLabel { text: qsTr("Epic Product ID") }
-        AppTextField {
-            id: eosProductId
-            Layout.fillWidth: true
-            Accessible.name: qsTr("Epic Product ID")
-            placeholderText: qsTr("ProductId")
+        OptionSwitch {
+            id: eosKeepGameApp
+            label: qsTr("Keep game App ID (KeepGameApp)")
         }
-        FieldLabel { text: qsTr("Epic Sandbox ID") }
-        AppTextField {
-            id: eosSandboxId
-            Layout.fillWidth: true
-            Accessible.name: qsTr("Epic Sandbox ID")
-            placeholderText: qsTr("SandboxId")
+
+        OptionSwitch {
+            id: eosCustomApp
+            objectName: "eosCustomApp"
+            label: qsTr("Use my own Epic app")
+            enabled: !eosKeepGameApp.checked
+            onToggled: function(enabled) {
+                if (enabled) {
+                    checked = false
+                    customAppDialog.open()
+                }
+            }
         }
-        FieldLabel { text: qsTr("Epic Deployment ID") }
-        AppTextField {
-            id: eosDeploymentId
+
+        ColumnLayout {
             Layout.fillWidth: true
-            Accessible.name: qsTr("Epic Deployment ID")
-            placeholderText: qsTr("DeploymentId")
-        }
-        FieldLabel { text: qsTr("Epic Client ID") }
-        AppTextField {
-            id: eosClientId
-            Layout.fillWidth: true
-            Accessible.name: qsTr("Epic Client ID")
-            placeholderText: qsTr("ClientId")
-        }
-        FieldLabel { text: qsTr("Epic Client Secret") }
-        AppTextField {
-            id: eosClientSecret
-            objectName: "eosClientSecret"
-            Layout.fillWidth: true
-            Accessible.name: qsTr("Epic Client Secret")
-            enabled: !clearSecret.checked
-            placeholderText: panel.config.hasClientSecret ? qsTr("Leave blank to keep the saved secret") : qsTr("ClientSecret")
-            echoMode: TextInput.Password
-            inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-        }
-        MD.Button {
-            id: clearSecret
-            objectName: "clearSecret"
-            visible: !!panel.config.hasClientSecret
-            checkable: true
-            mdState.type: MD.Enum.BtText
-            text: checked ? qsTr("Undo secret removal") : qsTr("Remove secret on save")
-            onClicked: eosClientSecret.clear()
+            spacing: MD.Token.spacing.small
+            visible: eosCustomApp.checked && !eosKeepGameApp.checked
+
+            MD.Label {
+                Layout.fillWidth: true
+                text: qsTr("Enter all five credentials to use your own session pool. Partial entries stay in Sprout and the built-in app remains active. Complete credentials are written in plain text to union-crax.ini when your custom app is active.")
+                color: MD.Token.color.on_surface_variant
+                typescale: MD.Token.typescale.body_small
+                wrapMode: Text.WordWrap
+            }
+
+            FieldLabel { text: qsTr("Epic Product ID") }
+            AppTextField {
+                id: eosProductId
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Epic Product ID")
+                placeholderText: qsTr("ProductId")
+            }
+            FieldLabel { text: qsTr("Epic Sandbox ID") }
+            AppTextField {
+                id: eosSandboxId
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Epic Sandbox ID")
+                placeholderText: qsTr("SandboxId")
+            }
+            FieldLabel { text: qsTr("Epic Deployment ID") }
+            AppTextField {
+                id: eosDeploymentId
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Epic Deployment ID")
+                placeholderText: qsTr("DeploymentId")
+            }
+            FieldLabel { text: qsTr("Epic Client ID") }
+            AppTextField {
+                id: eosClientId
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Epic Client ID")
+                placeholderText: qsTr("ClientId")
+            }
+            FieldLabel { text: qsTr("Epic Client Secret") }
+            AppTextField {
+                id: eosClientSecret
+                objectName: "eosClientSecret"
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Epic Client Secret")
+                enabled: !clearSecret.checked
+                placeholderText: panel.config.hasClientSecret ? qsTr("Leave blank to keep the saved secret") : qsTr("ClientSecret")
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+            }
+            MD.Button {
+                id: clearSecret
+                objectName: "clearSecret"
+                visible: !!panel.config.hasClientSecret
+                checkable: true
+                mdState.type: MD.Enum.BtText
+                text: checked ? qsTr("Undo secret removal") : qsTr("Remove secret on save")
+                onClicked: eosClientSecret.clear()
+            }
         }
 
         FieldLabel { text: qsTr("Display name") }
@@ -170,12 +213,34 @@ ColumnLayout {
         }
 
         OptionSwitch {
-            id: eosKeepGameApp
-            label: qsTr("Keep game App ID (KeepGameApp)")
-        }
-        OptionSwitch {
             id: eosNoPresence
             label: qsTr("Disable EOS presence (NoPresence)")
+        }
+        OptionSwitch {
+            id: eosAnonAuth
+            objectName: "eosAnonAuth"
+            label: qsTr("Anonymous Epic account login (AnonAuth)")
+        }
+        MD.Label {
+            Layout.fillWidth: true
+            text: qsTr("For games that require an Epic account login before EOS Connect, such as Risk of Rain 2.")
+            color: MD.Token.color.on_surface_variant
+            typescale: MD.Token.typescale.body_small
+            wrapMode: Text.WordWrap
+        }
+        OptionSwitch {
+            id: eosSteamAccounts
+            objectName: "eosSteamAccounts"
+            label: qsTr("Report a linked Steam account (SteamAccounts)")
+        }
+        MD.Label {
+            Layout.fillWidth: true
+            text: panel.config.steamAccountsDefault
+                ? qsTr("Enabled by default for this game. You can turn it off if needed.")
+                : qsTr("For games requiring a linked Steam account or rejecting anonymous players.")
+            color: MD.Token.color.on_surface_variant
+            typescale: MD.Token.typescale.body_small
+            wrapMode: Text.WordWrap
         }
         OptionSwitch {
             id: eosVerboseLog
@@ -196,8 +261,11 @@ ColumnLayout {
                     clientId: eosClientId.text,
                     displayName: eosDisplayName.text,
                     keepGameApp: eosKeepGameApp.checked,
+                    useCustomApp: eosCustomApp.checked,
                     noPresence: eosNoPresence.checked,
-                    verboseLog: eosVerboseLog.checked
+                    verboseLog: eosVerboseLog.checked,
+                    anonAuth: eosAnonAuth.checked,
+                    steamAccounts: eosSteamAccounts.checked
                 }
                 if (clearSecret.checked || eosClientSecret.text.length > 0)
                     values.clientSecret = clearSecret.checked ? "" : eosClientSecret.text
@@ -208,4 +276,37 @@ ColumnLayout {
             }
         }
     }
+
+    MD.Dialog {
+        id: customAppDialog
+        objectName: "eosCustomAppConfirmation"
+        parent: Overlay.overlay
+        modal: true
+        width: Math.min(440, Overlay.overlay ? Overlay.overlay.width - 48 : 440)
+        title: qsTr("Use your own Epic app?")
+        contentItem: MD.Label {
+            wrapMode: Text.WordWrap
+            text: qsTr("A custom Epic app uses a different session pool from UC-ONLINE2's built-in app. Everyone you play with must use the same app. Use custom credentials only if you need your own session pool or quota.")
+        }
+        footer: MD.DialogButtonBox {
+            MD.Button {
+                objectName: "cancelEosCustomApp"
+                text: qsTr("Cancel")
+                mdState.type: MD.Enum.BtText
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+                onClicked: customAppDialog.close()
+            }
+            MD.Button {
+                objectName: "confirmEosCustomApp"
+                text: qsTr("Use custom app")
+                mdState.type: MD.Enum.BtFilled
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                onClicked: {
+                    eosCustomApp.checked = true
+                    customAppDialog.close()
+                }
+            }
+        }
+    }
+
 }

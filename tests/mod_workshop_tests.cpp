@@ -150,6 +150,22 @@ private slots:
         QVERIFY(error.isEmpty());
     }
 
+    void cachedPreviewSelection()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const ModContext context{{}, {}, {}, root.path()};
+        QCOMPARE(cachedWorkshopPreview(context, "42"), QString());
+        const auto jpeg = root.filePath("workshop-cache/42/preview.jpg");
+        QVERIFY(writeFixture(jpeg, "not an image"));
+        QCOMPARE(cachedWorkshopPreview(context, "42"), QString());
+        QVERIFY(writeFixture(jpeg, QByteArray::fromHex("ffd8ffe000104a46494600")));
+        QCOMPARE(cachedWorkshopPreview(context, "42"), QFileInfo(jpeg).absoluteFilePath());
+        const auto png = root.filePath("workshop-cache/42/preview.png");
+        QVERIFY(writeFixture(png, QByteArray::fromHex("89504e470d0a1a0a")));
+        QCOMPARE(cachedWorkshopPreview(context, "42"), QFileInfo(png).absoluteFilePath());
+    }
+
     void installedImport()
     {
         QTemporaryDir temp;

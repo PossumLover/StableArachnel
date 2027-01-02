@@ -5,6 +5,7 @@
 #include "file_utils.h"
 #include "game_detection.h"
 #include "library_model.h"
+#include "uc_workshop.h"
 #include "online_fix_overlay.h"
 #include "unsteam_overlay.h"
 
@@ -20,6 +21,7 @@
 #include <QMap>
 #include <QSaveFile>
 #include <QScopeGuard>
+#include <QSet>
 #include <functional>
 
 namespace arachnel::core {
@@ -140,29 +142,35 @@ struct UcIniConfig {
     UcEosConfig eos;
     QByteArray dlc;
     UcPhotonConfig photon;
+    QByteArray workshop;
+    std::optional<bool> realFriendGame;
 };
 
 QByteArray ucConfig(const QString& appId, const UcIniConfig& config = {})
 {
     auto bytes = ucSettings(appId.toLatin1(), kUcMultiplayerId, UcTemplate{});
+    if (config.realFriendGame.has_value())
+        bytes += *config.realFriendGame ? "RealFriendGame=true\n" : "RealFriendGame=false\n";
     bytes.append(config.overlay ? overlayOn : overlayOff);
     bytes.append(config.dlc.isEmpty() ? dlcUnlockAll.toByteArray() : config.dlc);
-    return bytes + ucEosSection(config.eos) + ucPhotonSections(config.photon);
+    return bytes + ucEosSection(config.eos) + ucPhotonSections(config.photon) + config.workshop;
 }
 
 // The checksum covers only the generated DLC block, even when EOS is absent.
 static qsizetype sectionSize(QByteArrayView bytes)
 {
-    const auto next = bytes.indexOf("\n[");
+    auto next = bytes.indexOf("\n[");
+    const auto markerAt = bytes.indexOf(dlcMarker);
+    const auto annotation = markerAt > 0 && bytes.at(markerAt - 1) == '\n' ? markerAt - 1 : -1;
+    if (annotation >= 0 && (next < 0 || annotation < next))
+        next = annotation;
     return next < 0 ? bytes.size() : next + 1;
 }
 
 // The marker immediately precedes [DLC]. Start the boundary search after
 // the header so the next plugin section never contributes to the checksum.
-bool parseDlcSection(QByteArrayView& tail, bool expected, UcIniConfig& config)
+bool parseDlcSection(QByteArrayView& tail, UcIniConfig& config)
 {
-    if (!expected)
-        return !tail.startsWith("[DLC]");
     if (tail.startsWith(dlcUnlockAll)) {
         tail.slice(dlcUnlockAll.size());
         return true;
@@ -183,28 +191,147 @@ bool parseDlcSection(QByteArrayView& tail, bool expected, UcIniConfig& config)
     return true;
 }
 
-bool parsePluginSections(QByteArrayView tail, UcIniConfig& config)
+bool parseWorkshopSection(QByteArray section)
 {
-    if (tail.startsWith("[EOS]\n")) {
-        const auto size = sectionSize(tail);
-        const auto eos = parseUcEosSection(tail.first(size).toByteArray());
-        if (!eos)
+    constexpr QByteArrayView marker("; Sprout Workshop=");
+    const auto at = section.indexOf(marker);
+    if (at >= 0) {
+        if (section.size() < at + int(marker.size()) + 65
+            || section.at(at + int(marker.size()) + 64) != char(10)
+            || !section.endsWith(char(10)) || section.count(marker) != 1)
             return false;
-        config.eos = *eos;
+        const auto body = section.left(at);
+        const auto first = QCryptographicHash::hash(body, QCryptographicHash::Sha256);
+        const auto expected = QCryptographicHash::hash(first.toHex() + char(10), QCryptographicHash::Sha256)
+            .toHex().toUpper();
+        if (section.sliced(at + int(marker.size()), 64) != expected)
+            return false;
+        section.truncate(at);
+    }
+    if (!section.startsWith("[Workshop]\n") || !section.endsWith(char(10)))
+        return false;
+    QSet<qulonglong> ids;
+    bool folderSeen = false;
+    auto lines = section.mid(11).split('\n');
+    lines.removeLast();
+    for (const auto& line : lines) {
+        const auto decoded = QString::fromUtf8(line);
+        if (decoded.toUtf8() != line)
+            return false;
+        for (const auto ch : decoded) {
+            if (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+                return false;
+        }
+        if (line.isEmpty() || line.startsWith(';'))
+            continue;
+        const auto split = line.indexOf('=');
+        if (split <= 0)
+            return false;
+        const auto key = line.first(split);
+        if (key.compare("Folder", Qt::CaseInsensitive) == 0) {
+            if (folderSeen)
+                return false;
+            folderSeen = true;
+            continue;
+        }
+        if (key == "ItemIds")
+            continue; // Retained user-authored legacy content; never generated here.
+        bool ok = false;
+        const auto id = key.toULongLong(&ok);
+        if (!ok || !id || QByteArray::number(id) != key || ids.contains(id))
+            return false;
+        ids.insert(id);
+    }
+    return true;
+}
+
+bool parsePluginSections(QByteArrayView tail, bool expectsDlc, UcIniConfig& config)
+{
+    QByteArray photonSections;
+    bool eosSeen = false;
+    bool dlcSeen = false;
+    while (!tail.empty()) {
+        // Separators do not belong to the preceding section. In particular, do
+        // not attach a Workshop ownership comment to DLC, EOS or Photon.
+        if (tail.startsWith(char(10))) {
+            tail.slice(1);
+            continue;
+        }
+        if (tail.startsWith("[DLC]") || tail.startsWith(dlcMarker)) {
+            if (!expectsDlc || dlcSeen || !parseDlcSection(tail, config))
+                return false;
+            dlcSeen = true;
+            continue;
+        }
+        const auto size = sectionSize(tail);
+        const auto section = tail.first(size).toByteArray();
+        if (section.startsWith("[Workshop]\n")) {
+            constexpr QByteArrayView marker("; Sprout Workshop=");
+            const auto at = section.indexOf(marker);
+            if (at >= 0) {
+                const auto end = section.indexOf('\n', int(at) + int(marker.size()));
+                if (end < 0 || end + 1 != size)
+                    return false;
+            }
+            if (!config.workshop.isEmpty() || !parseWorkshopSection(section))
+                return false;
+            config.workshop = section;
+        } else if (section.startsWith("[EOS]\n")) {
+            const auto eos = parseUcEosSection(section);
+            if (!eos || eosSeen)
+                return false;
+            config.eos = *eos;
+            eosSeen = true;
+        } else if (section.startsWith("[Realtime]\n") || section.startsWith("[Fusion]\n")
+                   || section.startsWith("[Bolt]\n")) {
+            photonSections += section;
+        } else {
+            return false;
+        }
         tail.slice(size);
     }
-    const auto photon = parseUcPhotonSections(tail.toByteArray());
-    if (!photon)
+    const auto photon = parseUcPhotonSections(photonSections);
+    if (!photon || dlcSeen != expectsDlc)
         return false;
     config.photon = *photon;
     return true;
 }
 
-std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteArray& gameId)
+std::optional<UcIniConfig> parseUcTemplate(QByteArray bytes, const QByteArray& gameId)
 {
+    // Users may append a section with a Windows editor or leave a blank separator.
+    bytes.replace("\r\n", "\n");
+    QByteArray normalized;
+    auto lines = bytes.split('\n');
+    if (bytes.endsWith('\n'))
+        lines.removeLast();
+    for (const auto& line : lines) {
+        if (line.startsWith('[')) {
+            while (normalized.endsWith("\n\n"))
+                normalized.chop(1);
+        }
+        normalized += line + '\n';
+    }
+    bytes = normalized;
+
     // Sprout has generated a few policy variants over time. Accept only exact
     // known templates (plus the optional overlay, generated DLC list and plugin
     // sections); any other settings require review and are left untouched.
+    std::optional<bool> realFriendGame;
+    if (bytes.startsWith("[Settings]\n")) {
+        const auto settingsEnd = sectionSize(bytes);
+        const auto friendAt = bytes.indexOf("\nRealFriendGame=");
+        if (friendAt >= 0 && friendAt < settingsEnd) {
+            const auto lineEnd = bytes.indexOf('\n', friendAt + 1);
+            if (lineEnd < 0)
+                return std::nullopt;
+            const auto line = bytes.mid(friendAt + 1, lineEnd - friendAt - 1);
+            if (line != "RealFriendGame=true" && line != "RealFriendGame=false")
+                return std::nullopt;
+            realFriendGame = line.endsWith("true");
+            bytes.remove(friendAt + 1, lineEnd - friendAt);
+        }
+    }
     const UcTemplate templates[] = {
         {},                    // ForceOwnership=false, emulated tickets, all DLC answered
         {true, true, true},    // short-lived ForceOwnership=true build
@@ -217,6 +344,7 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
             if (!bytes.startsWith(settings))
                 continue;
             UcIniConfig config;
+            config.realFriendGame = realFriendGame;
             auto tail = QByteArrayView(bytes).sliced(settings.size());
             if (tail.startsWith(overlayOn))
                 tail.slice(overlayOn.size());
@@ -224,8 +352,7 @@ std::optional<UcIniConfig> parseUcTemplate(const QByteArray& bytes, const QByteA
                 config.overlay = false;
                 tail.slice(overlayOff.size());
             }
-            if (!parseDlcSection(tail, options.unlockDlc, config)
-                || !parsePluginSections(tail, config))
+            if (!parsePluginSections(tail, options.unlockDlc, config))
                 return std::nullopt;
             return config;
         }
@@ -239,6 +366,36 @@ std::optional<UcIniConfig> readUcConfig(const QString& path, const QString& appI
     if (file.isSymLink() || file.size() > maxUcConfigBytes)
         return std::nullopt;
     return parseUcTemplate(fileData(path), appId.toLatin1());
+}
+
+// Adoption may start with a user's handwritten UC file rather than a Sprout
+// template. Preserve only the documented Workshop section; all other custom
+// settings remain untouched in the restore-point backup.
+std::optional<QByteArray> readForeignWorkshop(const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.exists())
+        return QByteArray{};
+    auto bytes = fileData(path);
+    if (bytes.isNull() || bytes.size() > maxUcConfigBytes)
+        return std::nullopt;
+    bytes.replace("\r\n", "\n");
+    QByteArray workshop;
+    auto tail = QByteArrayView(bytes);
+    while (!tail.empty()) {
+        const auto size = sectionSize(tail);
+        const auto section = tail.first(size).toByteArray();
+        if (section.startsWith("[Workshop]\n")) {
+            constexpr QByteArrayView marker("; Sprout Workshop=");
+            const auto at = section.indexOf(marker);
+            if (!workshop.isEmpty() || !parseWorkshopSection(section)
+                || (at >= 0 && section.indexOf('\n', int(at) + int(marker.size())) + 1 != size))
+                return std::nullopt;
+            workshop = section;
+        }
+        tail.slice(size);
+    }
+    return workshop;
 }
 
 std::optional<bool> readOverlay(const QString& path, const QString& appId)
@@ -463,7 +620,8 @@ QString restore(const QDir& root, const QString& statePath, const QJsonObject& s
         return message("Could not restore the previous Steam app ID file.");
     if (isUcMode(state)) {
         const auto path = configDir.filePath(QLatin1String(kUcConfig));
-        if (!readOverlay(path, id).has_value()
+        const auto config = readUcConfig(path, id);
+        if ((!config || !config->workshop.isEmpty())
             && !preserveEdits(path, ucConfig(id), state.value(QStringLiteral("originalUcConfig"))))
             return message("Could not restore the previous UC-ONLINE2 configuration.");
     }
@@ -613,8 +771,18 @@ bool writeUcConfigForMode(const QString& configPath, SteamApiMode mode, const QS
     config.eos = eos;
     if (ucEosDefaultsNoPresence(appId) && !eos.allowPresence)
         config.eos.noPresence = true;
+    if (ucEosDefaultsSteamAccounts(appId) && !eos.disableSteamAccounts)
+        config.eos.steamAccounts = true;
     config.photon = photon;
-    return mode != SteamApiMode::UcOnline2 || save(configPath, ucConfig(appId, config));
+    if (mode != SteamApiMode::UcOnline2)
+        return true;
+    const auto workshop = readForeignWorkshop(configPath);
+    if (!workshop)
+        return false;
+    config.workshop = *workshop;
+    if (ucConfig(appId, config).size() > maxUcConfigBytes)
+        return false;
+    return save(configPath, ucConfig(appId, config));
 }
 
 bool recordAppId(QJsonObject& state, const QString& path)
@@ -740,7 +908,7 @@ static std::optional<UcIniConfig> managedUcConfig(
     QLockFile lock(root.filePath(QLatin1String(kSteamApiModeState)) + QStringLiteral(".lock"));
     if (edit && !lock.tryLock())
         return std::nullopt;
-    const auto state = readState(root);
+    auto state = readState(root);
     if (!isUcMode(state))
         return std::nullopt;
     const auto dll = safeDllPath(root, state.value(QStringLiteral("dll")).toString());
@@ -749,13 +917,38 @@ static std::optional<UcIniConfig> managedUcConfig(
         return std::nullopt;
     const auto path = QDir(dir).filePath(QLatin1String(kUcConfig));
     const auto id = state.value(QStringLiteral("appId")).toString();
+    // Serialize title mod operations with all other managed UC INI edits.
+    QLockFile ioLock(path + ".operations.lock");
+    if (!ioLock.tryLock())
+        return std::nullopt;
+    state = readState(root);
     auto current = readUcConfig(path, id);
     if (!current || !edit)
         return current;
+    const auto original = fileData(path);
     edit(*current);
-    const auto desired = ucConfig(id, *current);
-    if (desired.size() > maxUcConfigBytes || (fileData(path) != desired && !save(path, desired)))
+    if (fileData(path) == original) {
+        const auto desired = ucConfig(id, *current);
+        if (desired.size() > maxUcConfigBytes || !save(path, desired))
+            return std::nullopt;
+        return current;
+    }
+    // The exporter replaces the raw section and its ownership checksum.
+    // Reparse it before serializing instead of discarding the new entries.
+    auto edited = readUcConfig(path, id);
+    const bool valid = edited && edited->overlay == current->overlay
+        && edited->realFriendGame == current->realFriendGame && edited->eos == current->eos
+        && edited->dlc == current->dlc && edited->photon == current->photon;
+    if (!valid) {
+        save(path, original);
         return std::nullopt;
+    }
+    current = std::move(edited);
+    const auto desired = ucConfig(id, *current);
+    if (desired.size() > maxUcConfigBytes || (fileData(path) != desired && !save(path, desired))) {
+        save(path, original);
+        return std::nullopt;
+    }
     return current;
 }
 
@@ -764,7 +957,9 @@ std::optional<UcOptions> ucOptions(const QString& installPath)
     const auto config = managedUcConfig(installPath);
     if (!config)
         return std::nullopt;
-    return UcOptions{.overlay = config->overlay, .listInstalledDlc = !config->dlc.isEmpty()};
+    return UcOptions{.overlay = config->overlay, .listInstalledDlc = !config->dlc.isEmpty(),
+                     .realFriendGame = config->realFriendGame.value_or(false),
+                     .eos = config->eos, .photon = config->photon};
 }
 
 std::optional<bool> ucSteamOverlay(const QString& installPath)
@@ -773,10 +968,36 @@ std::optional<bool> ucSteamOverlay(const QString& installPath)
     return options ? std::optional<bool>(options->overlay) : std::nullopt;
 }
 
+bool synchronizeUcWorkshop(const QString& installPath, const QList<UcWorkshopItem>& items)
+{
+    const auto canonical = QFileInfo(installPath).canonicalFilePath();
+    if (canonical.isEmpty() || installedSteamApiMode(canonical) != SteamApiMode::UcOnline2)
+        return items.isEmpty();
+    const auto appFile = managedSteamAppIdFile(canonical);
+    if (appFile.isEmpty())
+        return false;
+    const auto ini = QFileInfo(appFile).dir().filePath(QLatin1String(kUcConfig));
+    bool exported = false;
+    const auto config = managedUcConfig(canonical, [&](UcIniConfig&) {
+        exported = writeUcWorkshop(canonical, ini, items);
+    });
+    return exported && config.has_value();
+}
+
+
+
+
 bool setUcSteamOverlay(const QString& installPath, bool enabled)
 {
     return managedUcConfig(installPath, [enabled](UcIniConfig& config) {
         config.overlay = enabled;
+    }).has_value();
+}
+
+bool setUcRealFriendGame(const QString& installPath, bool enabled)
+{
+    return managedUcConfig(installPath, [enabled](UcIniConfig& config) {
+        config.realFriendGame = enabled;
     }).has_value();
 }
 
@@ -1188,8 +1409,14 @@ bool prepareOfflineMode(const QString& installPath, QString* error)
 }
 
 bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QString* error,
-                          const LibraryGame* game, GameDetection* detection)
+                          const LibraryGame* game, GameDetection* detection, bool replacePhotonSettings,
+                          bool* migratedPhotonMode,
+                          std::optional<UcPhotonConfig>* migratedPreference)
 {
+    if (migratedPhotonMode)
+        *migratedPhotonMode = false;
+    if (migratedPreference)
+        migratedPreference->reset();
     const auto canonical = QFileInfo(installPath).canonicalFilePath();
     if (canonical.isEmpty() || gameId.isEmpty())
         return false;
@@ -1218,11 +1445,40 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
     const auto detected = detectGameComponents(canonical, executable);
     if (detection)
         *detection = detected;
+    bool migration = false;
+    // Existing installs may predate the linked-account default. Apply it on
+    // normal launch, while respecting the library's per-game opt-out.
+    if (game && QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0
+        && ucEosDefaultsSteamAccounts(gameId) && !parsed->eos.steamAccounts) {
+        if (game->ucEosConfig.disableSteamAccounts)
+            parsed->eos.disableSteamAccounts = true;
+        if (!parsed->eos.disableSteamAccounts)
+            parsed->eos.steamAccounts = true;
+    }
+    std::optional<UcPhotonConfig> preferenceToSave;
     if (QFileInfo(dll).fileName().compare(dllName(64), Qt::CaseInsensitive) == 0) {
-        // Empty library overrides mean current defaults. Only standalone repairs
-        // without a library record need to recover settings from the INI.
-        const auto& overrides = game ? game->ucPhotonConfig : parsed->photon;
-        const auto photon = resolveUcPhotonConfig(overrides, detected.photon);
+        const auto saved = game ? game->ucPhotonConfig : UcPhotonConfig{};
+        const auto overrides = replacePhotonSettings
+            ? saved : ucPhotonPreferenceForInstall(saved, parsed->photon);
+        auto components = detected.photon;
+        const auto preference = ucPhotonPreferenceMode(overrides);
+        if (components.isEmpty() && (preference == UcPhotonMode::Local
+            || (preference == UcPhotonMode::KeepGameApp && parsed->photon.boltKeepGameApp)
+            || (!game && parsed->photon.localMode)))
+            components << (parsed->photon.boltKeepGameApp ? QStringLiteral("Bolt") : QStringLiteral("Realtime"));
+        if (replacePhotonSettings
+            && ((preference == UcPhotonMode::Local && !ucPhotonSupportsLocal(components))
+                || (preference == UcPhotonMode::Cloud && !ucPhotonSupportsCloud(components)))) {
+            if (error)
+                *error = message("The selected Photon mode is unavailable for this game.");
+            return false;
+        }
+        const auto photon = resolveUcPhotonConfig(overrides, components);
+        migration = !replacePhotonSettings && preference == UcPhotonMode::Automatic
+            && !parsed->photon.localMode && photon.config.localMode
+            && (!parsed->photon.realtimeAppId.isEmpty() || !parsed->photon.voiceAppId.isEmpty());
+        if (!replacePhotonSettings && photon.ready && overrides != saved)
+            preferenceToSave = overrides;
         const auto failure = syncUcPlugins(statePath, pluginDir, state, detected, photon);
         if (!failure.isEmpty()) {
             if (error)
@@ -1230,7 +1486,7 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
             return false;
         }
         parsed->photon = photon.config;
-    } else {
+    } else if (!parsed->photon.localMode && !parsed->photon.boltKeepGameApp) {
         parsed->photon = {};
     }
 
@@ -1242,7 +1498,12 @@ bool prepareUcMultiplayer(const QString& installPath, const QString& gameId, QSt
         return false;
     if (id != kUcMultiplayerId && !save(appFile, QByteArray(kUcMultiplayerId)))
         return false;
-    return fileData(ini) == desired || save(ini, desired);
+    const bool success = fileData(ini) == desired || save(ini, desired);
+    if (success && migratedPhotonMode)
+        *migratedPhotonMode = migration;
+    if (success && migratedPreference)
+        *migratedPreference = preferenceToSave;
+    return success;
 }
 
 QString managedSteamAppIdFile(const QString& installPath)

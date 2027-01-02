@@ -211,6 +211,47 @@ private slots:
         QVERIFY(!store.eosConfig(*store.gameById(entry.id)).noPresence);
     }
 
+    void eosBuiltInOverrideAndSteamAccountsSurviveReload()
+    {
+        Files files;
+        LibraryStore store(files.path);
+        auto entry = game("one");
+        entry.steamAppId = "251570";
+        QVERIFY(store.eosConfig(entry).steamAccounts);
+        UcEosConfig config;
+        config.productId = "prod";
+        config.sandboxId = "sand";
+        config.deploymentId = "dep";
+        config.clientId = "client";
+        config.clientSecret = "saved-secret";
+        config.useCustomApp = false;
+        config.anonAuth = true;
+        store.setEosConfig(entry, config);
+        store.flush();
+        store.load();
+        const auto* loaded = store.gameById(entry.id);
+        QVERIFY(loaded);
+        const auto persisted = store.eosConfig(*loaded);
+        QVERIFY(!persisted.steamAccounts);
+        QVERIFY(persisted.disableSteamAccounts);
+        QVERIFY(persisted.anonAuth);
+        QVERIFY(persisted.useCustomApp.has_value() && !*persisted.useCustomApp);
+        QCOMPARE(persisted.clientSecret, QStringLiteral("saved-secret"));
+        QVERIFY(ucEosConfigComplete(persisted));
+        QVERIFY(!ucEosUsesCustomApp(persisted));
+
+        auto enabled = persisted;
+        enabled.useCustomApp = true;
+        enabled.steamAccounts = true;
+        store.setEosConfig(*loaded, enabled);
+        store.flush();
+        store.load();
+        const auto updated = store.eosConfig(*store.gameById(entry.id));
+        QVERIFY(updated.steamAccounts);
+        QVERIFY(!updated.disableSteamAccounts);
+        QVERIFY(ucEosUsesCustomApp(updated));
+    }
+
     void damagedPrimary_data()
     {
         QTest::addColumn<QByteArray>("damage");

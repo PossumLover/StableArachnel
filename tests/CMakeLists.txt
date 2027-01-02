@@ -132,6 +132,7 @@ add_executable(library_health_tests library_health_tests.cpp
     ${core}/install/game_detection.cpp
     ${core}/install/refix_install.cpp
     ${core}/install/steam_api_mode.cpp
+    ${core}/install/uc_workshop.cpp
     ${core}/install/uc_plugins.cpp
     ${core}/install/uc_overlay_proxy.cpp
     ${core}/install/uc_eos_config.cpp
@@ -159,6 +160,12 @@ qt_add_resources(library_health_tests "uc_test_files"
 )
 add_test(NAME library_health_tests COMMAND library_health_tests)
 
+add_executable(uc_workshop_tests uc_workshop_tests.cpp
+    ${core}/install/uc_workshop.cpp)
+target_include_directories(uc_workshop_tests PRIVATE ${core}/install)
+target_link_libraries(uc_workshop_tests PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME uc_workshop_tests COMMAND uc_workshop_tests -o -,txt)
+
 add_executable(online_fix_package_tests online_fix_package_tests.cpp
     ${core}/install/online_fix_package.cpp)
 target_include_directories(online_fix_package_tests PRIVATE ${core}/install)
@@ -167,7 +174,8 @@ add_test(NAME online_fix_package_tests COMMAND online_fix_package_tests)
 
 add_executable(online_fix_overlay_tests online_fix_overlay_tests.cpp
     ${core}/install/online_fix_overlay.cpp ${core}/install/unsteam_overlay.cpp
-    ${core}/install/steam_api_mode.cpp ${core}/install/game_detection.cpp
+    ${core}/install/steam_api_mode.cpp
+    ${core}/install/uc_workshop.cpp ${core}/install/game_detection.cpp
     ${core}/install/uc_plugins.cpp ${core}/install/uc_eos_config.cpp
     ${core}/install/uc_photon_config.cpp
     ${core}/install/uc_overlay_proxy.cpp
@@ -277,7 +285,7 @@ set_tests_properties(process_exit_tests PROPERTIES TIMEOUT 60)
 # The mod engines use QtCore and QtNetwork only. No installed games or clients required.
 file(GLOB mod_engines CONFIGURE_DEPENDS "${core}/mods/*.cpp")
 list(FILTER mod_engines EXCLUDE REGEX "mod_manager[.]cpp$")
-add_library(mod_test_engines STATIC ${mod_engines})
+add_library(mod_test_engines STATIC ${mod_engines} mod_uc_workshop_stubs.cpp)
 target_include_directories(mod_test_engines PUBLIC ${core}/mods)
 target_link_libraries(mod_test_engines PUBLIC Qt6::Core Qt6::Network)
 file(GLOB mod_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mod_*_tests.cpp")

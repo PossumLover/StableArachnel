@@ -6,6 +6,7 @@
 #include "steam_api_mode.h"
 #include "game_detection.h"
 #include "uc_plugins.h"
+#include "uc_log_diagnostics.h"
 
 #include "crash_log.h"
 #include "file_utils.h"
@@ -275,14 +276,18 @@ QString eosFailureInLog(const QFileInfo& file, const QString& sample, const QDat
 {
     const auto rejected = QStringLiteral("EOS_Connect_ExternalTokenValidationFailed");
     const auto wrongApp = QStringLiteral("Steam Session Ticket rejected. Expected Steam App ID(s) [");
-    if (!sample.contains(rejected) && !sample.contains(wrongApp))
-        return {};
     // OnlineDebug.log spans launches. Its timestamps are local, with second precision.
     const bool persistent = file.fileName() == QStringLiteral("OnlineDebug.log");
     const auto firstSecond = started.addMSecs(-started.time().msec());
     for (const auto line : QStringView(sample).tokenize(u'\n')) {
         const bool mismatch = line.contains(wrongApp) && line.contains(QStringLiteral("], got ["));
-        if (!mismatch && !line.contains(rejected))
+        const bool verifyToken = line.contains(QStringLiteral("VerifyIdToken"), Qt::CaseInsensitive)
+            && line.contains(QStringLiteral("No account info"), Qt::CaseInsensitive);
+        const bool epicAuth = line.contains(QStringLiteral("EOS_Auth_ExternalAuthInvalid"));
+        const bool presence = line.contains(QStringLiteral("Cannot create Lobby, user permissions do not allow it"), Qt::CaseInsensitive)
+            || (line.contains(QStringLiteral("ValidateUserPlatformLoginStatus"))
+                && line.contains(QStringLiteral("is invalid"), Qt::CaseInsensitive));
+        if (!mismatch && !line.contains(rejected) && !verifyToken && !epicAuth && !presence)
             continue;
         if (persistent) {
             const auto stamp = QDateTime::fromString(line.left(21).toString(),
@@ -293,6 +298,12 @@ QString eosFailureInLog(const QFileInfo& file, const QString& sample, const QDat
         if (mismatch)
             return QStringLiteral("UC-ONLINE2 [%1] EOS rejected the Steam ticket for a different App ID.")
                 .arg(file.fileName());
+        if (verifyToken)
+            return QStringLiteral("UC-ONLINE2 [%1] EOS VerifyIdToken failed: No account info.").arg(file.fileName());
+        if (epicAuth)
+            return QStringLiteral("UC-ONLINE2 [%1] EOS Epic account sign-in rejected (EOS_Auth_ExternalAuthInvalid).").arg(file.fileName());
+        if (presence)
+            return QStringLiteral("UC-ONLINE2 [%1] EOS lobby presence or linked-platform permission rejected.").arg(file.fileName());
         return QStringLiteral("UC-ONLINE2 [%1] EOS sign-in attempt rejected (%2).")
             .arg(file.fileName(), rejected);
     }
@@ -366,6 +377,28 @@ QString ucSessionFailure(const LibraryGame* game, const QDateTime& started)
     }
 #endif
     return native;
+}
+
+UcLogDiagnostics ucSessionDiagnostics(const LibraryGame* game, const QDateTime& started,
+                                      const QString& compatDataPath)
+{
+    UcLogDiagnostics result;
+    if (!game || !started.isValid() || installedSteamApiMode(game->installPath) != SteamApiMode::UcOnline2)
+        return result;
+    const auto failure = ucSessionFailure(game, started);
+    if (!failure.isEmpty()) {
+        result.messages.append(failure);
+        result.hasFailure = true;
+    }
+    for (const auto& path : ucPluginLogCandidates(compatDataPath)) {
+        const auto plugin = readUcPluginDiagnostics(path, game->installPath, started, compatDataPath);
+        for (const auto& message : plugin.messages) {
+            if (!result.messages.contains(message))
+                result.messages.append(message);
+        }
+        result.hasFailure = result.hasFailure || plugin.hasFailure;
+    }
+    return result;
 }
 
 #ifdef Q_OS_WIN
@@ -611,10 +644,12 @@ qint64 LaunchController::recordSessionEnd(const QString& endedId, bool cleanQuit
         logLine(QCoreApplication::translate("Core", "Session lasted %1 s")
                     .arg(QString::number(elapsedMs / 1000.0, 'f', 1)));
     }
-    const auto failure = ucSessionFailure(m_library ? m_library->gameById(endedId) : nullptr, m_launchStartedAt);
-    if (!failure.isEmpty()) {
-        logLine(failure);
-    } else if (!cleanQuit && elapsedMs >= 0 && elapsedMs < 20000) {
+    const auto diagnostics = ucSessionDiagnostics(m_library ? m_library->gameById(endedId) : nullptr,
+        m_ucLogStartedAt.isValid() ? m_ucLogStartedAt : m_launchStartedAt,
+        m_ucCompatDataPath);
+    for (const auto& message : diagnostics.messages)
+        logLine(message);
+    if (!diagnostics.hasFailure && !cleanQuit && elapsedMs >= 0 && elapsedMs < 20000) {
         logLine(QCoreApplication::translate(
             "Core",
             "Exited quickly. If game output is empty, check Player.log in the diagnostics below."));
@@ -644,6 +679,8 @@ void LaunchController::resetRunningState()
     m_gameCoverUrl.clear();
     m_processId = 0;
     m_launchStartedAt = {};
+    m_ucLogStartedAt = {};
+    m_ucCompatDataPath.clear();
     m_sessionClock.invalidate();
     m_watchingOnlineFix = false;
     m_onlineFixWatchUntil = {};
@@ -870,9 +907,10 @@ QString LaunchController::launchLogText(const QString& gameId) const
     if (game)
         appendGameDiagnostics(extras, *game);
     if (gameId == m_gameId) {
-        const auto failure = ucSessionFailure(game, m_launchStartedAt);
-        if (!failure.isEmpty())
-            extras.append(failure);
+        const auto diagnostics = ucSessionDiagnostics(game,
+            m_ucLogStartedAt.isValid() ? m_ucLogStartedAt : m_launchStartedAt,
+            m_ucCompatDataPath);
+        extras.append(diagnostics.messages);
     }
     appendPlayerLogDiagnostics(extras, game, gameId);
 
@@ -1204,6 +1242,8 @@ void LaunchController::launchGame(const QString& gameId, const QString& optionId
         m_launchLogLines.clear();
     }
     m_logGameId = gameId;
+    m_ucLogStartedAt = {};
+    m_ucCompatDataPath.clear();
     logLine(QCoreApplication::translate("Core", "Launching %1 (%2)").arg(game->title, gameId));
     logLine(QCoreApplication::translate("Core", "Install path: %1").arg(game->installPath));
     logLine(QCoreApplication::translate("Core", "Source: %1").arg(game->sourceId));
@@ -1453,10 +1493,23 @@ bool LaunchController::prepareSteamApiLaunch(const LibraryGame& game, LaunchInfo
     }
     const QString appId = realSteamAppId(game);
     GameDetection detected;
-    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game, &detected)) {
+    bool migratedPhotonMode = false;
+    std::optional<UcPhotonConfig> migratedPreference;
+    if (ucOnline && !prepareUcMultiplayer(game.installPath, appId, &repairError, &game, &detected,
+                                          false, &migratedPhotonMode, &migratedPreference)) {
         const auto error = repairError.isEmpty() ? QCoreApplication::translate("OfflineMode",
             "Could not update UC-ONLINE2. Check the game ID and compatibility files.") : repairError;
         return reject(QStringLiteral("[Compatibility files] "), error);
+    }
+    if (migratedPreference && m_hooks.savePhotonPreference)
+        m_hooks.savePhotonPreference(game.id, *migratedPreference);
+    if (migratedPhotonMode) {
+        const auto notice = QCoreApplication::translate("Core",
+            "Photon now defaults to Local mode. Every player needs UC-ONLINE2 local mode enabled. "
+            "Local mode cannot join older Photon app sessions. Review Photon mode in Game Settings.");
+        logLine(notice);
+        if (m_hooks.notice)
+            m_hooks.notice(notice);
     }
     if (ucOnline)
         info.environmentExtras.insert(QStringLiteral("ARACHNEL_USE_STEAM_RUNTIME"), QStringLiteral("1"));
@@ -1505,6 +1558,11 @@ void LaunchController::logUcComponents(const QString& installPath, const GameDet
         logLine(ucPhotonPluginPresent(managedExe)
                     ? QStringLiteral("photon_universal plugin installed.")
                     : QStringLiteral("photon_universal plugin not installed."));
+        if (const auto options = ucOptions(installPath)) {
+            const auto mode = ucPhotonPreferenceMode(options->photon);
+            if (mode != UcPhotonMode::Automatic)
+                logLine(QStringLiteral("Photon configured mode: %1").arg(ucPhotonModeKey(mode)));
+        }
     }
 }
 
@@ -1822,6 +1880,9 @@ void LaunchController::startResolvedLaunch(const LibraryGame& gameCopy, Resolved
     m_steamCleanup.original = watchOnlineFix ? registeredSteamPid() : 0;
 #endif
     qint64 processId = 0;
+    m_ucLogStartedAt = QDateTime::currentDateTime();
+    m_ucCompatDataPath = resolved.viaProton
+        ? resolved.environment.value(QStringLiteral("STEAM_COMPAT_DATA_PATH")) : QString();
     if (!ProcessLauncher::launch(resolved, &error, &processId, launchLogFilePath())) {
         stopSteamShim();
         logLine(QCoreApplication::translate("Core", "Failed to start process: %1")
@@ -1847,6 +1908,10 @@ void LaunchController::startResolvedLaunch(const LibraryGame& gameCopy, Resolved
             else {
                 const QString msg = tr("Launch requested, but the game process was not found.");
                 logLine(msg);
+                const auto diagnostics = ucSessionDiagnostics(&gameCopy, m_ucLogStartedAt,
+                    m_ucCompatDataPath);
+                for (const auto& message : diagnostics.messages)
+                    logLine(message);
                 if (m_hooks.notice) m_hooks.notice(msg);
             }
         });

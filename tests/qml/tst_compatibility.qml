@@ -140,6 +140,33 @@ MD.Pane {
             selector.installedMode = "online-fix"
         }
 
+        function test_photonAndEosDiagnostics() {
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Local: local server started (no Photon app needed)."
+            compare(diagnosis.category, "")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Bolt: direct connection failed; relay may still succeed."
+            compare(diagnosis.category, "")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Local: ConnectUsingSettings hook unavailable; the game may still use Photon Cloud."
+            compare(diagnosis.category, "photonHook")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Local: callback filter unavailable; UC-ONLINE2 host is too old for the room directory."
+            compare(diagnosis.category, "photonVersion")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Local: local server port already unavailable (bind failed)."
+            compare(diagnosis.category, "photonPort")
+            diagnosis.logText = "[Universal] LocalMode: local Photon server FAILED to start -- see the line above"
+            compare(diagnosis.category, "photonStartup")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Local: Steam transport unavailable; other players cannot join."
+            compare(diagnosis.category, "photonTransport")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon Bolt: room join failed (JoinRoomFailed)."
+            compare(diagnosis.category, "photonBolt")
+            diagnosis.logText = "UC-ONLINE2 [uc_online2.log] Photon room join rejected or no matching room found."
+            compare(diagnosis.category, "photonRoom")
+            diagnosis.logText = "UC-ONLINE2 [OnlineDebug.log] EOS VerifyIdToken failed: No account info."
+            compare(diagnosis.category, "eosSteamAccounts")
+            verify(diagnosis.hint.includes("SteamAccounts"))
+            diagnosis.logText = "EOS_Auth_ExternalAuthInvalid"
+            compare(diagnosis.category, "eosAnonAuth")
+            diagnosis.logText = ""
+        }
+
         function test_diagnosis() {
             diagnosis.logText = "Game process exited (code 0)\nUC-ONLINE2 [OnlineDebug.log] EOS sign-in attempt rejected (EOS_Connect_ExternalTokenValidationFailed)."
             compare(diagnosis.category, "eosToken")

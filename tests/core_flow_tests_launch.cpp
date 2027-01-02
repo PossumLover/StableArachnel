@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QScopeGuard>
 #include "steam_api_mode.h"
+#include "uc_log_diagnostics.h"
 #include "steam_registration.h"
 #include "process_launcher.h"
 #include "process_tracker.h"
@@ -1255,9 +1256,108 @@ void CoreFlowTests::eosOnlineLogDiagnostics()
     const auto mismatch = session->launchLogText(game.id);
     QVERIFY(mismatch.contains("EOS rejected the Steam ticket for a different App ID"));
     QVERIFY(!mismatch.contains("private-test-data"));
+    QVERIFY(unreal.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    unreal.write("VerifyIdToken failed: No account info private-test-data\n");
+    unreal.close();
+    const auto accounts = session->launchLogText(game.id);
+    QVERIFY(accounts.contains("EOS VerifyIdToken failed: No account info"));
+    QVERIFY(!accounts.contains("private-test-data"));
     session->m_gameId.clear();
 }
 #endif
+
+void CoreFlowTests::ucPluginLogDiagnostics()
+{
+    QTemporaryDir install;
+    QTemporaryDir temp;
+    QVERIFY(install.isValid() && temp.isValid());
+    const auto dll = install.filePath("Game_Data/Plugins/x86_64/steam_api64.dll");
+    const auto path = temp.filePath("uc_online2.log");
+    const auto started = QDateTime::currentDateTime().addSecs(-10);
+    const auto stamp = started.addSecs(1).toString("[yyyy-MM-dd HH:mm:ss.zzz]").toUtf8() + " ";
+    const QByteArray old = "[2020-01-01 00:00:01.000] ";
+    const QByteArray attached = "[UCOnline2] DllMain -> DLL_PROCESS_ATTACH\n";
+    const auto identity = QByteArray("[UCOnline2] DLL Path: ") + QDir::toNativeSeparators(dll).toUtf8() + '\n';
+    const auto writeLog = [&](const QByteArray& log) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(log) == log.size();
+    };
+
+    QVERIFY(writeLog(old + identity + old + "[PhotonLocal] could not bind 127.0.0.1:5058 (10048)\n"
+                     + stamp + attached + stamp + "[UCOnline2] DLL Path: C:/unrelated/steam_api64.dll\n"
+                     + stamp + "[Universal] LocalMode: host too old for the room directory\n"));
+    const auto unrelated = readUcPluginDiagnostics(path, install.path(), started);
+    QVERIFY(unrelated.messages.isEmpty());
+    QVERIFY(!unrelated.hasFailure);
+
+    QVERIFY(writeLog(stamp + attached + stamp + identity
+                     + stamp + "[Universal] LocalMode: local Photon server started (no Photon app needed)\n"
+                     + stamp + "[PhotonLocal] Steam transport ready (you are 123456-private)\n"
+                     + stamp + "[PhotonLocal] room \"private-room\" created (max 4 players)\n"
+                     + stamp + "[PhotonLocal] room \"private-room\" is hosted by 987654 -- relaying this player's game connection there\n"
+                     + stamp + "[Universal] LocalMode: Steam asks the game to join lobby private-lobby (via 123456)\n"
+                     + stamp + "[PhotonLocal] room \"private-room\" lost its host (left) -- this player hosts it now\n"
+                     + stamp + "[Bolt] connect state -> DirectFailed (9)\n"
+                     + stamp + "[Bolt]   error code 123\n"
+                     + stamp + "[Bolt] connect state -> RelaySuccess (13)\n"
+                     + stamp + "[UCOnline2] DllMain -> DLL_PROCESS_DETACH\n"
+                     + stamp + "[PhotonLocal] Steam transport unavailable (messages=private-value)\n"));
+    const auto healthy = readUcPluginDiagnostics(path, install.path(), started);
+    const auto status = healthy.messages.join('\n');
+    QVERIFY(!healthy.hasFailure);
+    QVERIFY(status.contains("local server started"));
+    QVERIFY(status.contains("Steam transport ready"));
+    QVERIFY(status.contains("host room created"));
+    QVERIFY(status.contains("joining a remote host"));
+    QVERIFY(status.contains("lobby join request"));
+    QVERIFY(status.contains("host migration"));
+    QVERIFY(status.contains("connection established"));
+    QVERIFY(!status.contains("private"));
+    QVERIFY(!status.contains("987654"));
+
+    QVERIFY(writeLog(stamp + attached + stamp + identity
+                     + stamp + "[PhotonLocal] could not bind 127.0.0.1:5058 (10048)\n"
+                     + stamp + "[Universal] LocalMode: local Photon server FAILED to start -- see the line above\n"
+                     + stamp + "[Realtime/Mono] LocalMode: ConnectUsingSettings NOT found -- the game will still try Photon Cloud\n"
+                     + stamp + "[Universal] LocalMode: host too old for the room directory -- room lists only show rooms of players in your Steam lobby\n"
+                     + stamp + "[UCOnline2] Plugin init returned 2: photon_universal.dll\n"
+                     + stamp + "[PhotonLocal] Steam send to 987654 failed (EResult 2)\n"
+                     + stamp + "[Bolt] connect state -> JoinRoomFailed (6)\n"
+                     + stamp + "[Bolt]   error code 123\n"
+                     + stamp + "[EOSAuth] CreateDeviceId FAILED (ResultCode=7) -- the Device ID login will fail too.\n"
+                     + stamp + "[UCOnline2] DLL Path: C:/another-game/steam_api64.dll\n"
+                     + stamp + "[PhotonLocal] no room directory (no ISteamUtils / ogAppId)\n"));
+    const auto failed = readUcPluginDiagnostics(path, install.path(), started);
+    QVERIFY(failed.hasFailure);
+    const auto report = failed.messages.join('\n');
+    QVERIFY(report.contains("bind failed"));
+    QVERIFY(report.contains("local server failed to start"));
+    QVERIFY(report.contains("ConnectUsingSettings hook unavailable"));
+    QVERIFY(report.contains("callback filter unavailable"));
+    QVERIFY(report.contains("Photon plugin API version mismatch"));
+    QVERIFY(report.contains("Steam relay send failed"));
+    QVERIFY(report.contains("JoinRoomFailed"));
+    QVERIFY(report.contains("connection error code 123"));
+    QVERIFY(report.contains("EOS Device ID creation failed"));
+    QVERIFY(!report.contains("room directory unavailable"));
+    QVERIFY(!report.contains("987654"));
+    QVERIFY(!report.contains(install.path()));
+
+#if defined(Q_OS_LINUX)
+    QTemporaryDir compat;
+    QVERIFY(compat.isValid());
+    const QDir prefix(compat.path());
+    const auto tempPath = QStringLiteral("pfx/drive_c/users/steamuser/AppData/Local/Temp");
+    QVERIFY(prefix.mkpath(tempPath));
+    QVERIFY(ucPluginLogCandidates(compat.path()).contains(prefix.filePath(tempPath + "/uc_online2.log")));
+    auto wineDll = QStringLiteral("Z:") + dll;
+    wineDll.replace('/', '\\');
+    QVERIFY(writeLog(stamp + attached + stamp + "[UCOnline2] DLL Path: " + wineDll.toUtf8() + '\n'
+                     + stamp + "[Universal] LocalMode: local Photon server started (no Photon app needed)\n"));
+    QVERIFY(readUcPluginDiagnostics(path, install.path(), started, compat.path()).messages.join('\n')
+            .contains("local server started"));
+#endif
+}
 
 void CoreFlowTests::switchCompatibilityModes()
 {
@@ -1406,6 +1506,8 @@ void CoreFlowTests::ucEosSettings()
     QVERIFY(QFileInfo::exists(ini));
     QVERIFY(details().value("ucEosConfigAvailable").toBool());
     QVERIFY(!details().value("ucEosConfigComplete").toBool());
+    QCOMPARE(details().value("ucEosConfig").toMap().value("effectiveApp").toString(),
+             QStringLiteral("built-in"));
     QVERIFY(details().value("ucEosConfig").toMap().contains("displayName"));
     const auto readIni = [&] {
         QFile file(ini);
@@ -1446,6 +1548,21 @@ void CoreFlowTests::ucEosSettings()
     QVERIFY(readIni().contains("LoadOverlay=yes\n[DLC]\nUnlockAll=1\n[EOS]\n"));
     QVERIFY(!readIni().contains("654=Installed"));
     QVERIFY(!readIni().contains("Sprout installed DLC"));
+    auto builtIn = stored;
+    builtIn.insert("keepGameApp", false);
+    builtIn.insert("useCustomApp", false);
+    QVERIFY(library->setGameUcSettings(game.id, builtIn));
+    QVERIFY(!readIni().contains("ClientSecret="));
+    QCOMPARE(details().value("ucEosConfig").toMap().value("effectiveApp").toString(),
+             QStringLiteral("built-in"));
+    QVERIFY(details().value("ucEosConfig").toMap().value("hasClientSecret").toBool());
+    builtIn.insert("useCustomApp", true);
+    QVERIFY(library->setGameUcSettings(game.id, builtIn));
+    QVERIFY(readIni().contains("ClientSecret=secret\n"));
+    QCOMPARE(details().value("ucEosConfig").toMap().value("effectiveApp").toString(),
+             QStringLiteral("custom"));
+    // Restore the old keep-game-app configuration for the remaining regression cases.
+    QVERIFY(library->setGameUcSettings(game.id, stored));
     const auto before = readIni();
     auto edited = stored;
     edited.insert("clientId", QString(128, QLatin1Char('x')));
@@ -1548,9 +1665,8 @@ void CoreFlowTests::ucPhotonSettings()
     QVERIFY(details().value("ucPhotonConfig").toMap().contains("realtimeAppId"));
     QCOMPARE(details().value("ucPhotonAuthUrl").toString(),
              QStringLiteral("https://photon.lukewarmsodas.workers.dev"));
-    QVERIFY(readIni().endsWith(
-        "[Realtime]\nPhotonAppIdRealtime=03ae6fff-fa46-48b6-a556-c09b6c77b740\n"
-        "PhotonAppIdVoice=25fb1a8d-52ba-4fc8-997f-db6efdebff14\nForcedAuthType=0\n"));
+    QVERIFY(readIni().endsWith("[Realtime]\nLocalMode=1\n"));
+    QCOMPARE(details().value("ucPhotonConfig").toMap().value("mode").toString(), QStringLiteral("automatic"));
 
     QVERIFY(library->setGameUcSettings(game.id, {
         {"photon", true}, {"realtimeAppId", "11111111-1111-4111-8111-111111111111"}, {"voiceAppId", "22222222-1111-4111-8111-222222222222"},
@@ -1572,6 +1688,18 @@ void CoreFlowTests::ucPhotonSettings()
                                "PhotonAppIdVoice=22222222-1111-4111-8111-222222222222\nNickname=Nick\n"
                                "ForcedAuthType=0\nVerboseLog=1\n"));
     QVERIFY(!readIni().contains("[EOS]"));
+    const auto cloudIni = readIni();
+    QVariantMap local = stored;
+    local.insert("photon", true);
+    local.insert("mode", "local");
+    QVERIFY(library->setGameUcSettings(game.id, local));
+    QVERIFY(readIni().contains("LocalMode=1\n"));
+    QVERIFY(!readIni().contains("PhotonAppIdRealtime="));
+    QCOMPARE(details().value("ucPhotonConfig").toMap().value("realtimeAppId").toString(),
+             QStringLiteral("11111111-1111-4111-8111-111111111111"));
+    local.insert("mode", "cloud");
+    QVERIFY(library->setGameUcSettings(game.id, local));
+    QCOMPARE(readIni(), cloudIni);
 
     const auto before = readIni();
     QVERIFY(!library->setGameUcSettings(game.id, {
@@ -1628,6 +1756,7 @@ void CoreFlowTests::ucPhotonSettings()
     QCOMPARE(persisted->ucPhotonConfig.realtimeAppId, QStringLiteral("11111111-1111-4111-8111-111111111111"));
     QCOMPARE(persisted->ucPhotonConfig.fusionAppId, QStringLiteral("33333333-1111-4111-8111-333333333333"));
     QVERIFY(persisted->ucPhotonConfig.keepGameApp);
+    QCOMPARE(persisted->ucPhotonConfig.mode.value(), UcPhotonMode::KeepGameApp);
 }
 
 void CoreFlowTests::setExecutableByName()

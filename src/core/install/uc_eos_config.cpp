@@ -33,6 +33,8 @@ constexpr EosFlag flags[] = {
     {&UcEosConfig::keepGameApp, "keepGameApp", "KeepGameApp"},
     {&UcEosConfig::noPresence, "noPresence", "NoPresence"},
     {&UcEosConfig::verboseLog, "verboseLog", "VerboseLog"},
+    {&UcEosConfig::anonAuth, "anonAuth", "AnonAuth"},
+    {&UcEosConfig::steamAccounts, "steamAccounts", "SteamAccounts"},
 };
 
 QString cleanEosField(const QString& value)
@@ -55,6 +57,12 @@ bool ucEosDefaultsNoPresence(const QString& appId)
     // Far Far West (3124540) and StarRupture (1631270) fail CreateLobby with
     // EOS_InvalidUser when presence is enabled for the anonymous Device ID user.
     return appId == QStringLiteral("3124540") || appId == QStringLiteral("1631270");
+}
+
+bool ucEosDefaultsSteamAccounts(const QString& appId)
+{
+    // 7 Days to Die verifies its EOS ID token; Absolum checks the linked Steam ID.
+    return appId == QStringLiteral("251570") || appId == QStringLiteral("1904480");
 }
 
 QString ucEosLengthError(const UcEosConfig& config)
@@ -92,6 +100,11 @@ bool ucEosConfigComplete(const UcEosConfig& config)
         && !normalized.clientSecret.isEmpty();
 }
 
+bool ucEosUsesCustomApp(const UcEosConfig& config)
+{
+    return !config.keepGameApp && config.useCustomApp.value_or(true) && ucEosConfigComplete(config);
+}
+
 bool ucEosConfigEmpty(const UcEosConfig& config)
 {
     return normalizeUcEosConfig(config) == UcEosConfig{};
@@ -108,6 +121,10 @@ QVariantMap ucEosConfigMap(const UcEosConfig& raw)
     values.insert(QStringLiteral("hasClientSecret"), !config.clientSecret.isEmpty());
     for (const auto& flag : flags)
         values.insert(QString::fromLatin1(flag.key), config.*flag.value);
+    if (config.useCustomApp.has_value())
+        values.insert(QStringLiteral("useCustomApp"), *config.useCustomApp);
+    if (config.disableSteamAccounts)
+        values.insert(QStringLiteral("disableSteamAccounts"), true);
     return values;
 }
 
@@ -118,13 +135,19 @@ UcEosConfig ucEosConfigFromMap(const QVariantMap& values)
         config.*field.value = values.value(QString::fromLatin1(field.key)).toString();
     for (const auto& flag : flags)
         config.*flag.value = values.value(QString::fromLatin1(flag.key)).toBool();
+    if (values.contains(QStringLiteral("useCustomApp")))
+        config.useCustomApp = values.value(QStringLiteral("useCustomApp")).toBool();
+    config.disableSteamAccounts = values.value(QStringLiteral("disableSteamAccounts")).toBool();
     return config;
 }
 
 QByteArray ucEosSection(const UcEosConfig& raw)
 {
     const auto config = normalizeUcEosConfig(raw);
-    const bool complete = ucEosConfigComplete(config);
+    // A parsed or older configuration has no explicit mode; keep its legacy grammar.
+    // An explicit built-in or game-app selection leaves the stored credentials out of the INI.
+    const bool complete = ucEosConfigComplete(config)
+        && (!config.useCustomApp.has_value() || ucEosUsesCustomApp(config));
     QByteArray body;
     for (const auto& field : fields) {
         if (!complete && field.value != &UcEosConfig::displayName)
@@ -136,6 +159,8 @@ QByteArray ucEosSection(const UcEosConfig& raw)
     for (const auto& flag : flags) {
         if (config.*flag.value)
             body += QByteArray(flag.name) + "=1\n";
+        else if (flag.value == &UcEosConfig::steamAccounts && config.disableSteamAccounts)
+            body += "SteamAccounts=0\n";
     }
     return body.isEmpty() ? QByteArray() : QByteArray("[EOS]\n") + body;
 }
@@ -157,13 +182,25 @@ std::optional<UcEosConfig> parseUcEosSection(const QByteArray& section)
                 config.*field.value = QString::fromUtf8(value);
         }
         for (const auto& flag : flags) {
-            if (name == flag.name)
+            if (name == flag.name) {
                 config.*flag.value = value == "1";
+                if (flag.value == &UcEosConfig::steamAccounts)
+                    config.disableSteamAccounts = value == "0";
+            }
         }
     }
-    // Only rewrite our exact format. This also rejects duplicates, extra lines,
-    // incomplete credentials, invalid flags and externally modified values.
-    if (ucEosSection(config) != section)
+    // New flags may be inserted anywhere within the EOS section.
+    auto canonical = section;
+    for (const auto& name : {QByteArray("AnonAuth=1\n"), QByteArray("SteamAccounts=1\n"),
+                             QByteArray("SteamAccounts=0\n")}) {
+        const auto line = canonical.indexOf('\n' + name);
+        if (line >= 0) {
+            canonical.remove(line + 1, name.size());
+            canonical.append(name);
+        }
+    }
+    // Reject duplicates, extra lines, incomplete credentials and invalid flags.
+    if (ucEosSection(config) != canonical)
         return std::nullopt;
     return config;
 }

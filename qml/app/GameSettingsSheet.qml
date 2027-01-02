@@ -549,6 +549,30 @@ MD.BottomSheet {
                 }
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: MD.Token.spacing.medium
+                visible: root.installed && root.info.compatibilityMode === "uc-online2"
+                         && !!root.info.steamOverlayCanToggle && !root.externalReFix
+
+                MD.Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Show friends as playing this game (RealFriendGame)")
+                    typescale: MD.Token.typescale.body_large
+                    wrapMode: Text.WordWrap
+                }
+                MD.Switch {
+                    Accessible.name: qsTr("Show friends as playing this game (RealFriendGame)")
+                    enabled: compatibility.canChangeMode
+                    checked: !!root.info.ucRealFriendGame
+                    onToggled: {
+                        LibraryFacade.setGameUcSettings(root.gameId, { realFriendGame: checked })
+                        root.detailsRevision++
+                        checked = Qt.binding(() => !!root.info.ucRealFriendGame)
+                    }
+                }
+            }
+
             UcEosSettings {
                 id: eosSettings
                 Layout.fillWidth: true
@@ -568,7 +592,8 @@ MD.BottomSheet {
                 visible: root.installed && !!root.info.ucPhotonConfigAvailable
                 gameId: root.gameId
                 config: root.info.ucPhotonConfig || ({})
-                photonDetected: (root.info.photonComponents ?? []).length > 0
+                components: root.info.photonComponents ?? []
+                photonDetected: components.length > 0
                 configComplete: !!root.info.ucPhotonConfigComplete
                 pluginPresent: !!root.info.ucPhotonPluginPresent
                 authUrl: root.info.ucPhotonAuthUrl || "https://photon.lukewarmsodas.workers.dev"

@@ -1,5 +1,9 @@
 #include "mod_store.h"
 
+#include "mod_workshop.h"
+
+#include "../install/steam_api_mode.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -41,6 +45,10 @@ struct Store {
     QString game, data, ledger, pending;
     QString gameId, appId;
 };
+
+QString verifiedPayload(const Store& store, const Entry& entry);
+
+void syncWorkshop(const ModContext&, const Store&, const Ledger&);
 
 [[noreturn]] void fail(const QString& message)
 {
@@ -451,6 +459,35 @@ QString cache(const Entry& entry, bool original = false)
     return "mods/" + entry.generation + (original ? "/original" : "/payload");
 }
 
+QString verifiedPayload(const Store& store, const Entry& entry)
+{
+    const auto path = checked(store.data, cache(entry), true);
+    const auto files = scan(path);
+    require(files.keys() == entry.files.keys());
+    for (auto it = files.begin(); it != files.end(); ++it)
+        require(it->digest == entry.files.value(it.key()).digest);
+    return path;
+}
+
+void syncWorkshop(const ModContext& context, const Store& store, const Ledger& mods)
+{
+    if (core::installedSteamApiMode(context.gameRoot) != core::SteamApiMode::UcOnline2)
+        return;
+    QList<core::UcWorkshopItem> items;
+    for (auto it = mods.cbegin(); it != mods.cend(); ++it) {
+        const auto& entry = *it;
+        if (!entry.enabled || !entry.input.id.startsWith("workshop-"))
+            continue;
+        const auto id = entry.input.id.mid(9);
+        require(entry.input.source == "workshop" && entry.input.sourceId == id);
+        require(QRegularExpression("^100[1-5]$").match(entry.generation).hasMatch());
+        items.append({id, entry.input.name, entry.input.version, verifiedPayload(store, entry),
+                      cachedWorkshopPreview(context, id)});
+    }
+    if (!core::synchronizeUcWorkshop(context.gameRoot, items))
+        fail(QCoreApplication::translate("Mods", "Could not update UC-ONLINE2 Workshop."));
+}
+
 struct Owner {
     QString id, relative;
     Blob payload, original;
@@ -670,10 +707,12 @@ ModResult transact(const ModContext& context, Edit edit)
                 ++applied;
             }
             verifyInstalled(store, files, next, current);
+            syncWorkshop(context, store, next);
             save(store.ledger, data, previous);
         } catch (const ModResult&) {
             if (journaled)
                 rollback(store, plan, applied);
+            syncWorkshop(context, store, current);
             for (const auto& dir : std::as_const(created))
                 QDir().rmdir(dir);
             discard(store, next, current);
@@ -697,6 +736,7 @@ QVariantList installedMods(const ModContext& context, QString* error)
         const auto store = openStore(context);
         const auto ledger = readCurrent(store);
         indexFiles(store, ledger);
+        syncWorkshop(context, store, ledger);
         QVariantList result;
         for (const auto& entry : ledger)
             result.append(describe(entry));
@@ -814,12 +854,7 @@ QString modPayload(const ModContext& context, const QString& id)
         const auto entry = ledger.constFind(id);
         if (entry == ledger.cend())
             return {};
-        const auto path = checked(store.data, cache(*entry), true);
-        const auto files = scan(path);
-        require(files.keys() == entry->files.keys());
-        for (auto it = files.begin(); it != files.end(); ++it)
-            require(it->digest == entry->files.value(it.key()).digest);
-        return path;
+        return verifiedPayload(store, *entry);
     } catch (const ModResult&) {
         return {};
     }

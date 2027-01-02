@@ -257,11 +257,12 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
         probe.defaultExe = refix.present() ? refix.executable : computeDefaultExecutable(*game);
         const auto exe = game->executableOverride.isEmpty() ? probe.defaultExe : game->executableOverride;
         const bool ucMode = installedSteamApiMode(installPath) == SteamApiMode::UcOnline2;
+        const auto options = ucMode ? ucOptions(installPath) : std::nullopt;
         if (ucMode) {
-            const auto options = ucOptions(installPath);
             probe.fixInfo.insert(QStringLiteral("steamOverlayCanToggle"), options.has_value());
             probe.fixInfo.insert(QStringLiteral("steamOverlayForced"), options && options->overlay);
             probe.fixInfo.insert(QStringLiteral("ucListInstalledDlc"), options && options->listInstalledDlc);
+            probe.fixInfo.insert(QStringLiteral("ucRealFriendGame"), options && options->realFriendGame);
         }
         const GameDetection detected = detectGameComponents(installPath, exe);
         auto& info = probe.fixInfo;
@@ -272,21 +273,56 @@ const LibraryController::FsProbe& LibraryController::fsProbeFor(const QString& e
             info.insert(QStringLiteral("refixIssue"), refix.issue());
         }
         if (ucMode) {
-            const auto eos = m_store->eosConfig(*game);
+            auto eos = m_store->eosConfig(*game);
+            const bool steamAccountsDefault = ucEosDefaultsSteamAccounts(realSteamAppId(*game));
+            if (options) {
+                const auto& installed = options->eos;
+                eos.anonAuth = installed.anonAuth;
+                eos.disableSteamAccounts = eos.disableSteamAccounts || installed.disableSteamAccounts;
+                eos.steamAccounts = installed.steamAccounts
+                    || (steamAccountsDefault && !eos.disableSteamAccounts);
+                eos.keepGameApp = installed.keepGameApp;
+                // Reflect a complete custom override from a manually edited INI.
+                // Keep stored credentials available when using the built-in app.
+                if (ucEosConfigComplete(installed)) {
+                    eos.productId = installed.productId;
+                    eos.sandboxId = installed.sandboxId;
+                    eos.deploymentId = installed.deploymentId;
+                    eos.clientId = installed.clientId;
+                    eos.clientSecret = installed.clientSecret;
+                    if (!installed.keepGameApp && eos.useCustomApp == false)
+                        eos.useCustomApp = true;
+                }
+            }
             info.insert(QStringLiteral("ucEosConfigAvailable"), detected.windowsBits == 64);
             info.insert(QStringLiteral("ucEosPluginPresent"), ucEosPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucUnityAuthPluginPresent"), ucUnityAuthPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucEosConfigComplete"), ucEosConfigComplete(eos));
-            info.insert(QStringLiteral("ucEosConfig"), ucEosConfigMap(eos));
-            const auto photon = m_store->photonConfig(*game);
+            auto eosMap = ucEosConfigMap(eos);
+            const auto& activeEos = options ? options->eos : eos;
+            eosMap.insert(QStringLiteral("effectiveApp"), activeEos.keepGameApp ? QStringLiteral("game")
+                          : ucEosUsesCustomApp(activeEos) ? QStringLiteral("custom") : QStringLiteral("built-in"));
+            eosMap.insert(QStringLiteral("steamAccountsDefault"), steamAccountsDefault);
+            info.insert(QStringLiteral("ucEosConfig"), eosMap);
+            const auto photon = ucPhotonPreferenceForInstall(m_store->photonConfig(*game),
+                                                               options ? options->photon : UcPhotonConfig{});
+            const auto resolvedPhoton = resolveUcPhotonConfig(photon, detected.photon);
             const bool photonAvailable = detected.windowsBits == 64
                 && detected.engine == QStringLiteral("Unity") && !detected.photon.isEmpty();
             info.insert(QStringLiteral("ucPhotonConfigAvailable"), photonAvailable);
             info.insert(QStringLiteral("ucPhotonPluginPresent"),
                         ucPhotonPluginPresent(managedSteamExecutable(installPath)));
             info.insert(QStringLiteral("ucPhotonConfigComplete"),
-                        photonAvailable && resolveUcPhotonConfig(photon, detected.photon).ready);
-            info.insert(QStringLiteral("ucPhotonConfig"), ucPhotonConfigMap(photon));
+                        photonAvailable && resolvedPhoton.ready);
+            auto photonMap = ucPhotonConfigMap(photon);
+            photonMap.insert(QStringLiteral("effectiveMode"), ucPhotonModeKey(resolvedPhoton.mode));
+            photonMap.insert(QStringLiteral("pendingMigration"), options
+                && ucPhotonPreferenceMode(photon) == UcPhotonMode::Automatic
+                && ucPhotonPreferenceMode(options->photon) == UcPhotonMode::Cloud
+                && resolvedPhoton.mode == UcPhotonMode::Local);
+            photonMap.insert(QStringLiteral("localSupported"), ucPhotonSupportsLocal(detected.photon));
+            photonMap.insert(QStringLiteral("cloudSupported"), ucPhotonSupportsCloud(detected.photon));
+            info.insert(QStringLiteral("ucPhotonConfig"), photonMap);
             info.insert(QStringLiteral("ucPhotonAuthUrl"), QString::fromLatin1(kUcPhotonAuthUrl));
         }
         const QDir folder = QFileInfo(QDir(installPath), exe).dir();
@@ -692,7 +728,8 @@ bool LibraryController::setGameUcEosConfig(const QString& entryId, const UcEosCo
     if (inspectReFix(*existing).present())
         return false;
     const LibraryGame current = *existing;
-    const UcEosConfig normalized = normalizeUcEosConfig(config);
+    auto normalized = normalizeUcEosConfig(config);
+    normalized.disableSteamAccounts = ucEosDefaultsSteamAccounts(realSteamAppId(current)) && !normalized.steamAccounts;
     if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2
         && !setUcEosConfig(current.installPath, normalized)) {
         if (m_hooks.notice)
@@ -716,12 +753,13 @@ bool LibraryController::setGameUcPhotonConfig(const QString& entryId, const UcPh
     if (inspectReFix(*existing).present())
         return false;
     const LibraryGame current = *existing;
-    const UcPhotonConfig normalized = normalizeUcPhotonConfig(config);
+    auto normalized = normalizeUcPhotonConfig(config);
+    normalized.mode = ucPhotonPreferenceMode(normalized);
     LibraryGame updated = current;
     updated.ucPhotonConfig = normalized;
     if (installedSteamApiMode(current.installPath) == SteamApiMode::UcOnline2) {
         QString error;
-        if (!prepareUcMultiplayer(current.installPath, realSteamAppId(current), &error, &updated)) {
+        if (!prepareUcMultiplayer(current.installPath, realSteamAppId(current), &error, &updated, nullptr, true)) {
             invalidateInstallProbe(entryId);
             if (m_hooks.notice)
                 m_hooks.notice(error.isEmpty() ? QCoreApplication::translate(

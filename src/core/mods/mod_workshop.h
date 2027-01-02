@@ -13,6 +13,8 @@ QVariantList searchWorkshop(const ModContext& context, const QString& query,
 ModResult downloadWorkshop(const ModContext& context, const QVariantMap& item,
                            const QVariantMap& options, const QString& emptyDestination);
 
+QString cachedWorkshopPreview(const ModContext& context, const QString& id);
+
 namespace workshop_detail {
 // Pure parsing shared by the worker and offline fixtures.
 QString itemId(const QString& query);

@@ -596,6 +596,34 @@ bool validVersion(const QString& version)
     return validId(version) || local.match(version).hasMatch();
 }
 
+QString cachedPreview(const QString& root, const QString& id)
+{
+    for (const auto& ext : {QString("png"), QString("jpg"), QString("jpeg")}) {
+        const QFileInfo info(QDir(root).filePath(id + "/preview." + ext));
+        if (!info.isFile() || !regularFile(info) || info.size() <= 0 || info.size() > 16 * 1024 * 1024)
+            continue;
+        QFile file(info.absoluteFilePath());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const auto bytes = file.read(8);
+        const bool png = ext == "png" && bytes.startsWith("\x89PNG\r\n\x1a\n");
+        const bool jpeg = ext != "png" && bytes.size() >= 3 && bytes.at(0) == char(0xff)
+            && bytes.at(1) == char(0xd8) && bytes.at(2) == char(0xff);
+        if (png || jpeg)
+            return info.absoluteFilePath();
+    }
+    return {};
+}
+
+} // namespace
+
+QString cachedWorkshopPreview(const ModContext& context, const QString& id)
+{
+    return validId(id) ? cachedPreview(cacheRoot(context), id) : QString();
+}
+
+namespace {
+
 CachedItem readCache(const ModContext& context, const QString& root, const QString& id)
 {
     if (root.isEmpty() || !validId(id))
@@ -631,6 +659,7 @@ CachedItem readCache(const ModContext& context, const QString& root, const QStri
     auto item = makeItem(context.appId, id, version);
     item.insert("name", manifest.value("name").toString());
     item.insert("dependencies", deps);
+    item.insert("thumbnail", cachedPreview(root, id));
     return {item, folder, digest};
 }
 

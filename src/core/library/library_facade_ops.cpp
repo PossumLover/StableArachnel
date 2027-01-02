@@ -580,9 +580,16 @@ bool LibraryFacade::applyCompatibility(const QString& entryId, const QString& se
     if (!executable.isEmpty() && QDir::isRelativePath(executable))
         executable = QDir(installPath).filePath(executable);
     const QString replacement = dll.isEmpty() ? bundledSteamApiDll(*target, executable) : dll.toLocalFile();
+    const auto previousPhoton = m_services.libraryStore.photonConfig(*game);
+    auto photon = previousPhoton;
+    const auto installedOptions = ucOptions(installPath);
+    if (installedOptions && (!ucPhotonConfigEmpty(previousPhoton) || !ucPhotonConfigEmpty(installedOptions->photon)))
+        photon = ucPhotonPreferenceForInstall(previousPhoton, installedOptions->photon);
     const QString error = changeSteamApiMode(installPath, executable, realSteamAppId(*game),
                                              replacement, *target, m_services.libraryStore.eosConfig(*game),
-                                             m_services.libraryStore.photonConfig(*game));
+                                             photon);
+    if (error.isEmpty() && installedOptions && photon != previousPhoton)
+        m_services.libraryStore.setPhotonConfig(*game, photon);
     if (error.isEmpty() && *target == SteamApiMode::Original) {
         const auto overlay = detectOnlineFixOverlay(installPath);
         const bool enableOnlineFix = mode == QStringLiteral("online-fix");
@@ -691,6 +698,14 @@ bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap&
     const auto* game = m_services.libraryStore.gameById(entryId);
     if (!game || inspectReFix(*game).present())
         return false;
+    if (config.contains(QStringLiteral("realFriendGame"))) {
+        if (!setUcRealFriendGame(game->installPath, config.value(QStringLiteral("realFriendGame")).toBool())) {
+            emit noticeRequested(QCoreApplication::translate("Core", "Could not update RealFriendGame."));
+            return false;
+        }
+        m_services.libraryController->invalidateInstallProbe(entryId);
+        return true;
+    }
     if (config.contains(QStringLiteral("listInstalledDlc"))) {
         if (!setUcInstalledDlc(*game, config.value(QStringLiteral("listInstalledDlc")).toBool())) {
             emit noticeRequested(QCoreApplication::translate("Core", "Could not update the installed DLC list."));
@@ -703,8 +718,15 @@ bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap&
         || config.contains(QStringLiteral("realtimeAppId"))
         || config.contains(QStringLiteral("voiceAppId"))
         || config.contains(QStringLiteral("fusionAppId"))
-        || config.contains(QStringLiteral("nickname"))) {
+        || config.contains(QStringLiteral("nickname"))
+        || config.contains(QStringLiteral("localMode"))
+        || config.contains(QStringLiteral("boltKeepGameApp"))
+        || config.contains(QStringLiteral("mode"))) {
         const auto photon = ucPhotonConfigFromMap(config);
+        if (config.contains(QStringLiteral("mode")) && !photon.mode) {
+            emit noticeRequested(QCoreApplication::translate("Core", "Invalid Photon mode."));
+            return false;
+        }
         const auto error = ucPhotonValidationError(photon);
         if (!error.isEmpty()) {
             emit noticeRequested(error);
@@ -713,8 +735,18 @@ bool LibraryFacade::setGameUcSettings(const QString& entryId, const QVariantMap&
         return m_services.libraryController->setGameUcPhotonConfig(entryId, photon);
     }
     auto eos = ucEosConfigFromMap(config);
-    if (!config.contains(QStringLiteral("clientSecret")))
-        eos.clientSecret = m_services.libraryStore.eosConfig(*game).clientSecret;
+    const auto savedEos = m_services.libraryStore.eosConfig(*game);
+    const auto installedOptions = ucOptions(game->installPath);
+    if (!config.contains(QStringLiteral("clientSecret"))) {
+        eos.clientSecret = installedOptions && !installedOptions->eos.clientSecret.isEmpty()
+            ? installedOptions->eos.clientSecret : savedEos.clientSecret;
+    }
+    if (!config.contains(QStringLiteral("steamAccounts"))) {
+        eos.steamAccounts = installedOptions && installedOptions->eos.disableSteamAccounts
+            ? false : savedEos.steamAccounts || (installedOptions && installedOptions->eos.steamAccounts);
+    }
+    if (!config.contains(QStringLiteral("anonAuth")))
+        eos.anonAuth = installedOptions ? installedOptions->eos.anonAuth : savedEos.anonAuth;
     const auto error = ucEosLengthError(eos);
     if (!error.isEmpty()) {
         emit noticeRequested(error);

@@ -15,6 +15,15 @@ overrides where supported.
 runtime preparation through its hooks, and publishes running-game state to the
 façade.
 
+For UC-ONLINE2, launch diagnostics also summarize the recent append-only
+`uc_online2.log` in the Windows temp directory or the game's Proton prefix.
+The reader uses the launch time and the logged Steam API DLL path to attribute
+entries to the current installation. It reports Photon local server, room and
+relay milestones, hook and plugin compatibility errors, Bolt connection errors,
+and selected EOS failures without copying the shared plugin log or its private
+room names and account identifiers. If the DLL path marker falls outside the
+bounded log tail, the unverified entries are skipped.
+
 ## Boundaries
 
 Executable discovery specific to a source belongs in the plugin. Generic process

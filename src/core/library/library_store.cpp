@@ -19,6 +19,14 @@ namespace arachnel::core {
 
 namespace {
 
+QString eosAppId(const LibraryGame& game)
+{
+    const auto appId = game.steamAppId.trimmed();
+    if (!appId.isEmpty())
+        return appId;
+    return game.id.startsWith(QStringLiteral("steam-")) ? game.id.mid(6) : QString();
+}
+
 QString libraryFilePath()
 {
     const QString dir =
@@ -236,6 +244,7 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         secrets = document.object();
     }
     bool migrateSecrets = false;
+    bool migratePhoton = false;
     QVector<LibraryGame> games;
     games.reserve(array.size());
     for (const auto& value : array) {
@@ -270,6 +279,10 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         game.ucEosConfig.allowPresence = eos.value(QStringLiteral("allowPresence")).toBool();
         game.ucPhotonConfig = normalizeUcPhotonConfig(
             ucPhotonConfigFromMap(obj.value(QStringLiteral("ucPhotonConfig")).toObject().toVariantMap()));
+        if (!game.ucPhotonConfig.mode && ucPhotonPreferenceMode(game.ucPhotonConfig) != UcPhotonMode::Automatic) {
+            game.ucPhotonConfig.mode = ucPhotonPreferenceMode(game.ucPhotonConfig);
+            migratePhoton = true;
+        }
         if (eos.contains(QStringLiteral("clientSecret"))) {
             migrateSecrets = true;
             storeEosSecret(game);
@@ -300,10 +313,10 @@ void LibraryStore::applyLibrary(const QJsonArray& array)
         games.append(game);
     }
     m_games = std::move(games);
-    if (migrateSecrets) {
+    if (migrateSecrets)
         m_secretsDirty = true;
+    if (migrateSecrets || migratePhoton)
         save();
-    }
     emit gamesChanged();
 }
 
@@ -321,6 +334,8 @@ UcEosConfig LibraryStore::eosConfig(const LibraryGame& game) const
     auto config = game.ucEosConfig;
     if (ucEosDefaultsNoPresence(game.steamAppId) && !config.allowPresence)
         config.noPresence = true;
+    if (ucEosDefaultsSteamAccounts(eosAppId(game)) && !config.disableSteamAccounts)
+        config.steamAccounts = true;
     config.clientSecret = m_eosSecrets.value(game.id);
     return config;
 }
@@ -331,6 +346,7 @@ void LibraryStore::setEosConfig(LibraryGame game, const UcEosConfig& config)
         return;
     game.ucEosConfig = normalizeUcEosConfig(config);
     game.ucEosConfig.allowPresence = ucEosDefaultsNoPresence(game.steamAppId) && !config.noPresence;
+    game.ucEosConfig.disableSteamAccounts = ucEosDefaultsSteamAccounts(eosAppId(game)) && !config.steamAccounts;
     storeEosSecret(game);
     upsertGame(std::move(game));
 }
